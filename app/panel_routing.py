@@ -96,3 +96,17 @@ def resolve_vpnui_panel_id(path: str, inbound_id: int, panel_id: int | None = No
         if matches and not matches[0][1]:
             raise ValueError("Inbound belongs to a disabled VPN-UI panel.")
         return matches[0][0] if matches else 0
+
+
+
+def ensure_vpnui_route_columns(conn) -> None:
+    """Synchronous additive migration for web requests using older SQLite files."""
+    for table in ("plans", "dynamic_services", "representative_plans", "orders", "accounts"):
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+        ).fetchone()
+        if not exists:
+            continue
+        columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if "panel_id" not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN panel_id INTEGER")
