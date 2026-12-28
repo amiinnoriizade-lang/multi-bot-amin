@@ -374,6 +374,20 @@ class TestWebAdmin(unittest.TestCase):
         self.assertEqual(row, (4, 9000, 2, 2, 80, 0, "مناسب آیفون و روتر"))
 
     @patch("app.web.live_plan_inbounds", return_value=[
+        {"id": 4, "_panel_id": 12, "_panel_name": "West", "protocol": "vless", "port": 443, "enable": True},
+    ])
+    def test_dynamic_service_update_changes_exact_panel_route(self, _inbounds):
+        response = self.client.post("/services/volume-vless", data={
+            "_csrf": self.csrf, "inbound_id": "12:4", "rate": "9000", "months": "2",
+            "min_gb": "2", "max_gb": "80", "enabled": "1", "transport": "udp",
+            "description": "west"
+        })
+        self.assertEqual(response.status_code, 302)
+        with sqlite3.connect(self.db_path) as db:
+            row = db.execute("SELECT inbound_id,panel_id FROM dynamic_services WHERE code='volume-vless'").fetchone()
+        self.assertEqual(row, (4, 12))
+
+    @patch("app.web.live_plan_inbounds", return_value=[
         {"id": 4, "protocol": "vless", "port": 443, "remark": "test", "enable": True}
     ])
     def test_dynamic_service_can_be_added(self, _inbounds):
