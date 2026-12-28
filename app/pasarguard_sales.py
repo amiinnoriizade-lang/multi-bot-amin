@@ -195,7 +195,7 @@ def order_uses_pasarguard(order: Any, adapter: PasarGuardSalesAdapter | None) ->
     code = str(order["plan_code"])
     if code not in adapter.plan_map:
         return False
-    if order.get("representative_id") is not None:
+    if order["representative_id"] is not None:
         raise PasarGuardPlanError(
             f"Plan {code} is routed to the manager's PasarGuard instance and cannot be sold by a representative."
         )
