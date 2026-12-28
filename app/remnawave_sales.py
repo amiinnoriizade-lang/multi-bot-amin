@@ -153,13 +153,15 @@ class RemnawaveSalesAdapter:
             raise ValueError("Cannot add a finite top-up to a user with unlimited quota.")
         old_traffic = int(_user_traffic(current).get("usedTrafficBytes") or 0)
         old_expire = current.get("expireAt")
-        await self.client.update_user(str(current["username"]), {
-            "trafficLimitBytes": old_limit + amount * 1024**3,
-        })
+        changes = {"trafficLimitBytes": old_limit + amount * 1024**3}
+        if str(current.get("status") or "").upper() == "LIMITED":
+            changes["status"] = "ACTIVE"
+        await self.client.update_user(str(current["username"]), changes)
         updated = await self.get_user(provider_user_id)
         if (int(updated.get("trafficLimitBytes") or 0) != old_limit + amount * 1024**3
                 or int(_user_traffic(updated).get("usedTrafficBytes") or 0) != old_traffic
-                or updated.get("expireAt") != old_expire):
+                or updated.get("expireAt") != old_expire
+                or (changes.get("status") == "ACTIVE" and str(updated.get("status") or "").upper() != "ACTIVE")):
             raise RuntimeError("Remnawave changed unrelated usage/expiry fields during top-up.")
         return updated
 
