@@ -186,6 +186,8 @@ class RemnawaveSalesAdapter:
         if old_expire is None:
             raise ValueError("Remnawave users must have a finite expiration date to renew.")
         new_expire = _calendar_expiry(count, max(old_expire, datetime.now(timezone.utc)))
+        # The API stores millisecond ISO timestamps; compare at that precision.
+        new_expire = new_expire.replace(microsecond=(new_expire.microsecond // 1000) * 1000)
         old_limit = _nonnegative_int(current.get("trafficLimitBytes"), "trafficLimitBytes")
         old_used = _nonnegative_int(_user_traffic(current).get("usedTrafficBytes"), "userTraffic.usedTrafficBytes")
         changes = {"expireAt": new_expire.isoformat(timespec="milliseconds").replace("+00:00", "Z")}
