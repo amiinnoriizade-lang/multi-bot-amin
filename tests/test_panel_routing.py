@@ -21,7 +21,7 @@ class TestProviderQualifiedVPNUIRouting(unittest.TestCase):
         if os.path.exists(self.path):
             os.unlink(self.path)
 
-    def test_migration_adds_route_scope_and_preserves_legacy_rows(self):
+    def test_migration_adds_catalog_scope_and_preserves_legacy_rows(self):
         async def go():
             await init_db(self.path, [])
             async with connect(self.path) as db:
@@ -30,16 +30,22 @@ class TestProviderQualifiedVPNUIRouting(unittest.TestCase):
                         row["name"]
                         for row in await (await db.execute(f"PRAGMA table_info({table})")).fetchall()
                     }
-                    self.assertIn("vpnui_panel_id", columns, table)
+                    self.assertIn("panel_id", columns, table)
+                for table in ("orders", "accounts"):
+                    columns = {
+                        row["name"]
+                        for row in await (await db.execute(f"PRAGMA table_info({table})")).fetchall()
+                    }
+                    self.assertIn("panel_id", columns, table)
                 cur = await db.execute("""
                     INSERT INTO orders
                     (telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,amount)
                     VALUES(1,'legacy','legacy_user','vless',4,5,1,100)
                 """)
                 row = await (await db.execute(
-                    "SELECT vpnui_panel_id FROM orders WHERE id=?", (cur.lastrowid,)
+                    "SELECT panel_id FROM orders WHERE id=?", (cur.lastrowid,)
                 )).fetchone()
-                self.assertEqual(row["vpnui_panel_id"], 0)
+                self.assertIsNone(row["panel_id"])
                 await db.commit()
         asyncio.run(go())
 
@@ -51,9 +57,9 @@ class TestProviderQualifiedVPNUIRouting(unittest.TestCase):
                 username="api", password="secret", verify_tls=True, inbound_ids=[4, 5],
             )
             self.assertEqual(resolve_vpnui_panel_id(self.path, 4), panel_id)
-            self.assertEqual(resolve_vpnui_panel_id(self.path, 99), 0)
+            self.assertIsNone(resolve_vpnui_panel_id(self.path, 99))
             self.assertEqual(resolve_vpnui_panel_id(self.path, 4, panel_id), panel_id)
-            self.assertEqual(resolve_vpnui_panel_id(self.path, 4, 0), 0)
+            self.assertIsNone(resolve_vpnui_panel_id(self.path, 4, 0))
             with self.assertRaisesRegex(ValueError, "does not belong"):
                 resolve_vpnui_panel_id(self.path, 99, panel_id)
             with self.assertRaisesRegex(ValueError, "does not exist"):
