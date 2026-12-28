@@ -157,7 +157,7 @@ class PasarGuardClient:
             "username": username,
             "group_ids": ids,
             "proxy_settings": proxy_settings or {},
-            "expire": str(expire),
+            "expire": int(expire) if isinstance(expire, int) else str(expire),
             "data_limit": int(data_limit),
             "data_limit_reset_strategy": "no_reset",
             "status": "active",
