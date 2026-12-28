@@ -8,7 +8,7 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 from app.multi_vpnui import (
     save_panel, list_panels, set_panel_enabled, delete_panel,
-    list_all_inbounds, panel_client,
+    list_all_inbounds, panel_client, existing_usernames_for_route,
 )
 from app.security import SecretBox
 
@@ -111,6 +111,44 @@ class TestMultiVPNUIRegistry(unittest.TestCase):
         self.assertEqual([row["_panel_type"] for row in rows], ["sanaei", "3x_ui"])
         self.assertEqual([row["id"] for row in rows], [4, 4])
         self.assertTrue(all(client.closed for client in clients))
+
+    def test_username_collision_check_uses_explicit_panel_and_closes_client(self):
+        class FakePanel:
+            def __init__(self):
+                self.closed = False
+                self.checked = None
+            async def existing_usernames(self, inbound_ids):
+                self.checked = inbound_ids
+                return {"taken"}
+            async def close(self):
+                self.closed = True
+
+        fake = FakePanel()
+        cfg = SimpleNamespace()
+        with patch("app.multi_vpnui.panel_client", return_value=fake) as factory:
+            result = asyncio.run(existing_usernames_for_route(cfg, 4, panel_id=12))
+        factory.assert_called_once_with(cfg, panel_id=12)
+        self.assertEqual(result, {"taken"})
+        self.assertEqual(fake.checked, [4])
+        self.assertTrue(fake.closed)
+
+    def test_username_collision_check_resolves_representative_owned_panel(self):
+        class FakePanel:
+            closed = False
+            async def existing_usernames(self, inbound_ids):
+                self.checked = inbound_ids
+                return {"rep-user"}
+            async def close(self):
+                self.closed = True
+
+        fake = FakePanel()
+        cfg = SimpleNamespace()
+        with patch("app.representative_panel.panel_for_representative", return_value=fake) as factory:
+            result = asyncio.run(existing_usernames_for_route(cfg, 7, representative_id=31))
+        factory.assert_called_once_with(cfg, 31)
+        self.assertEqual(result, {"rep-user"})
+        self.assertEqual(fake.checked, [7])
+        self.assertTrue(fake.closed)
 
     def test_delete_is_soft_disable_to_preserve_account_origin(self):
         pid = save_panel(
