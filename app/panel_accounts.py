@@ -218,3 +218,33 @@ async def finish_panel_operation(
               status, int(operation_id)))
         await db.commit()
         return cur.rowcount == 1
+
+
+
+async def list_unresolved_panel_operations(
+    path: str,
+    *,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    """Return a safe, bounded summary of pending/unknown operations.
+
+    Deliberately excludes request/result JSON and idempotency keys: those may
+    contain provider identifiers or subscription secrets and are not needed
+    to decide which records require manual reconciliation.
+    """
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+        raise ValueError("limit must be an integer between 1 and 500.")
+    from .db import connect
+    async with connect(path) as db:
+        rows = await (await db.execute("""
+            SELECT op.id, op.account_id, op.order_id, op.operation_type,
+                   op.status, op.error, op.created_at, op.updated_at,
+                   a.username AS account_username, o.username AS order_username
+            FROM panel_operations op
+            LEFT JOIN accounts a ON a.id=op.account_id
+            LEFT JOIN orders o ON o.id=op.order_id
+            WHERE op.status IN ('pending','unknown')
+            ORDER BY op.id ASC
+            LIMIT ?
+        """, (limit,))).fetchall()
+    return [dict(row) for row in rows]

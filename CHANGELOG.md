@@ -1,3 +1,10 @@
+## [0.7.4] - 2026-12-28
+### Added
+- Added a bounded, privacy-safe query for pending/unknown panel operations to support admin reconciliation workflows.
+### Safety
+- The unresolved-operation summary intentionally omits request/result payloads and idempotency keys, which may contain provider identifiers or subscription secrets.
+- This is an inspection primitive only; it does not mark operations successful/failed or retry remote mutations.
+
 ## [0.7.3] - 2026-12-28
 ### Fixed
 - Reject boolean, fractional, zero and out-of-range values for PasarGuard quota top-ups and renewals before any remote mutation.

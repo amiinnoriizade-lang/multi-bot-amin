@@ -9,10 +9,48 @@ from app.panel_accounts import (
     bind_panel_account,
     finish_panel_operation,
     get_panel_account_link,
+    list_unresolved_panel_operations,
 )
 
 
 class TestPanelAccountJournal(unittest.TestCase):
+
+    def test_unresolved_operation_listing_is_bounded_and_does_not_expose_payloads(self):
+        async def go():
+            path = tempfile.mktemp()
+            await init_db(path, [])
+            async with connect(path) as db:
+                cur = await db.execute("""
+                    INSERT INTO accounts
+                    (telegram_id,username,protocol,inbound_id,panel_identity,
+                     credential_enc,email,volume_gb,expiry_ms)
+                    VALUES(4,'audit_user','vless',0,'pasarguard','enc',
+                           'audit@example.invalid',5,0)
+                """)
+                account_id = int(cur.lastrowid)
+                await db.commit()
+            op, created = await begin_panel_operation(
+                path, account_id=account_id, operation_type="topup",
+                idempotency_key="secret-idempotency-key",
+                request={"gigabytes": 3, "private_marker": "must-not-leak"},
+            )
+            self.assertTrue(created)
+            rows = await list_unresolved_panel_operations(path)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["id"], op["id"])
+            self.assertEqual(rows[0]["status"], "pending")
+            self.assertEqual(rows[0]["account_username"], "audit_user")
+            self.assertNotIn("request_json", rows[0])
+            self.assertNotIn("result_json", rows[0])
+            self.assertNotIn("idempotency_key", rows[0])
+            self.assertNotIn("private_marker", str(rows[0]))
+            with self.assertRaises(ValueError):
+                await list_unresolved_panel_operations(path, limit=True)
+            with self.assertRaises(ValueError):
+                await list_unresolved_panel_operations(path, limit=501)
+            os.unlink(path)
+        asyncio.run(go())
+
     def test_provider_mapping_is_persistent_and_scoped_to_panel_instance(self):
         async def go():
             path = tempfile.mktemp()
