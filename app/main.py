@@ -1225,6 +1225,10 @@ async def main():
   async with connect(cfg.database_path) as db:
    a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status='active'",(aid,c.from_user.id))).fetchone()
   if not a: return await c.message.answer('حساب فعال پیدا نشد.')
+  async with connect(cfg.database_path) as db:
+   native_link=await (await db.execute(
+    "SELECT panel_type,panel_instance_id FROM panel_account_links WHERE account_id=?",(aid,)
+   )).fetchone()
   if a['representative_id'] is not None:
    ps=[p for p in await representative_catalog(cfg.database_path,c.from_user.id) or []
        if normalize_protocol(p['protocol'])==normalize_protocol(a['protocol'])
@@ -1237,6 +1241,22 @@ async def main():
     price=(f"هر گیگ/ماه {int(p['price']):,} تومان" if p['pricing_mode']=='per_gb'
            else f"{int(p['price']):,} تومان")
     buttons.append([(f"{p['name'][:24]} | {vol} | {p['months']} ماه | {price}",f"renewrepplan:{aid}:{p['id']}")])
+  elif native_link:
+   from .native_panels import resolve_native_plan
+   ps=[]
+   for candidate in await plans(cfg.database_path):
+    if candidate['protocol']!=a['protocol']: continue
+    try:
+     route=resolve_native_plan(cfg.database_path,cfg.encryption_key,candidate['code'],candidate['protocol'])
+    except Exception:
+     continue
+    if route and route['instance_id']==native_link['panel_instance_id']:
+     ps.append(candidate)
+   if not ps: return await c.message.answer('پلن تمدید Native برای همین اتصال و پروتکل پیدا نشد.')
+   buttons=[]
+   for p in ps:
+    vol='نامحدود' if p['volume_gb']==0 else volume_display_label(p['volume_gb'])
+    buttons.append([(f"{vol} | {persian_number(p['months'])} ماه | {p['price']:,} تومان",f"renewplan:{aid}:{p['code']}")])
   else:
    from .panel_routing import resolve_vpnui_panel_id
    try:
@@ -1302,7 +1322,7 @@ async def main():
  async def renew_plan(c:CallbackQuery,state):
   await c.answer()
   try:
-   _,aid,code=c.data.split(':',2); oid,plan=await add_renewal_order(cfg.database_path,c.from_user.id,int(aid),code)
+   _,aid,code=c.data.split(':',2); oid,plan=await add_renewal_order(cfg.database_path,c.from_user.id,int(aid),code,cfg.encryption_key)
   except Exception as e: return await c.message.answer('ثبت سفارش تمدید ناموفق بود: '+escape(str(e)[:250]))
   card_number=await get_setting(cfg.database_path,'card_number',cfg.card_number)
   cardholder=await get_setting(cfg.database_path,'cardholder_name',cfg.cardholder_name)
