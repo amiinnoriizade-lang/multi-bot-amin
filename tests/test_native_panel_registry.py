@@ -124,9 +124,9 @@ class TestNativePanelRegistry(unittest.TestCase):
                 self.path, 50, account_id, "native-renew", self.key)
             self.assertGreater(order_id, 0)
             async with connect(self.path) as db:
-                wrong = await (await db.execute(
+                await db.execute(
                     "INSERT INTO plans(code,protocol,inbound_id,volume_gb,months,price,enabled,transport) VALUES('wrong-native','vless',0,5,1,100,1,'udp')"
-                )).lastrowid
+                )
                 await db.execute(
                     "INSERT INTO native_panel_instances(instance_id,name,panel_type,base_url,username,password_enc,verify_tls,enabled,plan_map_json,settings_json) VALUES('pg-other','Other','pasarguard','https://other.example','api',? ,1,1,'{}','{}')",
                     (__import__('app.security',fromlist=['SecretBox']).SecretBox(self.key).enc("secret"),)
