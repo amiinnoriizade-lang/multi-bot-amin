@@ -15,7 +15,7 @@ Multi-Bot is a standalone fork of the AminUI sales-bot foundation. The existing 
 | Marzneshin | Native API driver (staging required) | Per-instance credentials, service-ID mapping, subscription URLs, quota, expiry and account lifecycle. |
 | Remnawave | Native API driver (staging required) | v3.4.11 JWT login, numeric user IDs, squad mapping, subscription URLs, traffic limits and expiry.
 
-## Planned, not yet enabled
+## Native integrations (staging only; not production-ready)
 
 PasarGuard, Marzban, Marzneshin and Remnawave now have separate native REST clients and sales adapters behind the encrypted native panel-instance registry. Each configured instance has its own credentials and plan map. Orders resolve to exactly one enabled instance; account links persist the exact instance ID, and the same approval/action workflows are shared by Telegram and web admin. The drivers support native user creation, panel-issued subscription URLs, usage reads, quota top-ups, same-quota renewals, enable/disable and delete.
 
