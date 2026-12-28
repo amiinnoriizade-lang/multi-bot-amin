@@ -82,6 +82,8 @@ class TestWebAdmin(unittest.TestCase):
         self.assertIn("مدیریت اتصال‌های پنل بومی".encode(), response.data)
         self.assertIn(b"Marzban", response.data)
         self.assertIn(b"Marzneshin", response.data)
+        self.assertIn(b"Remnawave", response.data)
+        self.assertIn(b"active_internal_squads", response.data)
         self.assertIn(b"service_ids", response.data)
         self.assertIn(b"PasarGuard", response.data)
         guest = self.app.test_client()
