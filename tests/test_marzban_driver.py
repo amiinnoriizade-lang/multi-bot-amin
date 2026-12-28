@@ -21,25 +21,26 @@ PLAN_JSON = """{
 
 class FakeMarzban:
     def __init__(self, user):
-        self.user = dict(user)
+        self.users = {str(user.get("username", "amin_user")): dict(user)}
         self.calls = []
 
     async def get_user(self, username):
         self.calls.append(("get", str(username)))
-        return dict(self.user)
+        return dict(self.users[str(username)])
 
     async def create_user(self, payload):
         self.calls.append(("create", payload))
-        self.user = {
+        user = {
             **payload, "used_traffic": 0,
             "subscription_url": "https://sub.example/marzban/token",
         }
-        return dict(self.user)
+        self.users[str(payload["username"])] = user
+        return dict(user)
 
     async def modify_user(self, username, changes):
         self.calls.append(("modify", str(username), dict(changes)))
-        self.user.update(changes)
-        return dict(self.user)
+        self.users[str(username)].update(changes)
+        return dict(self.users[str(username)])
 
     async def set_user_enabled(self, username, enabled):
         return await self.modify_user(username, {"status": "active" if enabled else "disabled"})
@@ -117,7 +118,7 @@ class TestMarzbanClient(unittest.TestCase):
                 if request.url.path == "/api/user/amin_user" and request.method == "GET":
                     return httpx.Response(200, json=user)
                 if request.url.path == "/api/user/amin_user" and request.method == "PUT":
-                    user.update(request.read().decode() and __import__("json").loads(request.read().decode()) or {})
+                    user.update(__import__("json").loads(request.content.decode() or "{}"))
                     return httpx.Response(200, json=user)
                 if request.url.path == "/api/user/amin_user" and request.method == "DELETE":
                     return httpx.Response(200, json={"detail": "deleted"})
