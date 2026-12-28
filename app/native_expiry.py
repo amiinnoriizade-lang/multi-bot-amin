@@ -20,10 +20,10 @@ def native_user_expiry_ms(user: dict[str, Any]) -> int:
         if candidate not in (None, ""):
             value = candidate
             break
-    if value in (None, "", 0, "0"):
-        return 0
     if isinstance(value, bool):
         raise ValueError("Native provider expiry is invalid.")
+    if value in (None, "", 0, "0"):
+        return 0
     if isinstance(value, (int, float)):
         number = float(value)
         if number < 0:
