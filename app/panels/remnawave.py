@@ -112,14 +112,18 @@ class RemnawaveClient:
             raise ValueError("Remnawave user ID must be a positive integer.")
         return result
 
-    async def get_user(self, username_or_id: str | int) -> dict[str, Any]:
-        if isinstance(username_or_id, int) and not isinstance(username_or_id, bool):
-            path = f"/api/users/{self._user_id(username_or_id)}"
-        else:
-            path = f"/api/users/by-username/{self._username(str(username_or_id))}"
+    async def get_user(self, user_id: str | int) -> dict[str, Any]:
+        path = f"/api/users/{self._user_id(user_id)}"
         user = self._response_user(await self.request("GET", path))
         if not user.get("id") or not user.get("username"):
             raise RemnawaveError("Remnawave user lookup returned an incomplete identity.")
+        return user
+
+    async def get_user_by_username(self, username: str) -> dict[str, Any]:
+        path = f"/api/users/by-username/{self._username(username)}"
+        user = self._response_user(await self.request("GET", path))
+        if str(user.get("username", "")).casefold() != str(username).casefold() or not user.get("id"):
+            raise RemnawaveError("Remnawave username lookup returned an unexpected record.")
         return user
 
     async def create_user(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -131,7 +135,7 @@ class RemnawaveClient:
         return result
 
     async def update_user(self, username: str, changes: dict[str, Any]) -> dict[str, Any]:
-        name = self._username(username)
+        self._username(username)
         payload = {"username": str(username), **changes}
         result = self._response_user(await self.request("PATCH", "/api/users", json=payload))
         if str(result.get("username", "")).casefold() != str(username).casefold():
