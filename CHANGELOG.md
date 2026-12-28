@@ -1,3 +1,19 @@
+## [0.10.0] - 2026-12-28
+### Added
+- Added a provider-neutral native account status normalizer for active/disabled/expired/quota-exhausted/pending/error/unknown states, byte usage, remaining quota, expiry and explicitly reported online state.
+- Customer Telegram account cards now distinguish local account status from the live native-provider status and do not infer online state from last-seen timestamps.
+- New native create, renewal, top-up and account-state journal records persist exact panel type and instance routing identity.
+- The read-only unresolved-operation page now displays allowlisted provider type, instance ID and provider user ID to support manual reconciliation.
+
+### Safety
+- Raw journal request/result payloads, subscription URLs, credentials and idempotency keys remain hidden from the reconciliation summary.
+- The reconciliation page does not retry or resolve operations and does not send provider mutations.
+- Unknown status and malformed provider fields remain unknown; local account status is not rewritten by a read-only provider lookup.
+
+### Tests
+- Added status-normalization tests for Marzban epoch timestamps, Marzneshin ISO dates, quota exhaustion, unlimited quota, disabled state, explicit online booleans and malformed values.
+- Extended journal and web-page tests for safe provider routing metadata and redaction.
+
 ## [0.9.0] - 2026-12-28
 ### Added
 - Added a separate native Marzneshin REST client using the upstream admin-token route and the native /api/users lifecycle endpoints.
