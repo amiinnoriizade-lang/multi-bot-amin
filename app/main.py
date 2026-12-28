@@ -1080,17 +1080,30 @@ async def main():
     return await c.message.answer('افزایش حجم فقط برای اکانت‌های حجمی امکان‌پذیر است.')
    if int(account['expiry_ms'] or 0)<=int(__import__('time').time()*1000):
     return await c.message.answer('مهلت زمانی این اکانت به پایان رسیده است؛ برای استفاده مجدد باید تمدید انجام دهید.')
-   if account['representative_id'] is not None:
-    from .representative_panel import panel_for_representative
-    account_panel=panel_for_representative(cfg,int(account['representative_id']))
+   native_link=await get_panel_account_link(cfg.database_path,int(account['id']))
+   if native_link:
+    _,account_panel,native_adapter=build_native_panel_adapter(
+     cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
+    try:
+     provider_user=await native_adapter.get_user(native_link['provider_user_id'])
+     from .panel_status import normalize_native_account_status
+     used_value=normalize_native_account_status(native_link['panel_type'],provider_user)['used_bytes']
+     if used_value is None: raise ValueError('پنل Native مصرف را گزارش نکرد؛ افزایش حجم برای جلوگیری از محاسبه اشتباه متوقف شد.')
+     used=int(used_value)
+    finally:
+     await account_panel.close()
    else:
-    from .multi_vpnui import panel_client_for_account
-    account_panel=panel_client_for_account(cfg,account)
-   try:
-    traffic=await account_panel.get_client_traffic(account['panel_identity'])
-    used=int(traffic.get('up') or 0)+int(traffic.get('down') or 0)
-   finally:
-    await account_panel.close()
+    if account['representative_id'] is not None:
+     from .representative_panel import panel_for_representative
+     account_panel=panel_for_representative(cfg,int(account['representative_id']))
+    else:
+     from .multi_vpnui import panel_client_for_account
+     account_panel=panel_client_for_account(cfg,account)
+    try:
+     traffic=await account_panel.get_client_traffic(account['panel_identity'])
+     used=int(traffic.get('up') or 0)+int(traffic.get('down') or 0)
+    finally:
+     await account_panel.close()
    quota=int(account['volume_gb'])*1024**3
    if used<quota:
     remaining=(quota-used)/1024**3
