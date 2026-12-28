@@ -6,7 +6,7 @@ from cryptography.fernet import Fernet
 
 from app.native_panels import (
     build_native_panel_adapter, get_native_panel_instance, list_native_panel_instances,
-    resolve_native_plan, save_native_panel_instance,
+    resolve_native_plan, resolve_catalog_native_plan, save_native_panel_instance,
     set_native_panel_instance_enabled, update_native_panel_plan_map,
 )
 
@@ -54,6 +54,27 @@ class TestNativePanelRegistry(unittest.TestCase):
         self.save("pg-west", "PasarGuard West")
         with self.assertRaisesRegex(ValueError, "more than one"):
             resolve_native_plan(self.path, self.key, "native-vless", "vless")
+
+    def test_duplicate_provider_mapping_resolves_when_instance_is_explicit(self):
+        self.save()
+        self.save("pg-west", "PasarGuard West")
+        resolved = resolve_native_plan(
+            self.path, self.key, "native-vless", "vless", instance_id="pg-west"
+        )
+        self.assertEqual(resolved["instance_id"], "pg-west")
+
+    def test_catalog_plan_uses_stored_native_instance_and_provider_code(self):
+        self.save()
+        self.save("pg-west", "PasarGuard West")
+        plan = {
+            "code": "west-vless-store",
+            "protocol": "vless",
+            "native_panel_instance_id": "pg-west",
+            "native_plan_code": "native-vless",
+        }
+        resolved = resolve_catalog_native_plan(self.path, self.key, plan)
+        self.assertEqual(resolved["instance_id"], "pg-west")
+
 
     def test_protocol_mismatch_fails_closed(self):
         self.save()
