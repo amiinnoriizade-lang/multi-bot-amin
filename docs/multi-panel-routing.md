@@ -51,3 +51,21 @@ Inbound reads. It does not substitute the registered panel's manager credentials
 A missing or disabled registered connection fails closed; it never falls back to
 the default endpoint. Existing installations are migrated additively, with all
 pre-existing representative links retaining ID `0`.
+
+
+## Native plan catalog identity
+
+The manager catalog's `plans.code` is the unique store-facing code. Native provider
+mapping identity is stored separately in `plans.native_plan_code` and
+`plans.native_panel_instance_id`. This allows two Native panel instances to use
+the same provider mapping key while exposing different store codes.
+
+New orders snapshot both Native identity fields into `orders`. Provisioning and
+renewal resolve the exact instance and provider key from that snapshot/catalog
+row. If the selected instance is missing, disabled, or no longer contains the
+mapping, the operation fails closed; it does not fall back to X-UI or another
+Native instance.
+
+Legacy rows with both Native identity fields empty retain the historical
+unique-provider-code lookup. If that lookup becomes ambiguous, the operation
+stops and requires explicit catalog reassignment.
