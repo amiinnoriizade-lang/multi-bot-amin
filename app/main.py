@@ -919,21 +919,22 @@ async def main():
    topup_eligible=False
    native_link=await get_panel_account_link(cfg.database_path,int(a['id']))
    if native_link:
+    pg_client=None
     try:
-      _,pg,pg_adapter=build_native_panel_adapter(cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
-      try:
-       provider_user=await pg_adapter.get_user(native_link['provider_user_id'])
-       used=int(provider_user.get('used_traffic') or 0)
-       quota=int(provider_user.get('data_limit') or 0)
-       usage=f"\\nمصرف: {used/1024**3:.2f} GB"
-       if quota:
-        left=max(0,quota-used)
-        usage+=f" از {quota/1024**3:.2f} GB | باقی‌مانده: {left/1024**3:.2f} GB"
-        topup_eligible=(int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000) and used>=quota)
-      finally:
-       await pg.close()
-     except Exception as e:
-      logging.warning('Native panel traffic lookup failed for account %s: %s',a['id'],e)
+     _,pg_client,pg_adapter=build_native_panel_adapter(cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
+     provider_user=await pg_adapter.get_user(native_link['provider_user_id'])
+     used=int(provider_user.get('used_traffic') or 0)
+     quota=int(provider_user.get('data_limit') or 0)
+     usage=f"\\nمصرف: {used/1024**3:.2f} GB"
+     if quota:
+      left=max(0,quota-used)
+      usage+=f" از {quota/1024**3:.2f} GB | باقی‌مانده: {left/1024**3:.2f} GB"
+      topup_eligible=(int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000) and used>=quota)
+    except Exception as e:
+     logging.warning('Native panel traffic lookup failed for account %s: %s',a['id'],e)
+    finally:
+     if pg_client is not None:
+      await pg_client.close()
    else:
     account_panel=None
     try:
