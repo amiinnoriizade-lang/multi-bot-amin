@@ -1,7 +1,7 @@
 ## [0.13.0] - 2026-12-28
 
 ### Added
-- Installer now offers a multi-select panel menu for one X-UI-compatible driver plus any combination of native PasarGuard, Marzban, Marzneshin and Remnawave instances.
+- Installer now offers a multi-select panel menu for one X-UI-compatible driver plus any combination of native PasarGuard, Marzban, Marzneshin and Remnawave instances; the `all` choice includes every native driver and prompts for the optional X-UI variant.
 - Added native-only installation mode; a legacy VPN-UI/X-UI endpoint is no longer mandatory when native API panels are selected.
 - Installer stores native panel API credentials encrypted in the native instance registry and allows the plan map to be completed later in the web admin.
 - Web installer accepts administrator usernames and passwords without an artificial minimum length; empty values generate cryptographically random credentials.
