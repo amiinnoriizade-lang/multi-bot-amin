@@ -1048,8 +1048,8 @@ async def main():
     from .representative_panel import panel_for_representative
     account_panel=panel_for_representative(cfg,int(a['representative_id']))
    else:
-    from .multi_vpnui import panel_client
-    account_panel=panel_client(cfg,panel_id=a['panel_id'])
+    from .multi_vpnui import panel_client_for_account
+    account_panel=panel_client_for_account(cfg,a)
    profile=await account_panel.download_openvpn_profile(a['inbound_id'],a['transport'])
    await bot.send_document(c.from_user.id,BufferedInputFile(profile,filename=f"{a['username']}-{a['transport']}.ovpn"),caption=f"OpenVPN {a['transport'].upper()}\nنام کاربری: <code>{escape(a['username'])}</code>\nرمز عبور: <code>{escape(box.dec(a['credential_enc']))}</code>")
   except Exception as e:
