@@ -4,6 +4,8 @@ from __future__ import annotations
 
 def ensure_plan_catalog_schema(conn):
     """Additive, fail-closed migration for representative plan ownership."""
+    from .panel_routing import ensure_vpnui_route_columns
+    ensure_vpnui_route_columns(conn)
     migrations = (
         ("orders", "representative_id", "INTEGER"),
         ("orders", "representative_plan_id", "INTEGER"),
