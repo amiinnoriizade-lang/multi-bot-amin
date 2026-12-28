@@ -166,5 +166,59 @@ class TestPanelAccountJournal(unittest.TestCase):
         asyncio.run(go())
 
 
+    def test_native_topup_and_renewal_journals_finalize_with_orders(self):
+        async def go():
+            path = tempfile.mktemp()
+            await init_db(path, [])
+            async with connect(path) as db:
+                account_cur = await db.execute("""
+                    INSERT INTO accounts
+                    (telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,volume_gb,expiry_ms)
+                    VALUES(9,'native_mut','vless',0,'52','','native_mut@example.invalid',5,1800000000000)
+                """)
+                account_id = int(account_cur.lastrowid)
+                top_cur = await db.execute("""
+                    INSERT INTO orders
+                    (telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,amount,status,
+                     renewal_account_id,order_type,topup_gb)
+                    VALUES(9,'topup','native_mut','vless',0,2,0,100,'processing',?,'topup',2)
+                """,(account_id,))
+                top_id = int(top_cur.lastrowid)
+                await db.commit()
+            top_op, created = await begin_panel_operation(
+                path, account_id=account_id, operation_type="topup",
+                idempotency_key=f"order:{top_id}:topup", request={"gigabytes": 2},
+            )
+            self.assertTrue(created)
+            from app.db import finish_topup
+            await finish_topup(path, top_id, account_id, 2, panel_operation_id=top_op["id"])
+            async with connect(path) as db:
+                row = await (await db.execute("SELECT status FROM panel_operations WHERE id=?",(top_op["id"],))).fetchone()
+                account = await (await db.execute("SELECT volume_gb FROM accounts WHERE id=?",(account_id,))).fetchone()
+            self.assertEqual(row["status"], "succeeded")
+            self.assertEqual(account["volume_gb"], 7)
+            async with connect(path) as db:
+                ren_cur = await db.execute("""
+                    INSERT INTO orders
+                    (telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,amount,status,renewal_account_id)
+                    VALUES(9,'renew','native_mut','vless',0,7,1,100,'processing',?)
+                """,(account_id,))
+                ren_id = int(ren_cur.lastrowid)
+                await db.commit()
+            ren_op, created = await begin_panel_operation(
+                path, account_id=account_id, operation_type="renewal",
+                idempotency_key=f"order:{ren_id}:renewal", request={"months": 1},
+            )
+            self.assertTrue(created)
+            from app.db import finish_renewal
+            await finish_renewal(path, ren_id, account_id, 1900000000000, 7,
+                                 panel_operation_id=ren_op["id"])
+            async with connect(path) as db:
+                row = await (await db.execute("SELECT status FROM panel_operations WHERE id=?",(ren_op["id"],))).fetchone()
+            self.assertEqual(row["status"], "succeeded")
+            os.unlink(path)
+        asyncio.run(go())
+
+
 if __name__ == "__main__":
     unittest.main()

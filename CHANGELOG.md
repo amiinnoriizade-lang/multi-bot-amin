@@ -1,3 +1,10 @@
+## [0.5.1] - 2026-12-28
+### Added
+- Added transactional completion hooks for native-panel quota top-ups and renewals so the local order/account changes and operation-journal success state commit together.
+- Added regression coverage for native top-up and renewal journal finalization.
+### Safety
+- Native mutation finalization fails closed when the matching per-account operation journal is missing or unresolved.
+
 ## [0.5.0] - 2026-12-28
 ### Added
 - Added atomic finalization of native-panel sales: account row, provider identity/subscription mapping, paid order state, and create-operation journal are committed in one SQLite transaction.

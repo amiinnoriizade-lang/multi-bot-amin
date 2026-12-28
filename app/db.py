@@ -907,7 +907,7 @@ async def finish_order(path,oid,identity,account_values,*,provider_link=None,pan
    base_amount=excluded.base_amount,sale_amount=excluded.sale_amount,profit=excluded.profit,status='paid'""",(oid,))
   await db.execute("UPDATE representative_crypto_payments SET status='paid',updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND status='verified'",(oid,))
   await db.commit()
-async def finish_topup(path, order_id, account_id, gigabytes):
+async def finish_topup(path, order_id, account_id, gigabytes, *, panel_operation_id=None):
  async with connect(path) as db:
   await db.execute('BEGIN IMMEDIATE')
   order=await (await db.execute(
@@ -922,6 +922,14 @@ async def finish_topup(path, order_id, account_id, gigabytes):
    raise ValueError('وضعیت سفارش افزایش حجم یا حساب مقصد تغییر کرده است.')
   new_volume=int(account['volume_gb'] or 0)+int(gigabytes)
   await db.execute("UPDATE accounts SET volume_gb=? WHERE id=?",(new_volume,int(account_id)))
+  if panel_operation_id is not None:
+   op=await db.execute("""
+    UPDATE panel_operations SET status='succeeded',result_json='{"confirmed":true}',
+     error=NULL,updated_at=CURRENT_TIMESTAMP,completed_at=CURRENT_TIMESTAMP
+    WHERE id=? AND account_id=? AND operation_type='topup' AND status IN ('pending','unknown')
+   """,(int(panel_operation_id),int(account_id)))
+   if op.rowcount!=1:
+    raise ValueError("Native panel top-up journal was not pending; refusing to finalize the order.")
   await db.execute("UPDATE orders SET status='paid',panel_client_id='topped_up',paid_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?",(int(order_id),))
   await _cancel_payment_reminders(db,int(order_id))
   await db.execute("""INSERT OR IGNORE INTO payment_reconciliations
@@ -1194,13 +1202,21 @@ async def add_representative_renewal_order(path,uid,account_id,plan_id,promotion
   return oid,result
 
 
-async def finish_renewal(path,oid,account_id,expiry_ms,volume_gb):
+async def finish_renewal(path,oid,account_id,expiry_ms,volume_gb,*,panel_operation_id=None):
  async with connect(path) as db:
   await db.execute('BEGIN IMMEDIATE')
   o=await (await db.execute("SELECT status,renewal_account_id FROM orders WHERE id=?",(oid,))).fetchone()
   if not o or o['status']!='processing' or o['renewal_account_id']!=account_id:
    raise ValueError('وضعیت سفارش تمدید تغییر کرده است.')
   await db.execute("UPDATE accounts SET expiry_ms=?,volume_gb=?,status='active' WHERE id=?",(expiry_ms,volume_gb,account_id))
+  if panel_operation_id is not None:
+   op=await db.execute("""
+    UPDATE panel_operations SET status='succeeded',result_json='{"confirmed":true}',
+     error=NULL,updated_at=CURRENT_TIMESTAMP,completed_at=CURRENT_TIMESTAMP
+    WHERE id=? AND account_id=? AND operation_type='renewal' AND status IN ('pending','unknown')
+   """,(int(panel_operation_id),int(account_id)))
+   if op.rowcount!=1:
+    raise ValueError("Native panel renewal journal was not pending; refusing to finalize the order.")
   await db.execute("UPDATE orders SET status='paid',panel_client_id='renewed',paid_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?",(oid,))
   await _cancel_payment_reminders(db,oid)
   await db.execute("""INSERT OR IGNORE INTO payment_reconciliations
