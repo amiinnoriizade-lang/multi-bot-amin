@@ -70,16 +70,24 @@ def normalize_native_account_status(
     expiry_value = user.get("expire_date")
     if expiry_value in (None, ""):
         expiry_value = user.get("expire")
+    if expiry_value in (None, ""):
+        expiry_value = user.get("expireAt")
     expiry = _expiry(expiry_value)
     if normalized in {"active", "unknown"} and expiry is not None and expiry <= now:
         normalized = "expired"
 
+    traffic = user.get("userTraffic")
+    traffic = traffic if isinstance(traffic, dict) else {}
     used = _integer(user.get("used_traffic"))
     if used is None:
         used = _integer(user.get("usedTraffic"))
+    if used is None:
+        used = _integer(traffic.get("usedTrafficBytes"))
     limit = _integer(user.get("data_limit"))
     if limit is None:
         limit = _integer(user.get("dataLimit"))
+    if limit is None:
+        limit = _integer(user.get("trafficLimitBytes"))
     if normalized in {"active", "unknown"} and limit not in (None, 0) and used is not None and used >= limit:
         normalized = "quota_exhausted"
 
