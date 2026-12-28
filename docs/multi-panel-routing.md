@@ -35,3 +35,19 @@ Native account identity is stored separately from X-UI Inbound identity. Renewal
 ## Validation boundary
 
 Automated tests and CI validate application logic, migrations, route isolation and mocked API behavior. They do not prove compatibility with every deployed provider version. Before enabling production sales, stage each selected native provider against a real test instance and verify create, readback, renew, quota, enable/disable, delete and reconciliation behavior. Never interpret a passing CI run as real-panel staging.
+
+
+## Representative reseller connection routing
+
+Each representative's VPN-UI reseller login is bound to an explicit `panel_id` in
+`representative_vpnui_links`. ID `0` preserves the legacy/default installation
+endpoint for existing records. Positive IDs reference a registered connection in
+`vpnui_panels`.
+
+The manager selects the connection when saving the representative's reseller
+credentials. Multi-Bot validates the reseller login against that exact endpoint,
+stores the selected ID, and uses those reseller credentials for balance and
+Inbound reads. It does not substitute the registered panel's manager credentials.
+A missing or disabled registered connection fails closed; it never falls back to
+the default endpoint. Existing installations are migrated additively, with all
+pre-existing representative links retaining ID `0`.
