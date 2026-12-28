@@ -92,10 +92,13 @@ class TestProviderQualifiedVPNUIRouting(unittest.TestCase):
 
             await add_dynamic_service(
                 self.path, "panel-dynamic", "vless", 1, 100, 1, 50, 4,
+                panel_id=panel_id,
             )
             async with connect(self.path) as db:
-                await db.execute("UPDATE dynamic_services SET panel_id=? WHERE code='panel-dynamic'", (panel_id,))
-                await db.commit()
+                row = await (await db.execute(
+                    "SELECT panel_id FROM dynamic_services WHERE code='panel-dynamic'"
+                )).fetchone()
+                self.assertEqual(row["panel_id"], panel_id)
             dynamic_order_id, _ = await add_custom_order(
                 self.path, 11, "panel-dynamic", 3, "dynamicuser", 4,
             )
