@@ -147,7 +147,9 @@ else
 fi
 ask_value 'IP یا دامنه عمومی اتصال VPN (اختیاری)' "$(old_value VPN_PUBLIC_HOST)" no; VPN_PUBLIC_HOST="$REPLY"
 
-[[ "$PANEL_BASE_URL" =~ ^https?:// ]] || { echo "آدرس پنل باید با http:// یا https:// شروع شود." >&2; exit 1; }
+if [[ "$PANEL_NATIVE_ONLY" != true ]]; then
+  [[ "$PANEL_BASE_URL" =~ ^https?:// ]] || { echo "آدرس پنل باید با http:// یا https:// شروع شود." >&2; exit 1; }
+fi
 VPNUI_BASE_URL="$PANEL_BASE_URL"; VPNUI_USERNAME="$PANEL_USERNAME"; VPNUI_PASSWORD="$PANEL_PASSWORD"
 [[ "$ADMIN_IDS" =~ ^[0-9]+([[:space:]]*,[[:space:]]*[0-9]+)*$ ]] || { echo "شناسه مدیر باید عددی و با کاما جدا شود." >&2; exit 1; }
 VPNUI_VERIFY_TLS=true
@@ -274,7 +276,21 @@ echo
 echo "نصب و تنظیمات تمام شد."
 echo "مسیر: $APP_DIR"
 echo "سرویس: $SERVICE"
-echo "درایور انتخاب‌شده: $PANEL_TYPE؛ ابتدا اتصال و API پنل را بررسی کنید. Inbound و روش پرداخت از منوی مدیریت تنظیم می‌شوند."
+if [[ "$PANEL_NATIVE_ONLY" == true ]]; then
+  echo "حالت نصب: فقط پنل‌های Native"
+  .venv/bin/python - <<'PY'
+from app.native_panels import list_native_panel_instances
+from pathlib import Path
+import os
+p=Path(os.environ.get("DATABASE_PATH","./data/bot.sqlite3"))
+if not p.is_absolute(): p=Path.cwd()/p
+for row in list_native_panel_instances(str(p)):
+    print(f" - {row['name']} | {row['panel_type']} | {row['base_url']} | شناسه: {row['instance_id']}")
+print("نقشه پلن‌ها هنوز تنظیم نشده؛ از وب‌پنل > پنل‌های بومی تکمیل شود.")
+PY
+else
+  echo "درایور پیش‌فرض X-UI-compatible: $PANEL_TYPE"
+fi
 echo "برای اجرا: systemctl start $SERVICE"
 echo "برای گزارش: journalctl -u $SERVICE -f"
 echo
