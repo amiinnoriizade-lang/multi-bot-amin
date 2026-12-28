@@ -85,6 +85,33 @@ class TestWebAdmin(unittest.TestCase):
         guest = self.app.test_client()
         self.assertEqual(guest.get("/native-panels").status_code, 302)
 
+    def test_native_panel_registry_can_toggle_and_edit_without_exposing_secret(self):
+        from app.native_panels import save_native_panel_instance, list_native_panel_instances
+        save_native_panel_instance(
+            self.db_path, os.environ["APP_ENCRYPTION_KEY"],
+            instance_id="marzban-east", name="Marzban East",
+            panel_type="marzban", base_url="https://marzban.example",
+            username="api-admin", password="never-display-this",
+            plan_map={"vless-10g": {
+                "protocol": "vless", "proxies": {"vless": {}},
+                "inbounds": {"vless": ["VLESS TCP REALITY"]},
+            }},
+        )
+        edit = self.client.get("/native-panels/marzban-east/edit")
+        self.assertEqual(edit.status_code, 200)
+        self.assertIn(b"Marzban East", edit.data)
+        self.assertNotIn(b"never-display-this", edit.data)
+        response = self.client.post("/native-panels/marzban-east/toggle", data={
+            "_csrf": self.csrf, "enabled": "0"
+        })
+        self.assertEqual(response.status_code, 302)
+        rows = list_native_panel_instances(self.db_path)
+        self.assertFalse(rows[0]["enabled"])
+
+    def test_native_panel_mutation_requires_csrf(self):
+        response = self.client.post("/native-panels/example/toggle", data={"enabled": "0"})
+        self.assertEqual(response.status_code, 400)
+
     def test_theme_toggle_is_available_and_persists_preference_in_browser(self):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
