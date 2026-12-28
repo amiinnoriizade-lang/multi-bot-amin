@@ -252,14 +252,24 @@ def resolve_catalog_native_plan(path: str, encryption_key: str, plan: Any) -> di
     keys = set(plan.keys()) if hasattr(plan, "keys") else set()
     catalog_code = str(plan["code"] if "code" in keys else plan["plan_code"])
     protocol = str(plan["protocol"])
-    native_code = str(plan["native_plan_code"] or catalog_code) if "native_plan_code" in keys else catalog_code
+    native_code_value = plan["native_plan_code"] if "native_plan_code" in keys else None
     instance_id = plan["native_panel_instance_id"] if "native_panel_instance_id" in keys else None
+    native_code = str(native_code_value or catalog_code)
     if instance_id is not None and not str(instance_id).strip():
         instance_id = None
-    return resolve_native_plan(
-        path, encryption_key, native_code, protocol,
-        instance_id=str(instance_id) if instance_id is not None else None,
-    )
+    if instance_id is None and native_code_value:
+        raise ValueError("Native plan identity is incomplete; refusing legacy or X-UI fallback.")
+    if instance_id is not None:
+        resolved = resolve_native_plan(
+            path, encryption_key, native_code, protocol,
+            instance_id=str(instance_id),
+        )
+        if resolved is None:
+            raise ValueError(
+                f"Native plan mapping {native_code!r} is unavailable or disabled on instance {instance_id!r}; refusing fallback."
+            )
+        return resolved
+    return resolve_native_plan(path, encryption_key, native_code, protocol)
 
 
 def build_native_panel_adapter(path: str, encryption_key: str, instance_id: str):
