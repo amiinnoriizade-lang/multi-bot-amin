@@ -17,6 +17,13 @@ class TestTelegramNativePanelMenu(unittest.TestCase):
         self.assertIn("admin:nativepanels", menu_source)
 
 
+    def test_native_panel_plan_mapping_can_be_edited_from_telegram(self):
+        source = Path("app/main.py").read_text(encoding="utf-8")
+        self.assertIn("admin:nativepanelmap:{row_id}", source)
+        self.assertIn("if action.startswith('nativepanelmap:'):", source)
+        self.assertIn("@dp.message(Flow.native_panel_map)", source)
+        self.assertIn("update_native_panel_plan_map", source)
+
     def test_vpnui_panel_registry_is_reachable_and_operable_from_admin_menu(self):
         source = Path("app/main.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
