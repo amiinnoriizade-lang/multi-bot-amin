@@ -239,6 +239,7 @@ async def list_unresolved_panel_operations(
         rows = await (await db.execute("""
             SELECT op.id, op.account_id, op.order_id, op.operation_type,
                    op.status, op.error, op.created_at, op.updated_at,
+                   op.request_json,
                    a.username AS account_username, o.username AS order_username
             FROM panel_operations op
             LEFT JOIN accounts a ON a.id=op.account_id
@@ -247,4 +248,17 @@ async def list_unresolved_panel_operations(
             ORDER BY op.id ASC
             LIMIT ?
         """, (limit,))).fetchall()
-    return [dict(row) for row in rows]
+    result = []
+    for row in rows:
+        item = dict(row)
+        try:
+            request = json.loads(item.pop("request_json") or "{}")
+        except (TypeError, ValueError):
+            request = {}
+        # Expose only routing identity needed for manual reconciliation.
+        # Never return the raw journal payload, subscription URLs or credentials.
+        for key in ("panel_type", "panel_instance_id", "provider_user_id"):
+            value = request.get(key)
+            item[key] = str(value)[:128] if value is not None else None
+        result.append(item)
+    return result
