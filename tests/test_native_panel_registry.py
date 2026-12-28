@@ -266,9 +266,6 @@ class TestNativePanelRegistry(unittest.TestCase):
             )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_native_order_snapshots_exact_instance_and_provider_plan_code(self):
         import asyncio
         from app.db import add_order, connect, init_db
@@ -298,3 +295,6 @@ if __name__ == "__main__":
 
         asyncio.run(go())
 
+
+if __name__ == "__main__":
+    unittest.main()
