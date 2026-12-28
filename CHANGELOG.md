@@ -1,3 +1,6 @@
+## [0.6.1] - 2026-12-28
+### Fixed
+- Corrected the PasarGuard client import path and indentation in the shared approval branches before enabling the workflow in any installation.
 ## [0.6.0] - 2026-12-28
 ### Added
 - Added opt-in PasarGuard order creation, native subscription delivery, and mapped-account top-up/renewal handling in the shared approval path used by Telegram and the web panel.
