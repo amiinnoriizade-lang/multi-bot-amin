@@ -2,7 +2,7 @@ import unittest
 
 from app.panels.factory import create_vpnui_client
 from app.panels.xui import SanaeiClient, ThreeXUIClient, AlirezaXUIClient
-from app.vpnui import VPNUIClient
+from app.vpnui import VPNUIClient, VPNUIError
 
 
 class TestTypedXUIFactory(unittest.TestCase):
@@ -21,7 +21,7 @@ class TestTypedXUIFactory(unittest.TestCase):
                 self.assertIsInstance(client, expected)
 
     def test_unimplemented_panel_type_fails_closed(self):
-        with self.assertRaises(ValueError):
+        with self.assertRaises(VPNUIError):
             create_vpnui_client("marzban", "https://panel.example", "api-user", "secret")
 
 
