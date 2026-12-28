@@ -10,7 +10,23 @@ _CLIENTS = {
     "alireza_xui": AlirezaXUIClient,
 }
 
+class _NativeOnlyPanelClient:
+    """Fail-closed placeholder when an installation uses native panel drivers only."""
+    async def close(self):
+        return None
+
+    def __getattr__(self, name):
+        async def unavailable(*args, **kwargs):
+            raise VPNUIError(
+                "این نصب اتصال VPN-UI/X-UI ندارد؛ عملیات باید از مسیر پنل بومی و پلن نگاشت‌شده انجام شود."
+            )
+        return unavailable
+
+
 def create_panel_client(cfg):
+    import os
+    if os.getenv("PANEL_NATIVE_ONLY", "false").strip().lower() in ("1", "true", "yes", "on"):
+        return _NativeOnlyPanelClient()
     spec = get_panel_spec(getattr(cfg, "panel_type", "vpn_ui"))
     if not spec.driver or spec.key not in _CLIENTS:
         raise VPNUIError(
