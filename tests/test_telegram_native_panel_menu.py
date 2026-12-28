@@ -34,6 +34,16 @@ class TestTelegramNativePanelMenu(unittest.TestCase):
         self.assertIn("if action.startswith('vpnui_paneltest:'):", source)
         self.assertIn("vpnui_panelhelp", source)
 
+    def test_telegram_sales_catalogs_and_trial_support_exact_multi_panel_routes(self):
+        source = Path("app/main.py").read_text(encoding="utf-8")
+        self.assertIn("admin:svcproto:{pid}:{x.get('id')}:{proto}", source)
+        self.assertIn("admin:staticproto:{pid}:{entry.get('id')}:{proto}", source)
+        self.assertIn("admin:svcsetinbound:{code}:{pid}:{entry.get('id')}:{proto}", source)
+        self.assertIn("admin:plansetinbound:{code}:{pid}:{entry.get('id')}:{proto}", source)
+        self.assertIn("trial_vless_panel_id", source)
+        self.assertIn("INSERT INTO accounts(telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,volume_gb,expiry_ms,status,order_id,panel_id)", source)
+        self.assertIn("existing_usernames_for_route", source)
+
     def test_native_panel_callback_handler_exists(self):
         source = Path("app/main.py").read_text(encoding="utf-8")
         self.assertIn("if action=='nativepanels':", source)
