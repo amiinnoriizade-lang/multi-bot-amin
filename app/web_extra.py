@@ -670,6 +670,8 @@ def inbound_health_api():
 
 
 def _ensure_dynamic_service_description(conn):
+    from .panel_routing import ensure_vpnui_route_columns
+    ensure_vpnui_route_columns(conn)
     columns={row["name"] for row in conn.execute("PRAGMA table_info(dynamic_services)").fetchall()}
     if "description" not in columns:
         conn.execute("ALTER TABLE dynamic_services ADD COLUMN description TEXT NOT NULL DEFAULT ''")
