@@ -52,6 +52,12 @@ class TestPanelAccountJournal(unittest.TestCase):
             path = tempfile.mktemp()
             await init_db(path, [])
             async with connect(path) as db:
+                order_cur = await db.execute("""
+                    INSERT INTO orders
+                    (telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,amount)
+                    VALUES(1,'test-plan','journaluser','vless',0,5,1,100)
+                """)
+                order_id = order_cur.lastrowid
                 cur = await db.execute("""
                     INSERT INTO accounts
                     (telegram_id,username,protocol,inbound_id,panel_identity,
@@ -61,6 +67,15 @@ class TestPanelAccountJournal(unittest.TestCase):
                 """)
                 account_id = cur.lastrowid
                 await db.commit()
+            create_op, create_created = await begin_panel_operation(
+                path, order_id=order_id, operation_type="create",
+                idempotency_key=f"order:{order_id}:create", request={"username": "journaluser"},
+            )
+            self.assertTrue(create_created)
+            self.assertTrue(await finish_panel_operation(
+                path, create_op["id"], status="succeeded",
+                result={"provider_user_id": "p-900"}, account_id=account_id,
+            ))
             first, created = await begin_panel_operation(
                 path, account_id=account_id, operation_type="topup",
                 idempotency_key="order:100:topup", request={"bytes": 1024},

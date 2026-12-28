@@ -32,9 +32,12 @@ async def ensure_panel_account_schema(db) -> None:
 
     CREATE TABLE IF NOT EXISTS panel_operations (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+        order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
         operation_type TEXT NOT NULL CHECK(operation_type IN
           ('create','renewal','topup','enable','disable','delete')),
+        CHECK((operation_type='create' AND order_id IS NOT NULL)
+           OR (operation_type<>'create' AND account_id IS NOT NULL)),
         idempotency_key TEXT NOT NULL UNIQUE,
         status TEXT NOT NULL DEFAULT 'pending'
           CHECK(status IN ('pending','succeeded','failed','unknown')),
@@ -49,7 +52,10 @@ async def ensure_panel_account_schema(db) -> None:
       ON panel_operations(account_id, id DESC);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_panel_operations_one_active
       ON panel_operations(account_id)
-      WHERE status IN ('pending','unknown');
+      WHERE account_id IS NOT NULL AND status IN ('pending','unknown');
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_panel_operations_one_active_order
+      ON panel_operations(order_id)
+      WHERE operation_type='create' AND status IN ('pending','unknown');
     """)
 
 
@@ -116,7 +122,8 @@ async def get_panel_account_link(path: str, account_id: int) -> dict[str, Any] |
 async def begin_panel_operation(
     path: str,
     *,
-    account_id: int,
+    account_id: int | None = None,
+    order_id: int | None = None,
     operation_type: str,
     idempotency_key: str,
     request: dict[str, Any] | None = None,
@@ -129,9 +136,10 @@ async def begin_panel_operation(
     """
     operation_type = str(operation_type).strip().lower()
     key = str(idempotency_key).strip()
-    if int(account_id) <= 0 or operation_type not in {
-        "create", "renewal", "topup", "enable", "disable", "delete"
-    } or not key or len(key) > 200:
+    if (operation_type not in {"create", "renewal", "topup", "enable", "disable", "delete"}
+        or not key or len(key) > 200
+        or (operation_type == "create" and (order_id is None or int(order_id) <= 0))
+        or (operation_type != "create" and (account_id is None or int(account_id) <= 0))):
         raise ValueError("Invalid panel operation identity.")
     request_json = _json_dump(request or {})
     from .db import connect
@@ -142,17 +150,25 @@ async def begin_panel_operation(
         )).fetchone()
         if existing:
             row = dict(existing)
-            if (int(row["account_id"]) != int(account_id)
+            if (row["account_id"] != (int(account_id) if account_id is not None else None)
+                or row["order_id"] != (int(order_id) if order_id is not None else None)
                 or row["operation_type"] != operation_type
                 or row["request_json"] != request_json):
                 await db.rollback()
                 raise ValueError("Idempotency key was already used for a different operation.")
             await db.commit()
             return row, False
-        active = await (await db.execute("""
-          SELECT id,status FROM panel_operations
-          WHERE account_id=? AND status IN ('pending','unknown') LIMIT 1
-        """, (int(account_id),))).fetchone()
+        if operation_type == "create":
+            active = await (await db.execute("""
+              SELECT id,status FROM panel_operations
+              WHERE order_id=? AND operation_type='create'
+                AND status IN ('pending','unknown') LIMIT 1
+            """, (int(order_id),))).fetchone()
+        else:
+            active = await (await db.execute("""
+              SELECT id,status FROM panel_operations
+              WHERE account_id=? AND status IN ('pending','unknown') LIMIT 1
+            """, (int(account_id),))).fetchone()
         if active:
             await db.rollback()
             raise RuntimeError(
@@ -161,9 +177,11 @@ async def begin_panel_operation(
         try:
             cur = await db.execute("""
               INSERT INTO panel_operations
-                (account_id,operation_type,idempotency_key,request_json)
-              VALUES(?,?,?,?)
-            """, (int(account_id), operation_type, key, request_json))
+                (account_id,order_id,operation_type,idempotency_key,request_json)
+              VALUES(?,?,?,?,?)
+            """, (int(account_id) if account_id is not None else None,
+                  int(order_id) if order_id is not None else None,
+                  operation_type, key, request_json))
         except sqlite3.IntegrityError:
             await db.rollback()
             raise
@@ -181,6 +199,7 @@ async def finish_panel_operation(
     status: str,
     result: dict[str, Any] | None = None,
     error: str | None = None,
+    account_id: int | None = None,
 ) -> bool:
     """Resolve a pending/unknown operation after a panel response or reconciliation."""
     status = str(status).strip().lower()
@@ -190,10 +209,12 @@ async def finish_panel_operation(
     async with connect(path) as db:
         cur = await db.execute("""
           UPDATE panel_operations
-          SET status=?,result_json=?,error=?,updated_at=CURRENT_TIMESTAMP,
+          SET status=?,result_json=?,error=?,account_id=COALESCE(?,account_id),
+              updated_at=CURRENT_TIMESTAMP,
               completed_at=CASE WHEN ? IN ('succeeded','failed') THEN CURRENT_TIMESTAMP ELSE NULL END
           WHERE id=? AND status IN ('pending','unknown')
         """, (status, _json_dump(result or {}), str(error)[:1000] if error else None,
+              int(account_id) if account_id is not None else None,
               status, int(operation_id)))
         await db.commit()
         return cur.rowcount == 1
