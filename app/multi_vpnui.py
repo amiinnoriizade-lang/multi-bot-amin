@@ -114,6 +114,21 @@ def panel_client(cfg,panel_id=None,inbound_id=None):
     from .panels.factory import create_vpnui_client
     return create_vpnui_client(getattr(cfg,"panel_type","vpn_ui"),cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,cfg.dry_run)
 
+async def existing_usernames_for_route(cfg, inbound_id, panel_id=None, representative_id=None):
+    """Check a username against the exact VPN-UI route that will provision the order."""
+    if representative_id is not None:
+        from .representative_panel import panel_for_representative
+        client = panel_for_representative(cfg, int(representative_id))
+    elif panel_id is not None:
+        client = panel_client(cfg, panel_id=int(panel_id))
+    else:
+        client = panel_client(cfg, inbound_id=int(inbound_id))
+    try:
+        return await client.existing_usernames([int(inbound_id)])
+    finally:
+        await client.close()
+
+
 async def test_panel(cfg,panel_id):
     client=panel_client(cfg,panel_id=panel_id)
     try:
