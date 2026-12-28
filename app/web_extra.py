@@ -1041,7 +1041,7 @@ def customer_portal(token_value):
                     from .config import load_config
                     cfg=load_config()
                     from .panel_accounts import get_panel_account_link
-                    native_link=get_panel_account_link(str(dbpath()),int(account["id"]))
+                    native_link=await get_panel_account_link(str(dbpath()),int(account["id"]))
                     if native_link:
                         from .native_panels import build_native_panel_adapter
                         from .panel_status import normalize_native_account_status
@@ -1132,7 +1132,7 @@ def customer_portal_config(token_value,account_id):
     if not account: abort(404)
     try:
         from .panel_accounts import get_panel_account_link
-        native_link=get_panel_account_link(str(dbpath()),int(account["id"]))
+        native_link=asyncio.run(get_panel_account_link(str(dbpath()),int(account["id"])))
         if native_link:
             from urllib.parse import urlparse
             subscription_url=str(native_link.get("subscription_url") or "").strip()
