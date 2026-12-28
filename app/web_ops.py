@@ -17,7 +17,7 @@ from .panel_accounts import (
 )
 from .security import SecretBox
 from .panels.pasarguard import PasarGuardClient
-from .pasarguard_sales import PasarGuardSalesAdapter, load_pasarguard_plan_map
+from .pasarguard_sales import PasarGuardSalesAdapter, load_pasarguard_plan_map, order_uses_pasarguard as order_uses_pasarguard_route
 from .representative_bots import representative_bot_for
 from .service import (
     create_panel_account, render_connection, renew_panel_account, topup_panel_account,

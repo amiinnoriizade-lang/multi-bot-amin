@@ -182,3 +182,22 @@ class PasarGuardSalesAdapter:
                 or int(updated.get("used_traffic") or 0) != old_used):
             raise RuntimeError("PasarGuard changed quota/usage during renewal; manual review is required.")
         return updated
+
+
+def order_uses_pasarguard(order: Any, adapter: PasarGuardSalesAdapter | None) -> bool:
+    """Route only explicitly mapped direct-manager plans to the configured PasarGuard instance.
+
+    Unmapped plans retain the existing VPN-UI/X-UI route. Representative plans
+    cannot inherit a manager-owned PasarGuard route implicitly.
+    """
+    if adapter is None:
+        return False
+    code = str(order["plan_code"])
+    if code not in adapter.plan_map:
+        return False
+    if order.get("representative_id") is not None:
+        raise PasarGuardPlanError(
+            f"Plan {code} is routed to the manager's PasarGuard instance and cannot be sold by a representative."
+        )
+    adapter.plan_for_order(order)
+    return True

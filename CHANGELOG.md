@@ -92,6 +92,16 @@
 ### Safety
 - The reconciliation page performs no provider API calls and exposes no retry/resolve action; uncertain writes must be checked against the real provider before any manual resolution.
 
+## [0.7.7] - 2026-12-28
+### Added
+- Added explicit per-plan routing between the configured PasarGuard instance and the existing VPN-UI/X-UI routing path.
+- Only plan codes present in PASARGUARD_PLAN_MAP_JSON route to PasarGuard; unmapped plans continue through VPN-UI/X-UI, including representative-specific VPN-UI routing.
+### Safety
+- Reject representative orders that attempt to use a manager-owned PasarGuard-mapped plan, and reject protocol mismatches before remote writes.
+- Multi-instance PasarGuard credentials and representative-specific native PasarGuard routing remain unsupported.
+### Tests
+- Added routing tests for mapped/unmapped plans, representative isolation, and protocol mismatch fail-closed behavior.
+
 # Changelog
 
 All notable changes to Multi-Bot are documented here.

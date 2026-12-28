@@ -108,3 +108,29 @@ class TestPasarGuardSalesAdapter(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPasarGuardPerPlanRouting:
+    def test_only_explicitly_mapped_plans_use_pasarguard(self):
+        from app.pasarguard_sales import order_uses_pasarguard
+        adapter = PasarGuardSalesAdapter(object(), {
+            "native-vless": PasarGuardPlan("native-vless", "vless", (3,), {"vless": {}})
+        })
+        assert order_uses_pasarguard({"plan_code": "native-vless", "protocol": "vless", "representative_id": None}, adapter) is True
+        assert order_uses_pasarguard({"plan_code": "legacy-vless", "protocol": "vless", "representative_id": None}, adapter) is False
+
+    def test_representative_cannot_use_manager_owned_pasarguard_route(self):
+        from app.pasarguard_sales import order_uses_pasarguard, PasarGuardPlanError
+        adapter = PasarGuardSalesAdapter(object(), {
+            "native-vless": PasarGuardPlan("native-vless", "vless", (3,), {"vless": {}})
+        })
+        with pytest.raises(PasarGuardPlanError):
+            order_uses_pasarguard({"plan_code": "native-vless", "protocol": "vless", "representative_id": 9}, adapter)
+
+    def test_mapped_protocol_mismatch_fails_before_route(self):
+        from app.pasarguard_sales import order_uses_pasarguard, PasarGuardPlanError
+        adapter = PasarGuardSalesAdapter(object(), {
+            "native-vless": PasarGuardPlan("native-vless", "vless", (3,), {"vless": {}})
+        })
+        with pytest.raises(PasarGuardPlanError):
+            order_uses_pasarguard({"plan_code": "native-vless", "protocol": "vmess", "representative_id": None}, adapter)
