@@ -42,7 +42,9 @@ class PanelOperationsPageTest(unittest.TestCase):
         self.assertIn("safe_user", body)
         self.assertIn("marzban / west-1", body)
         self.assertIn("provider request timed out", body)
-        self.assertIn("هیچ درخواست تغییری به پنل ارسال نمی‌شود", body)
+        self.assertIn("هیچ درخواست تغییری ارسال نمی‌شود", body)
+        self.assertIn("بررسی فقط‌خواندنی", body)
+        self.assertIn("/panel-operations/31/inspect", body)
         self.assertNotIn("idempotency_key", body)
         self.assertNotIn("request_json", body)
 
@@ -50,6 +52,15 @@ class PanelOperationsPageTest(unittest.TestCase):
         response = web.app.test_client().get("/panel-operations")
         self.assertEqual(response.status_code, 302)
         self.assertIn("/login", response.headers["Location"])
+
+    def test_staff_cannot_open_provider_reconciliation_page(self):
+        client = web.app.test_client()
+        with client.session_transaction() as session:
+            session["ok"] = True
+            session["role"] = "representative"
+            session["permissions"] = ["admin.manage"]
+        response = client.get("/panel-operations")
+        self.assertEqual(response.status_code, 403)
 
 
 if __name__ == "__main__":

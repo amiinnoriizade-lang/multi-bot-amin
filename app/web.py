@@ -4,6 +4,7 @@ from contextlib import closing
 from html import escape
 from .order_labels import protocol_display_label, volume_display_label
 from .panel_accounts import list_unresolved_panel_operations
+from .panel_reconciliation import inspect_unresolved_operation
 from .native_panels import list_native_panel_instances, save_native_panel_instance, set_native_panel_instance_enabled, build_native_panel_adapter
 from .plan_catalog import ensure_plan_catalog_schema, manager_plan_catalog_filter
 from .catalog_order import move_catalog_item, set_catalog_item_order, ensure_catalog_order_schema
@@ -1173,7 +1174,9 @@ def native_panels_test(instance_id):
 @app.get("/panel-operations")
 @auth
 def panel_operations_reconciliation():
-    """Read-only view of unresolved remote panel writes; never retries or resolves them."""
+    """Admin-only reconciliation page; provider inspection is strictly read-only."""
+    if session.get("role", "admin") != "admin":
+        abort(403)
     try:
         rows = asyncio.run(list_unresolved_panel_operations(str(dbpath()), limit=200))
     except Exception:
@@ -1183,11 +1186,11 @@ def panel_operations_reconciliation():
               "enable": "فعال‌سازی", "disable": "غیرفعال‌سازی", "delete": "حذف"}
     body = ('<section class="glass panel"><h3>عملیات نیازمند تطبیق دستی</h3>'
             '<p class="muted">این صفحه فقط وضعیت عملیات‌های pending و unknown را نمایش می‌دهد. '
-            'هیچ درخواست تغییری به پنل ارسال نمی‌شود و هیچ عملیات خودکاری تکرار نخواهد شد. شناسه پنل و کاربر فقط برای پیدا کردن رکورد متناظر در پنل مقصد نمایش داده می‌شود؛ payload خام و لینک اشتراک افشا نمی‌شوند.</p>')
+            'دکمهٔ بررسی فقط اطلاعات کاربر را از همان نمونهٔ پنل می‌خواند؛ هیچ درخواست تغییری ارسال نمی‌شود، عملیات تکرار یا خودکار حل نمی‌شود. شناسه پنل و کاربر فقط برای پیدا کردن رکورد متناظر در پنل مقصد نمایش داده می‌شود؛ payload خام و لینک اشتراک افشا نمی‌شوند.</p>')
     if not rows:
         body += '<div class="empty">عملیات نامشخص یا درحال‌انتظار ثبت نشده است.</div>'
     else:
-        body += '<table><tr><th>شناسه</th><th>نوع عملیات</th><th>حساب / سفارش</th><th>نام کاربری</th><th>پنل مقصد</th><th>شناسه کاربر پنل</th><th>وضعیت</th><th>خطا</th><th>آخرین تغییر</th></tr>'
+        body += '<table><tr><th>شناسه</th><th>نوع عملیات</th><th>حساب / سفارش</th><th>نام کاربری</th><th>پنل مقصد</th><th>شناسه کاربر پنل</th><th>وضعیت</th><th>خطا</th><th>آخرین تغییر</th><th>بررسی</th></tr>'
         for row in rows:
             op_id = int(row["id"])
             account_id = row.get("account_id")
@@ -1200,12 +1203,55 @@ def panel_operations_reconciliation():
             if row.get("panel_type") or row.get("panel_instance_id"):
                 panel_target = str(row.get("panel_type") or "پنل") + " / " + str(row.get("panel_instance_id") or "—")
             provider_user = str(row.get("provider_user_id") or "—")
+            inspect_form = ('<form method="post" action="/panel-operations/' + str(op_id) + '/inspect">'
+                            '<input type="hidden" name="_csrf" value="' + token() + '">'
+                            '<button class="btn" type="submit">بررسی فقط‌خواندنی</button></form>')
             body += ('<tr><td>' + str(op_id) + '</td><td>' + escape(labels.get(row["operation_type"], row["operation_type"])) +
                      '</td><td>' + escape(owner) + '</td><td>' + escape(str(username)) +
                      '</td><td>' + escape(panel_target) + '</td><td>' + escape(provider_user) +
                      '</td><td><span class="pill" style="color:#ffb36b">' + escape(status) +
                      '</span></td><td style="white-space:normal;max-width:320px">' + escape(error) +
-                     '</td><td>' + escape(str(row.get("updated_at") or "—")) + '</td></tr>')
+                     '</td><td>' + escape(str(row.get("updated_at") or "—")) + '</td><td>' + inspect_form + '</td></tr>')
         body += '</table><p class="muted">نمایش حداکثر ۲۰۰ مورد؛ برای تطبیق، ابتدا وضعیت واقعی کاربر/سفارش را در پنل مقصد بررسی کنید.</p>'
     body += '</section>'
     return page("تطبیق عملیات پنل", body)
+
+
+@app.post("/panel-operations/<int:operation_id>/inspect")
+@auth
+def inspect_panel_operation_route(operation_id):
+    """Inspect one unresolved operation against its exact native panel instance."""
+    if session.get("role", "admin") != "admin":
+        abort(403)
+    check()
+    try:
+        key = os.getenv("APP_ENCRYPTION_KEY", "").strip()
+        if not key:
+            raise RuntimeError("APP_ENCRYPTION_KEY تنظیم نشده است.")
+        result = asyncio.run(inspect_unresolved_operation(
+            str(dbpath()), key, int(operation_id)
+        ))
+        from .panel_status import native_status_label_fa, native_online_label_fa
+        status = native_status_label_fa(result["provider_status"])
+        online = native_online_label_fa(result["online"])
+        used = result["used_bytes"]
+        limit = result["limit_bytes"]
+        traffic = "نامشخص"
+        if used is not None:
+            traffic = f"{used} بایت مصرف‌شده"
+            if result["unlimited_quota"]:
+                traffic += " / نامحدود"
+            elif limit is not None:
+                traffic += f" از {limit} بایت"
+        expiry = result["expires_at"] or "نامحدود یا اعلام‌نشده"
+        flash(
+            f"نتیجهٔ خواندن عملیات #{operation_id}: پنل {result['panel_type']} / "
+            f"{result['panel_instance_id']}، کاربر {result['username']}، "
+            f"وضعیت {status}، {online}، {traffic}، انقضا: {expiry}. "
+            "این نتیجه فقط مشاهده‌ای است و وضعیت ژورنال را تغییر نداده است."
+        )
+    except Exception as exc:
+        app.logger.warning("read-only panel operation inspection failed for operation %s: %s",
+                           operation_id, str(exc)[:300])
+        flash("بررسی فقط‌خواندنی انجام نشد: " + str(exc)[:220])
+    return redirect("/panel-operations")

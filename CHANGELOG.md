@@ -1,3 +1,15 @@
+## [0.12.0] - 2026-12-28
+### Added
+- Added an admin-only read-only inspection action for pending/unknown native-panel operations.
+- Inspections resolve the exact stored panel instance and read the matching provider user by username; Remnawave uses its explicit username lookup endpoint.
+- Provider responses are normalized into safe status, online, traffic and expiry fields without exposing subscription URLs or raw API payloads.
+- Added regression tests for exact-instance routing, provider identity matching, resolved-operation rejection, safe output and admin-only access.
+
+### Safety
+- Inspection never retries or mutates a provider operation and never changes the operation journal.
+- No global-credential fallback or cross-instance lookup is allowed; disabled, missing or mismatched instances fail closed.
+- The manager must still explicitly reconcile an operation after comparing the read-only result with the intended order. No automatic success/failure resolution is performed.
+
 ## [0.11.0] - 2026-12-28
 ### Added
 - Added a native Remnawave v3.4.11 REST client using Superadmin JWT login and the numeric user-ID API.
