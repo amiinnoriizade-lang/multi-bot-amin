@@ -20,7 +20,7 @@ def load_marzban_plan_map(raw: str) -> dict[str, dict[str, Any]]:
     if not isinstance(payload, dict) or not payload:
         raise MarzbanPlanError("Marzban plan map must be a non-empty object.")
     result = {}
-    allowed_reset = {"no_reset", "day", "week", "month", "year"}
+    allowed_reset = {"no_reset"}
     for raw_code, value in payload.items():
         code = str(raw_code).strip()
         if not code or not isinstance(value, dict):
@@ -117,6 +117,8 @@ class MarzbanSalesAdapter:
         if isinstance(value, float) and not value.is_integer():
             raise ValueError(f"{field} must be a whole number.")
         if isinstance(value, str) and str(parsed) != value.strip():
+            raise ValueError(f"{field} must be a whole number.")
+        if not isinstance(value, str) and value != parsed:
             raise ValueError(f"{field} must be a whole number.")
         if parsed < minimum or (maximum is not None and parsed > maximum):
             raise ValueError(f"{field} is outside the permitted range.")
