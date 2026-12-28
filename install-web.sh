@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-APP_DIR="${APP_DIR:-/opt/aminui-sales-bot}"
+APP_DIR="${APP_DIR:-/opt/multi-bot}"
 if [[ $EUID -ne 0 ]]; then echo "Run as root" >&2; exit 1; fi
 if [[ ! -r /dev/tty ]]; then echo "خطا: ترمینال تعاملی برای تنظیم وب‌پنل در دسترس نیست." >&2; exit 1; fi
 exec 3</dev/tty
@@ -50,10 +50,10 @@ for k in ("WEB_ADMIN_USER","WEB_ADMIN_PASSWORD","WEB_SESSION_SECRET","WEB_PUBLIC
  set_key(".env",k,os.environ[k],quote_mode="always")
 PY
 chmod 600 .env
-cat >/etc/systemd/system/aminui-sales-web.service <<UNIT
+cat >/etc/systemd/system/multi-bot-web.service <<UNIT
 [Unit]
 Description=AMIN Sales Crystal Web Admin
-After=network-online.target aminui-sales-bot.service
+After=network-online.target multi-bot.service
 Wants=network-online.target
 [Service]
 Type=simple
@@ -72,13 +72,13 @@ ReadWritePaths=$APP_DIR
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
-if systemctl is-active --quiet aminui-sales-bot; then systemctl restart aminui-sales-bot; fi
-systemctl enable --now aminui-sales-web
-systemctl is-active --quiet aminui-sales-web || { journalctl -u aminui-sales-web -n 60 --no-pager; exit 1; }
+if systemctl is-active --quiet multi-bot; then systemctl restart multi-bot; fi
+systemctl enable --now multi-bot-web
+systemctl is-active --quiet multi-bot-web || { journalctl -u multi-bot-web -n 60 --no-pager; exit 1; }
 
 # Always install a working reverse proxy; the application remains private on 127.0.0.1.
 if [[ -n "$domain" ]]; then
- cat >/etc/nginx/sites-available/aminui-sales-web <<NGINX
+ cat >/etc/nginx/sites-available/multi-bot-web <<NGINX
 server {
     listen 80;
     listen [::]:80;
@@ -97,7 +97,7 @@ server {
 }
 NGINX
 else
- cat >/etc/nginx/sites-available/aminui-sales-web <<'NGINX'
+ cat >/etc/nginx/sites-available/multi-bot-web <<'NGINX'
 server {
     listen 8092;
     listen [::]:8092;
@@ -115,7 +115,7 @@ server {
 }
 NGINX
 fi
-ln -sfn /etc/nginx/sites-available/aminui-sales-web /etc/nginx/sites-enabled/aminui-sales-web
+ln -sfn /etc/nginx/sites-available/multi-bot-web /etc/nginx/sites-enabled/multi-bot-web
 nginx -t
 systemctl enable --now nginx
 systemctl reload nginx
