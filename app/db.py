@@ -1139,9 +1139,9 @@ async def add_renewal_order(path,uid,account_id,plan_code):
   if not a or not p: raise ValueError('حساب یا پلن معتبر نیست.')
   if a['protocol'] != p['protocol']: raise ValueError('پروتکل پلن با حساب یکسان نیست.')
   if p['inbound_id'] and int(a['inbound_id']) != int(p['inbound_id']): raise ValueError('Inbound پلن با حساب یکسان نیست؛ پلن همان Inbound را انتخاب کنید.')
-  from .panel_routing import resolve_vpnui_panel_id
-  account_route=resolve_vpnui_panel_id(path,int(a['inbound_id']),a['panel_id'])
-  plan_route=resolve_vpnui_panel_id(path,int(p['inbound_id'] or a['inbound_id']),p['panel_id'])
+  from .panel_routing import resolve_vpnui_panel_id_async
+  account_route=await resolve_vpnui_panel_id_async(db,int(a['inbound_id']),a['panel_id'])
+  plan_route=await resolve_vpnui_panel_id_async(db,int(p['inbound_id'] or a['inbound_id']),p['panel_id'])
   if account_route!=plan_route:
    raise ValueError('پلن انتخابی متعلق به سرور دیگری است؛ برای تمدید باید پلنی از همان اتصال و Inbound حساب انتخاب کنید.')
   base_amount=int(p['price'])
