@@ -93,9 +93,9 @@ async def _approve_order_async(order_id):
         native_instance_id = None
         native_panel_type = None
         if not order["renewal_account_id"]:
-            native_route = resolve_native_plan(
-                cfg.database_path, cfg.encryption_key,
-                str(order["plan_code"]), str(order["protocol"]))
+            from .native_panels import resolve_catalog_native_plan
+            native_route = resolve_catalog_native_plan(
+                cfg.database_path, cfg.encryption_key, order)
             _reject_duplicate_legacy_native_mapping(order, cfg, pg_adapter, native_route)
             if native_route is not None:
                 native_instance_id = native_route["instance_id"]
