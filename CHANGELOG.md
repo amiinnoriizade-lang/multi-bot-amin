@@ -1,3 +1,9 @@
+## [0.7.2] - 2026-12-28
+### Fixed
+- Imported the native panel-account journal helpers explicitly in the shared web/Telegram approval module; previously, PasarGuard approval and account actions could raise NameError at runtime despite passing compile checks.
+### Tests
+- Added an import-wiring regression test for the native panel account lookup and operation-journal helpers.
+
 ## [0.7.1] - 2026-12-28
 ### Docs
 - Documented the opt-in PasarGuard sales integration, its required plan mapping, and the limitations that keep it out of the installer pending real-panel staging validation.
