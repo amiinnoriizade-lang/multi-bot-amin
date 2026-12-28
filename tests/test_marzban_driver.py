@@ -83,6 +83,11 @@ class TestMarzbanSalesLifecycle(unittest.TestCase):
             self.assertEqual(made["provider_user_id"], "new_user")
             self.assertEqual(made["subscription_url"], "https://sub.example/marzban/token")
             self.assertEqual(fake.calls[0][0], "create")
+            create_payload = fake.calls[0][1]
+            self.assertEqual(create_payload["proxies"], {"vless": {}})
+            self.assertEqual(create_payload["inbounds"], {"vless": ["VLESS TCP REALITY"]})
+            self.assertEqual(create_payload["data_limit"], 5 * 1024**3)
+            self.assertEqual(create_payload["data_limit_reset_strategy"], "no_reset")
             topup = await adapter.add_quota("amin_user", 2)
             self.assertEqual(topup["data_limit"], 12 * 1024**3)
             self.assertEqual(topup["used_traffic"], 3 * 1024**3)
