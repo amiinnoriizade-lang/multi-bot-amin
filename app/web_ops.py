@@ -16,6 +16,7 @@ from .panel_accounts import (
     begin_panel_operation, finish_panel_operation, get_panel_account_link,
 )
 from .security import SecretBox
+from .native_panels import build_native_panel_adapter, resolve_native_plan
 from .panels.pasarguard import PasarGuardClient
 from .pasarguard_sales import PasarGuardSalesAdapter, load_pasarguard_plan_map, order_uses_pasarguard as order_uses_pasarguard_route
 from .representative_bots import representative_bot_for
@@ -46,6 +47,17 @@ async def _approve_order_async(order_id):
         order = await get_order(cfg.database_path, order_id)
         if not order:
             raise ValueError("سفارش پیدا نشد.")
+        native_instance_id = None
+        if not order["renewal_account_id"]:
+            native_route = resolve_native_plan(
+                cfg.database_path, cfg.encryption_key,
+                str(order["plan_code"]), str(order["protocol"]))
+            if native_route is not None:
+                native_instance_id = native_route["instance_id"]
+                if pg_client is not None:
+                    await pg_client.close()
+                _, pg_client, pg_adapter = build_native_panel_adapter(
+                    cfg.database_path, cfg.encryption_key, native_instance_id)
         if cfg.pasarguard_enabled and order["representative_id"] is not None:
             raise ValueError("فروش PasarGuard برای سفارش نماینده تا زمان اتصال پنل اختصاصی نماینده فعال نیست؛ این سفارش تغییر داده نشد.")
         if order["representative_id"] is not None:
@@ -65,15 +77,18 @@ async def _approve_order_async(order_id):
                 raise ValueError("حساب مقصد تمدید پیدا نشد.")
             source_native_link = await get_panel_account_link(cfg.database_path, int(source_account["id"]))
             if source_native_link and source_native_link["panel_type"] == "pasarguard":
-                if pg_adapter is None:
-                    raise ValueError("حساب مقصد متعلق به PasarGuard است اما اتصال PasarGuard فعال نیست.")
+                if pg_client is not None:
+                    await pg_client.close()
+                _, pg_client, pg_adapter = build_native_panel_adapter(
+                    cfg.database_path, cfg.encryption_key,
+                    source_native_link["panel_instance_id"])
             elif source_account["representative_id"] is None:
                 from .multi_vpnui import panel_client
                 await panel.close()
                 panel = panel_client(cfg, panel_id=source_account["panel_id"])
             order_panel_id = source_account["panel_id"]
         else:
-            if cfg.pasarguard_enabled:
+            if native_instance_id or cfg.pasarguard_enabled:
                 order_panel_id = None
             else:
                 from .multi_vpnui import panel_client
@@ -82,7 +97,7 @@ async def _approve_order_async(order_id):
                 order_panel_id = None
             # Record X-UI panel ownership before any remote write; native PasarGuard
             # accounts use panel_account_links and never receive a fabricated inbound.
-            if not cfg.pasarguard_enabled:
+            if not native_instance_id and not cfg.pasarguard_enabled:
                 async with connect(cfg.database_path) as db:
                     for candidate in await (await db.execute(
                         "SELECT id,inbound_ids_json FROM vpnui_panels WHERE enabled=1"
@@ -93,7 +108,7 @@ async def _approve_order_async(order_id):
                             break
                     await db.execute("UPDATE orders SET panel_id=? WHERE id=?", (order_panel_id, int(order_id)))
                     await db.commit()
-        if order["representative_id"] is not None and not cfg.pasarguard_enabled:
+        if order["representative_id"] is not None and not native_instance_id and not cfg.pasarguard_enabled:
             await panel.close()
             panel = panel_for_representative(cfg, int(order["representative_id"]))
             await panel.reseller_balance()
@@ -214,7 +229,7 @@ async def _approve_order_async(order_id):
                     transport = existing["transport"]
                     username = existing["username"]
             else:
-                if cfg.pasarguard_enabled:
+                if native_instance_id or cfg.pasarguard_enabled:
                     if pg_adapter is None:
                         raise RuntimeError("PasarGuard adapter is not configured.")
                     pg_adapter.plan_for_order(order)
@@ -242,7 +257,7 @@ async def _approve_order_async(order_id):
                     await finish_order(
                         cfg.database_path, order_id, made["provider_user_id"], values,
                         provider_link={
-                            "panel_type": "pasarguard", "panel_instance_id": cfg.pasarguard_instance_id,
+                            "panel_type": "pasarguard", "panel_instance_id": native_instance_id or cfg.pasarguard_instance_id,
                             "provider_user_id": made["provider_user_id"],
                             "provider_username": made["provider_username"],
                             "subscription_url": made["subscription_url"],
