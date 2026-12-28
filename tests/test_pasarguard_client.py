@@ -21,9 +21,19 @@ class TestPasarGuardClient(unittest.IsolatedAsyncioTestCase):
             if path == "/api/user":
                 return httpx.Response(201, json={"id": 42, "username": "customer"})
             if path == "/api/user/by-id/42" and request.method == "GET":
-                return httpx.Response(200, json={"id": 42, "username": "customer"})
+                return httpx.Response(200, json={"id": 42, "username": "customer", "data_limit": 1000, "used_traffic": 300, "expire": "2027-01-27T00:00:00+00:00"})
             if path == "/api/user/by-id/42" and request.method == "PUT":
-                return httpx.Response(200, json={"id": 42, "username": "customer", "status": "disabled"})
+                import json
+                changes = json.loads(request.read() or b"{}")
+                return httpx.Response(200, json={
+                    "id": 42, "username": "customer", "status": changes.get("status", "active"),
+                    "data_limit": changes.get("data_limit", 1000), "used_traffic": 300,
+                    "expire": changes.get("expire", "2027-01-27T00:00:00+00:00")
+                })
+            if path == "/api/user/by-id/42/disabled" and request.method == "PUT":
+                import json
+                disabled = json.loads(request.read() or b"{}").get("disabled")
+                return httpx.Response(200, json={"id": 42, "username": "customer", "status": "disabled" if disabled else "active"})
             if path == "/api/user/by-id/42" and request.method == "DELETE":
                 return httpx.Response(204)
             return httpx.Response(404, json={"detail": "not found"})
@@ -63,6 +73,24 @@ class TestPasarGuardClient(unittest.IsolatedAsyncioTestCase):
                 ("DELETE", "/api/user/by-id/42"),
             ],
         )
+
+    async def test_unlimited_quota_is_valid(self):
+        created = await self.client.create_user(
+            username="customer", group_ids=[7], data_limit=0, expire=0
+        )
+        self.assertEqual(created["id"], 42)
+
+    async def test_quota_topup_preserves_expiry_and_used_traffic(self):
+        updated = await self.client.add_user_quota(42, 500)
+        self.assertEqual(updated["data_limit"], 1500)
+        self.assertEqual(updated["used_traffic"], 300)
+        self.assertEqual(updated["expire"], "2027-01-27T00:00:00+00:00")
+
+    async def test_enable_disable_uses_documented_disabled_endpoint(self):
+        disabled = await self.client.set_user_enabled(42, False)
+        self.assertEqual(disabled["status"], "disabled")
+        enabled = await self.client.set_user_enabled(42, True)
+        self.assertEqual(enabled["status"], "active")
 
     async def test_invalid_group_selection_is_rejected_before_api_write(self):
         with self.assertRaises(ValueError):

@@ -7,7 +7,6 @@ until their account model is migrated to native PasarGuard users.
 from __future__ import annotations
 
 from typing import Any
-from urllib.parse import quote
 
 import httpx
 
@@ -140,17 +139,20 @@ class PasarGuardClient:
         username: str,
         group_ids: list[int],
         data_limit: int,
-        expire: str,
+        expire: str | int,
         proxy_settings: dict[str, Any] | None = None,
         hwid_limit: int | None = None,
         note: str = "",
     ) -> dict[str, Any]:
         username = str(username).strip()
         ids = sorted({int(value) for value in group_ids})
-        if not username or len(username) > 64 or not ids or any(value <= 0 for value in ids):
-            raise ValueError("A username and at least one valid PasarGuard group ID are required.")
-        if int(data_limit) <= 0:
-            raise ValueError("PasarGuard data_limit must be positive; unlimited quota is not used for paid plans.")
+        import re
+        if not re.fullmatch(r"[A-Za-z0-9_]{3,32}", username):
+            raise ValueError("PasarGuard usernames must be 3-32 characters: letters, digits or underscores.")
+        if not ids or any(value <= 0 for value in ids):
+            raise ValueError("At least one valid PasarGuard group ID is required.")
+        if int(data_limit) < 0:
+            raise ValueError("PasarGuard data_limit cannot be negative; 0 means unlimited.")
         body: dict[str, Any] = {
             "username": username,
             "group_ids": ids,
@@ -175,8 +177,9 @@ class PasarGuardClient:
         if int(user_id) <= 0 or not isinstance(changes, dict) or not changes:
             raise ValueError("A valid user ID and non-empty changes are required.")
         allowed = {
-            "username", "group_ids", "proxy_settings", "expire", "data_limit",
+            "group_ids", "proxy_settings", "expire", "data_limit",
             "data_limit_reset_strategy", "status", "hwid_limit", "note",
+            "on_hold_expire_duration", "on_hold_timeout", "auto_delete_in_days", "next_plan",
         }
         unknown = set(changes) - allowed
         if unknown:
@@ -187,6 +190,67 @@ class PasarGuardClient:
         if not isinstance(payload, dict) or int(payload.get("id") or 0) != int(user_id):
             raise PasarGuardError("PasarGuard did not confirm the updated user record.")
         return payload
+
+
+    async def set_user_enabled(self, user_id: int, enabled: bool) -> dict[str, Any]:
+        if int(user_id) <= 0:
+            raise ValueError("PasarGuard user ID must be positive.")
+        payload = await self.request(
+            "PUT",
+            f"/api/user/by-id/{int(user_id)}/disabled",
+            json={"disabled": not bool(enabled)},
+        )
+        expected = "active" if enabled else "disabled"
+        if not isinstance(payload, dict) or int(payload.get("id") or 0) != int(user_id) or payload.get("status") != expected:
+            raise PasarGuardError("PasarGuard did not confirm the requested user status.")
+        return payload
+
+    async def add_user_quota(self, user_id: int, additional_bytes: int) -> dict[str, Any]:
+        """Increase total quota without resetting used traffic or changing expiry."""
+        amount = int(additional_bytes)
+        if amount <= 0:
+            raise ValueError("Additional quota must be a positive number of bytes.")
+        current = await self.get_user(user_id)
+        current_limit = int(current.get("data_limit") or 0)
+        if current_limit == 0:
+            raise PasarGuardError("This user already has unlimited traffic; a quota top-up is not applicable.")
+        new_limit = current_limit + amount
+        old_used = int(current.get("used_traffic") or 0)
+        old_expire = current.get("expire")
+        updated = await self.modify_user(user_id, {"data_limit": new_limit})
+        if int(updated.get("data_limit") or 0) != new_limit:
+            raise PasarGuardError("PasarGuard did not confirm the increased data limit.")
+        if int(updated.get("used_traffic") or 0) != old_used:
+            raise PasarGuardError("PasarGuard changed used traffic during quota update; manual review is required.")
+        if updated.get("expire") != old_expire:
+            raise PasarGuardError("PasarGuard changed expiry during quota update; manual review is required.")
+        return updated
+
+    async def extend_user_expiry(self, user_id: int, additional_seconds: int) -> dict[str, Any]:
+        """Extend expiry from max(current expiry, now), preserving quota and usage."""
+        from datetime import datetime, timedelta, timezone
+
+        seconds = int(additional_seconds)
+        if seconds <= 0:
+            raise ValueError("Additional expiry must be a positive number of seconds.")
+        current = await self.get_user(user_id)
+        raw_expire = current.get("expire")
+        if raw_expire in (None, 0, "0", ""):
+            raise PasarGuardError("This user has unlimited expiry; renewal is not applicable.")
+        try:
+            expiry = datetime.fromisoformat(str(raw_expire).replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise PasarGuardError("PasarGuard returned an invalid expiry timestamp.") from exc
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
+        new_expiry = max(expiry.astimezone(timezone.utc), now) + timedelta(seconds=seconds)
+        old_limit = int(current.get("data_limit") or 0)
+        old_used = int(current.get("used_traffic") or 0)
+        updated = await self.modify_user(user_id, {"expire": new_expiry.isoformat()})
+        if int(updated.get("data_limit") or 0) != old_limit or int(updated.get("used_traffic") or 0) != old_used:
+            raise PasarGuardError("PasarGuard changed quota or usage during renewal; manual review is required.")
+        return updated
 
     async def delete_user(self, user_id: int) -> None:
         if int(user_id) <= 0:
