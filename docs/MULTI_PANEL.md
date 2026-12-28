@@ -31,3 +31,7 @@ Run `bash bootstrap.sh` as root on Ubuntu/Debian. The installer asks for one of 
 ## PasarGuard API contract refinement
 
 The native client now follows the current PasarGuard user schema: `proxy_settings`, required `group_ids`, UTC `expire`, byte-based `data_limit` (where `0` means unlimited), and the documented ID-based read/update/delete routes. It also includes guarded quota top-up and expiry extension helpers that read the existing record and verify that unrelated used-traffic, quota or expiry values remain unchanged. This remains a client-layer milestone only; it is not yet a sales-engine adapter and is not installer-selectable.
+
+### User lookup and subscription delivery
+
+The client supports the documented `GET /api/user/by-username/{username}` route and reads `subscription_url` from the panel's user response. It never constructs a subscription token locally. The current quota helper is a read-then-write operation and is not an atomic increment across multiple Multi-Bot workers; production order processing must serialize quota mutations per PasarGuard user before enabling sales.

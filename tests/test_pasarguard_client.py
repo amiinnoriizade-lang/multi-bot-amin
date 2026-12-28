@@ -21,6 +21,8 @@ class TestPasarGuardClient(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200, json={"users": [], "total": 0})
             if path == "/api/user":
                 return httpx.Response(201, json={"id": 42, "username": "customer"})
+            if path == "/api/user/by-username/customer" and request.method == "GET":
+                return httpx.Response(200, json={"id": 42, "username": "customer", "subscription_url": "https://sub.example/token"})
             if path == "/api/user/by-id/42" and request.method == "GET":
                 return httpx.Response(200, json={"id": 42, "username": "customer", "data_limit": 1000, "used_traffic": 300, "expire": "2027-01-27T00:00:00+00:00"})
             if path == "/api/user/by-id/42" and request.method == "PUT":
@@ -74,6 +76,15 @@ class TestPasarGuardClient(unittest.IsolatedAsyncioTestCase):
                 ("DELETE", "/api/user/by-id/42"),
             ],
         )
+
+    async def test_get_user_by_username_uses_explicit_documented_route(self):
+        user = await self.client.get_user_by_username("customer")
+        self.assertEqual(user["id"], 42)
+        self.assertEqual(self.calls[-1].url.path, "/api/user/by-username/customer")
+
+    async def test_subscription_url_is_read_from_panel_response(self):
+        url = await self.client.get_subscription_url(42)
+        self.assertEqual(url, "https://sub.example/token")
 
     async def test_unlimited_quota_is_valid(self):
         created = await self.client.create_user(

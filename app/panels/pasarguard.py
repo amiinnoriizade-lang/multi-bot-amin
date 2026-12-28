@@ -133,6 +133,29 @@ class PasarGuardClient:
             raise PasarGuardError("PasarGuard user lookup returned an unexpected record.")
         return payload
 
+
+    async def get_user_by_username(self, username: str) -> dict[str, Any]:
+        """Read a user through PasarGuard's explicit username lookup route."""
+        from urllib.parse import quote
+
+        username = str(username).strip()
+        if not username:
+            raise ValueError("PasarGuard username is required.")
+        payload = await self.request(
+            "GET", "/api/user/by-username/" + quote(username, safe="")
+        )
+        if not isinstance(payload, dict) or str(payload.get("username") or "").casefold() != username.casefold():
+            raise PasarGuardError("PasarGuard username lookup returned an unexpected record.")
+        return payload
+
+    async def get_subscription_url(self, user_id: int) -> str:
+        """Return the panel-issued subscription URL; never synthesize a token."""
+        user = await self.get_user(user_id)
+        value = user.get("subscription_url")
+        if not isinstance(value, str) or not value.strip():
+            raise PasarGuardError("PasarGuard did not return a subscription URL for this user.")
+        return value.strip()
+
     async def create_user(
         self,
         *,
@@ -145,14 +168,16 @@ class PasarGuardClient:
         note: str = "",
     ) -> dict[str, Any]:
         username = str(username).strip()
+        if not isinstance(group_ids, list):
+            raise ValueError("group_ids must be a list of PasarGuard group IDs.")
         ids = sorted({int(value) for value in group_ids})
         import re
         if not re.fullmatch(r"[A-Za-z0-9_]{3,32}", username):
             raise ValueError("PasarGuard usernames must be 3-32 characters: letters, digits or underscores.")
         if not ids or any(value <= 0 for value in ids):
             raise ValueError("At least one valid PasarGuard group ID is required.")
-        if int(data_limit) < 0:
-            raise ValueError("PasarGuard data_limit cannot be negative; 0 means unlimited.")
+        if isinstance(data_limit, bool) or int(data_limit) < 0:
+            raise ValueError("PasarGuard data_limit must be a non-negative byte count; 0 means unlimited.")
         body: dict[str, Any] = {
             "username": username,
             "group_ids": ids,

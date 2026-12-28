@@ -39,3 +39,17 @@ All notable changes to Multi-Bot are documented here.
 - Added explicit enable/disable operations using the ID-based disabled endpoint.
 - Added a guarded quota top-up helper that verifies usage and expiry remain unchanged.
 - Expanded mocked API tests for unlimited plans, quota top-ups and status changes.
+
+## [0.2.2] - 2026-12-28
+
+### Added
+- Added user lookup through PasarGuard's explicit `/api/user/by-username/{username}` route.
+- Added retrieval of the panel-issued subscription URL from the authoritative user record.
+
+### Fixed
+- Reject boolean values where a byte quota is expected.
+- Validate the group ID collection type before attempting user creation.
+
+### Safety
+- Subscription tokens are never fabricated by Multi-Bot; the URL must be returned by PasarGuard.
+- Quota changes remain read-then-write operations; external concurrent updates must be serialized by the sales/order layer before production use.
