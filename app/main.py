@@ -10,7 +10,8 @@ from html import escape
 from .config import load_config
 from .db import *
 from .traffic_topups import create_topup_order, topup_price_per_gb
-from .vpnui import VPNUIClient,VPNUIError
+from .vpnui import VPNUIError
+from .panels import create_panel_client
 from .security import SecretBox,valid_username
 from .service import create_panel_account,render_connection,add_months_ms,gb_bytes,renew_panel_account,validate_openvpn_transport,get_connection_details
 from .protocols import SUPPORTED_PROTOCOLS, normalize_protocol
