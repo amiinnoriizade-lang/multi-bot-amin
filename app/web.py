@@ -438,7 +438,7 @@ def page(title,body,nav=True):
  '<a href="/welcome">💬 پیام خوش‌آمد</a><a href="/branding">🎨 شخصی‌سازی برند</a>'
  '<a href="/payments">💳 روش‌های پرداخت</a><a href="/reports">📊 گزارش فروش</a>'
  '<a href="/promotions">🏷 تخفیف‌ها و کمپین‌ها</a><a href="/support">🎧 پشتیبانی</a>'
- '<a href="/vpnui-panels">🌐 مدیریت چند پنل VPN-UI</a><a href="/native-panels">🧩 پنل‌های بومی (Marzban / Marzneshin / PasarGuard)</a>'
+ '<a href="/vpnui-panels">🌐 مدیریت چند پنل VPN-UI</a><a href="/native-panels">🧩 پنل‌های بومی (Marzban / Marzneshin / Remnawave / PasarGuard)</a>'
  '<a href="/representatives">♙ مدیریت نمایندگان</a><a href="/representative-applications">📨 درخواست‌های نمایندگی</a><a href="/representative-contract-plans">📑 پلن‌های قرارداد نمایندگی</a><a href="/admins">🛡 مدیران پنل</a>'
  '<a href="/api-keys">🔑 API</a><a href="/backup">💾 دریافت بکاپ کامل</a>'
  '<a href="/restore">♻️ بازیابی بکاپ</a><a href="/logout">↪ خروج</a></nav></aside>')) if nav and (session.get("ok") or session.get("representative_ok")) else ""
@@ -1046,7 +1046,7 @@ def native_panels_page():
             '<form method="post" action="/native-panels"><input type="hidden" name="_csrf" value="' + token() + '">'
             '<div class="form-grid"><label>شناسه یکتا<input class="field" name="instance_id" required maxlength="64" placeholder="marzban-east"></label>'
             '<label>نام نمایشی<input class="field" name="name" required maxlength="80" placeholder="Marzban اروپا"></label>'
-            '<label>نوع پنل<select class="field" name="panel_type" required><option value="marzban">Marzban</option><option value="marzneshin">Marzneshin</option><option value="pasarguard">PasarGuard</option></select></label>'
+            '<label>نوع پنل<select class="field" name="panel_type" required><option value="marzban">Marzban</option><option value="marzneshin">Marzneshin</option><option value="remnawave">Remnawave</option><option value="pasarguard">PasarGuard</option></select></label>'
             '<label>آدرس HTTPS پنل<input class="field" name="base_url" type="url" required placeholder="https://panel.example.com"></label>'
             '<label>نام کاربری API<input class="field" name="username" required autocomplete="username"></label>'
             '<label>رمز عبور API<input class="field" name="password" type="password" required autocomplete="new-password"></label>'
@@ -1071,7 +1071,7 @@ def native_panels_page():
                      '</button></form><form method="post" action="/native-panels/' + iid + '/test">'
                      '<input type="hidden" name="_csrf" value="' + token() + '"><button class="btn" type="submit">آزمایش ورود API</button></form></td></tr>')
         body += '</table>'
-    body += '</section><section class="glass panel"><h3>ساختار نمونهٔ Marzban</h3><pre style="white-space:pre-wrap;direction:ltr;text-align:left">{"vless-10g":{"protocol":"vless","proxies":{"vless":{}},"inbounds":{"vless":["VLESS TCP REALITY"]},"data_limit_reset_strategy":"no_reset"}}</pre><h3>ساختار نمونهٔ Marzneshin</h3><pre style="white-space:pre-wrap;direction:ltr;text-align:left">{"vless-10g":{"protocol":"vless","service_ids":[2,5],"expire_strategy":"fixed_date","data_limit_reset_strategy":"no_reset"}}</pre><p class="muted">در Marzneshin از شناسه عددی Service استفاده کنید؛ Serviceها باید از قبل در پنل مقصد و متصل به inboundهای درست ساخته شده باشند. فقط no_reset برای افزایش حجم تجمعی پشتیبانی می‌شود. برای PasarGuard، هر پلن باید protocol، group_ids و proxy_settings داشته باشد. شناسه گروه و تگ‌های inbound را از پنل مقصد بردارید؛ نمونه‌ها را بدون تطبیق کپی نکنید.</p></section>'
+    body += '</section><section class="glass panel"><h3>ساختار نمونهٔ Remnawave</h3><pre style="white-space:pre-wrap;direction:ltr;text-align:left">{"vless-10g":{"protocol":"vless","active_internal_squads":["00000000-0000-4000-8000-000000000001"],"traffic_limit_strategy":"NO_RESET"}}</pre><p class="muted">در Remnawave باید UUID مربوط به Internal Squad یا External Squad از قبل در پنل مقصد ساخته شده باشد. Squad انتخابی باید فقط inboundهای پروتکل همین پلن را ارائه کند. اتصال با حساب Superadmin و JWT انجام می‌شود؛ برای تاریخ انقضا، مدت نامحدود فعلاً پشتیبانی نمی‌شود.</p><h3>ساختار نمونهٔ Marzban</h3><pre style="white-space:pre-wrap;direction:ltr;text-align:left">{"vless-10g":{"protocol":"vless","proxies":{"vless":{}},"inbounds":{"vless":["VLESS TCP REALITY"]},"data_limit_reset_strategy":"no_reset"}}</pre><h3>ساختار نمونهٔ Marzneshin</h3><pre style="white-space:pre-wrap;direction:ltr;text-align:left">{"vless-10g":{"protocol":"vless","service_ids":[2,5],"expire_strategy":"fixed_date","data_limit_reset_strategy":"no_reset"}}</pre><p class="muted">در Marzneshin از شناسه عددی Service استفاده کنید؛ Serviceها باید از قبل در پنل مقصد و متصل به inboundهای درست ساخته شده باشند. فقط no_reset برای افزایش حجم تجمعی پشتیبانی می‌شود. برای PasarGuard، هر پلن باید protocol، group_ids و proxy_settings داشته باشد. شناسه گروه و تگ‌های inbound را از پنل مقصد بردارید؛ نمونه‌ها را بدون تطبیق کپی نکنید.</p></section>'
     return page("مدیریت اتصال‌های پنل بومی", body)
 
 
