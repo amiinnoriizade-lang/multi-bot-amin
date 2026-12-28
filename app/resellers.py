@@ -316,11 +316,21 @@ CREATE INDEX IF NOT EXISTS idx_rep_contracts_rep_status
             representative_id INTEGER PRIMARY KEY,
             vpnui_username TEXT NOT NULL UNIQUE COLLATE NOCASE,
             password_enc TEXT NOT NULL,
+            panel_id INTEGER NOT NULL DEFAULT 0,
             verified_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
     """)
+    # Existing representative links remain attached to the legacy/default
+    # connection (panel_id=0); no reseller credential is silently moved.
+    link_columns = {row[1] for row in conn.execute(
+        "PRAGMA table_info(representative_vpnui_links)"
+    ).fetchall()}
+    if "panel_id" not in link_columns:
+        conn.execute(
+            "ALTER TABLE representative_vpnui_links ADD COLUMN panel_id INTEGER NOT NULL DEFAULT 0"
+        )
     from .representative_finance import ensure_finance_schema
     ensure_finance_schema(conn)
     conn.commit()
