@@ -102,7 +102,6 @@ async def list_all_inbounds(cfg):
     """
     from .protocols import normalize_protocol
     rows = []
-    seen = {}
     clients = []
     # Native-only installations intentionally have no legacy X-UI endpoint.
     # Do not attempt a request against an empty URL.
