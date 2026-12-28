@@ -335,7 +335,13 @@ echo
 echo "نصب و تنظیمات تمام شد."
 echo "مسیر: $APP_DIR"
 echo "سرویس: $SERVICE"
-echo "نوع نصب: $([[ "$PANEL_NATIVE_ONLY" == true ]] && echo "Native-only" || echo "ترکیبی")"
+if (( legacy_count > 0 && native_count > 0 )); then
+  echo "نوع نصب: ترکیبی (X-UI + Native)"
+elif (( legacy_count > 0 )); then
+  echo "نوع نصب: فقط X-UI"
+else
+  echo "نوع نصب: فقط Native"
+fi
 if [[ "$PANEL_NATIVE_ONLY" != true ]]; then
   echo "نوع پنل: $PANEL_TYPE"
   echo "آدرس پنل: $PANEL_BASE_URL"
