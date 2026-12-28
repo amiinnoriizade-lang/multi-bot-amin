@@ -57,7 +57,7 @@ class PanelOperationsPageTest(unittest.TestCase):
         client = web.app.test_client()
         with client.session_transaction() as session:
             session["ok"] = True
-            session["role"] = "staff"
+            session["role"] = "representative"
             session["permissions"] = ["admin.manage"]
         response = client.get("/panel-operations")
         self.assertEqual(response.status_code, 403)
