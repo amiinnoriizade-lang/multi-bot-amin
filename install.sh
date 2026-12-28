@@ -277,7 +277,6 @@ echo "نصب و تنظیمات تمام شد."
 echo "مسیر: $APP_DIR"
 echo "سرویس: $SERVICE"
 echo "نوع نصب: $([[ "$PANEL_NATIVE_ONLY" == true ]] && echo "Native-only" || echo "ترکیبی")"
-echo "درایور X-UI پیش‌فرض: ${PANEL_NATIVE_ONLY:+بدون اتصال X-UI}"
 if [[ "$PANEL_NATIVE_ONLY" != true ]]; then
   echo "نوع پنل: $PANEL_TYPE"
   echo "آدرس پنل: $PANEL_BASE_URL"
