@@ -1,7 +1,7 @@
 """Encrypted registry for independently configured native panel instances.
 
-Only drivers with a real implementation may be registered. PasarGuard and
-Marzban currently have separate native clients/adapters; adding another type
+Only drivers with a real implementation may be registered. PasarGuard, Marzban and
+Marzneshin currently have separate native clients/adapters; adding another type
 requires its own tested client/adapter and must never fall back to another driver.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 
 from .security import SecretBox
 
-SUPPORTED_NATIVE_PANEL_TYPES = frozenset({"pasarguard", "marzban"})
+SUPPORTED_NATIVE_PANEL_TYPES = frozenset({"pasarguard", "marzban", "marzneshin"})
 _INSTANCE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
 
@@ -70,6 +70,9 @@ def _validate_instance(instance_id: str, name: str, panel_type: str,
     elif panel_type == "marzban":
         from .marzban_sales import load_marzban_plan_map
         load_marzban_plan_map(json.dumps(plan_map))
+    elif panel_type == "marzneshin":
+        from .marzneshin_sales import load_marzneshin_plan_map
+        load_marzneshin_plan_map(json.dumps(plan_map))
     return instance_id, name, panel_type, base_url, username
 
 
@@ -180,6 +183,10 @@ def resolve_native_plan(path: str, encryption_key: str, plan_code: str,
             from .marzban_sales import load_marzban_plan_map
             parsed = load_marzban_plan_map(json.dumps(instance["plan_map"]))
             mapped_protocol = parsed[plan_code]["protocol"]
+        elif instance["panel_type"] == "marzneshin":
+            from .marzneshin_sales import load_marzneshin_plan_map
+            parsed = load_marzneshin_plan_map(json.dumps(instance["plan_map"]))
+            mapped_protocol = parsed[plan_code]["protocol"]
         else:
             raise ValueError(f"Native panel driver {instance['panel_type']!r} is not implemented.")
         if mapped_protocol != str(protocol).strip().lower():
@@ -221,6 +228,18 @@ def build_native_panel_adapter(path: str, encryption_key: str, instance_id: str)
         )
         adapter = MarzbanSalesAdapter(
             client, load_marzban_plan_map(
+                json.dumps(instance["plan_map"], ensure_ascii=False)
+            )
+        )
+    elif instance["panel_type"] == "marzneshin":
+        from .panels.marzneshin import MarzneshinClient
+        from .marzneshin_sales import MarzneshinSalesAdapter, load_marzneshin_plan_map
+        client = MarzneshinClient(
+            instance["base_url"], instance["username"], instance["password"],
+            verify_tls=True,
+        )
+        adapter = MarzneshinSalesAdapter(
+            client, load_marzneshin_plan_map(
                 json.dumps(instance["plan_map"], ensure_ascii=False)
             )
         )
