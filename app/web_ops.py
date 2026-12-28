@@ -282,8 +282,13 @@ async def _approve_order_async(order_id):
                     made = await pg_adapter.create_from_order(order)
                     from datetime import datetime
                     raw_expiry = made["user"].get("expire")
-                    expiry_ms = 0 if raw_expiry in (None, 0, "0", "") else int(
-                        datetime.fromisoformat(str(raw_expiry).replace("Z", "+00:00")).timestamp() * 1000)
+                    if raw_expiry in (None, 0, "0", ""):
+                        expiry_ms = 0
+                    elif isinstance(raw_expiry, (int, float)):
+                        expiry_ms = int(raw_expiry * 1000)
+                    else:
+                        expiry_ms = int(datetime.fromisoformat(
+                            str(raw_expiry).replace("Z", "+00:00")).timestamp() * 1000)
                     values = (
                         order["telegram_id"], order["username"], order["protocol"], 0,
                         made["provider_user_id"], box.enc(""),
