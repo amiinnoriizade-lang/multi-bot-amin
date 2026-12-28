@@ -1,3 +1,18 @@
+## [0.8.0] - 2026-12-28
+### Added
+- Added a native Marzban REST client using OAuth2 admin-token authentication and the documented user create/read/modify/delete API.
+- Added a separate Marzban sales adapter with explicit protocol/proxy/inbound plan maps, panel-issued subscription URLs, quota top-ups, calendar-month renewals, and account enable/disable/delete.
+- Enabled Marzban in the encrypted native panel-instance registry with independent credentials and exact per-plan instance routing.
+- Added an admin-only web page to register native panel instances, enable/disable them, and test API authentication without exposing stored passwords.
+### Fixed
+- Routed native account traffic, top-ups, renewals and account actions through the persisted exact panel instance, not global PasarGuard credentials.
+- Normalized Marzban epoch expiry values and retained fail-closed behavior for missing/ambiguous mappings.
+### Tests
+- Added mocked API contract and lifecycle tests for Marzban, registry routing and web administration.
+### Limitations
+- Marzban and PasarGuard remain staging-only until verified against real panel versions. API mocks do not establish production compatibility.
+- Native panel registration/editing is currently web-admin only; Telegram management parity remains a follow-up task.
+
 ## [0.7.10] - 2026-12-28
 ### Fixed
 - Restrict legacy PasarGuard order routing to explicitly mapped plan codes; enabling the integration no longer diverts every direct-manager order away from VPN-UI.
