@@ -163,6 +163,31 @@ def get_native_panel_instance(path: str, encryption_key: str,
     return item
 
 
+def update_native_panel_plan_map(path: str, encryption_key: str, instance_id: str,
+                                plan_map: dict[str, Any]) -> bool:
+    """Update only a native instance's validated plan mapping; keep credentials unchanged."""
+    with sqlite3.connect(path) as conn:
+        conn.row_factory = sqlite3.Row
+        ensure_schema(conn)
+        row = conn.execute(
+            "SELECT * FROM native_panel_instances WHERE instance_id=?",
+            (str(instance_id),),
+        ).fetchone()
+        if row is None:
+            raise ValueError("Native panel instance was not found.")
+        password = SecretBox(encryption_key).dec(row["password_enc"])
+        _validate_instance(
+            row["instance_id"], row["name"], row["panel_type"], row["base_url"],
+            row["username"], password, plan_map,
+        )
+        cur = conn.execute(
+            "UPDATE native_panel_instances SET plan_map_json=?,updated_at=CURRENT_TIMESTAMP WHERE instance_id=?",
+            (json.dumps(plan_map, ensure_ascii=False, sort_keys=True), str(instance_id)),
+        )
+        conn.commit()
+        return cur.rowcount == 1
+
+
 def set_native_panel_instance_enabled(path: str, instance_id: str, enabled: bool) -> bool:
     with sqlite3.connect(path) as conn:
         ensure_schema(conn)
