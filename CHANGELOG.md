@@ -1,3 +1,15 @@
+## [0.13.5] - 2026-12-28
+
+### Added
+- Added exact Native plan identity to the manager catalog and order snapshots: each plan stores its unique store code separately from the provider mapping key and the exact native panel instance ID.
+- Multiple Native instances can now expose the same provider plan key without routing ambiguity, provided each store catalog entry has its own unique catalog code.
+- Web and Telegram Native catalog creation now bind the plan to the selected instance. Telegram accepts `catalog_code` and `native_plan_code`; the legacy `code` field remains supported as both values when no separate fields are supplied.
+- Native renewals and provisioning resolve the exact stored instance and provider mapping key. Missing or disabled exact mappings fail closed and cannot fall back to X-UI or another Native instance.
+- Added additive migrations for Native identity columns on plans and orders; legacy rows retain unique-code resolution and remain fail-closed when their old mapping becomes ambiguous.
+
+### Validation
+- GitHub Actions validation for 0.13.5 is pending. CI results will be recorded after the full test suite completes; real-provider staging remains separate from CI.
+
 ## [0.13.4] - 2026-12-28
 
 ### Added
