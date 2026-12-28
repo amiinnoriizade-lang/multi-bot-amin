@@ -84,7 +84,7 @@ ask_value 'نام کاربری ربات تلگرام بدون @ (برای لین
 ask_value 'شناسه عددی مدیر (چند مدیر با کاما)' "$(old_value ADMIN_IDS)" yes; ADMIN_IDS="$REPLY"
 
 echo
-echo "انتخاب پنل‌ها (چند انتخاب با کاما؛ all برای VPN-UI به‌همراه همه پنل‌های Native):"
+echo "انتخاب پنل‌ها (چند انتخاب با کاما؛ all برای تمام درایورهای X-UI و Native فعال):"
 echo "  1) VPN-UI"
 echo "  2) سنایی (Sanaei / X-UI compatible)"
 echo "  3) 3X-UI"
@@ -97,16 +97,7 @@ echo "پنل‌های Hiddify، S-UI، Rebecca، WGDashboard، MikroTik و IBSng
 read -r -u 3 -p "شماره پنل‌ها [1]: " selected_panel_ids
 selected_panel_ids="${selected_panel_ids:-1}"
 if [[ "$selected_panel_ids" == "all" || "$selected_panel_ids" == "ALL" ]]; then
-  echo "برای خانواده X-UI یکی را انتخاب کنید؛ سایر پنل‌های Native همگی انتخاب می‌شوند:"
-  echo "  0) بدون X-UI (فقط Native)"
-  echo "  1) VPN-UI"
-  echo "  2) Sanaei"
-  echo "  3) 3X-UI"
-  echo "  4) Alireza X-UI"
-  read -r -u 3 -p "نوع X-UI [1]: " all_legacy_choice
-  all_legacy_choice="${all_legacy_choice:-1}"
-  [[ "$all_legacy_choice" =~ ^[0-4]$ ]] || { echo "انتخاب X-UI نامعتبر است." >&2; exit 1; }
-  if [[ "$all_legacy_choice" == "0" ]]; then selected_panel_ids="5,6,7,8"; else selected_panel_ids="$all_legacy_choice,5,6,7,8"; fi
+  selected_panel_ids="1,2,3,4,5,6,7,8"
 fi
 selected_panel_ids="${selected_panel_ids//[[:space:]]/}"
 IFS=',' read -r -a selected_panels <<< "$selected_panel_ids"
@@ -120,11 +111,6 @@ for choice in "${selected_panels[@]}"; do
   seen_panel[$choice]=1
   if (( choice <= 4 )); then legacy_count=$((legacy_count+1)); legacy_choice="${legacy_choice:-$choice}"; else native_count=$((native_count+1)); fi
 done
-if (( legacy_count > 1 )); then
-  echo "فعلاً فقط یک اتصال X-UI-compatible می‌تواند Inbound پیش‌فرض باشد؛ چند اتصال native را می‌توانید هم‌زمان انتخاب کنید." >&2
-  echo "برای چند پنل X-UI هم‌زمان باید ابتدا مسیریابی Inboundهای هم‌شماره به شناسه‌های مستقل ارتقا یابد." >&2
-  exit 1
-fi
 PANEL_NATIVE_ONLY=false
 PANEL_TYPE="vpn_ui"
 PANEL_BASE_URL=""
@@ -133,7 +119,7 @@ PANEL_PASSWORD=""
 VPNUI_BASE_URL=""
 VPNUI_USERNAME=""
 VPNUI_PASSWORD=""
-if (( legacy_count == 1 )); then
+if (( legacy_count > 0 )); then
   case "$legacy_choice" in
     1) PANEL_TYPE=vpn_ui;;
     2) PANEL_TYPE=sanaei;;
@@ -179,6 +165,70 @@ for key in keys:
     set_key('.env', key, os.environ.get(key, ''), quote_mode='always')
 PY
 chmod 600 .env
+
+# Register every additional X-UI-family connection. The first selected X-UI
+# remains the legacy default (panel_id=0); all others get independent IDs.
+for choice in "${selected_panels[@]}"; do
+  (( choice <= 4 )) || continue
+  [[ "$choice" == "$legacy_choice" ]] && continue
+  case "$choice" in
+    1) extra_type=vpn_ui; extra_name="VPN-UI";;
+    2) extra_type=sanaei; extra_name="Sanaei";;
+    3) extra_type=3x_ui; extra_name="3X-UI";;
+    4) extra_type=alireza_xui; extra_name="Alireza X-UI";;
+  esac
+  echo
+  echo "=== تنظیم اتصال اضافی $extra_name ==="
+  ask_value "نام نمایشی اتصال $extra_name" "$extra_name" yes; extra_display_name="$REPLY"
+  ask_value "آدرس HTTPS پنل $extra_name همراه پورت و Base Path" "" yes; extra_url="$REPLY"
+  ask_value "نام کاربری پنل $extra_name" "" yes; extra_user="$REPLY"
+  ask_secret "رمز عبور پنل $extra_name" "" yes; extra_password="$REPLY"
+  ask_value "شناسه Inboundهای مجاز این پنل (با کاما، مانند 1,2,7)" "" yes; extra_inbounds="$REPLY"
+  EXTRA_PANEL_TYPE="$extra_type" EXTRA_PANEL_NAME="$extra_display_name" \
+  EXTRA_PANEL_URL="$extra_url" EXTRA_PANEL_USER="$extra_user" \
+  EXTRA_PANEL_PASSWORD="$extra_password" EXTRA_PANEL_INBOUNDS="$extra_inbounds" \
+  .venv/bin/python - <<'PY'
+import asyncio, os
+from app.config import load_config
+from app.db import init_db
+from app.multi_vpnui import save_panel
+from app.panels.factory import create_vpnui_client
+
+cfg = load_config()
+panel_type = os.environ["EXTRA_PANEL_TYPE"]
+base_url = os.environ["EXTRA_PANEL_URL"]
+username = os.environ["EXTRA_PANEL_USER"]
+password = os.environ["EXTRA_PANEL_PASSWORD"]
+name = os.environ["EXTRA_PANEL_NAME"]
+try:
+    inbound_ids = sorted({int(x.strip()) for x in os.environ["EXTRA_PANEL_INBOUNDS"].split(",") if x.strip()})
+except ValueError as exc:
+    raise SystemExit("شناسه Inbound باید فهرستی از اعداد صحیح باشد.") from exc
+if not inbound_ids or any(x <= 0 for x in inbound_ids):
+    raise SystemExit("حداقل یک شناسه Inbound مثبت لازم است.")
+
+async def verify():
+    await init_db(cfg.database_path, [])
+    client = create_vpnui_client(panel_type, base_url, username, password, True, False)
+    try:
+        await client.login()
+        live = await client.list_inbounds()
+        live_ids = {int(row.get("id")) for row in live or [] if isinstance(row, dict) and row.get("id") is not None}
+        missing = set(inbound_ids) - live_ids
+        if missing:
+            raise RuntimeError("Inboundهای انتخاب‌شده در پنل مقصد پیدا نشدند: " + ", ".join(map(str, sorted(missing))))
+    finally:
+        await client.close()
+
+asyncio.run(verify())
+save_panel(
+    cfg.database_path, cfg.encryption_key, name=name, panel_type=panel_type,
+    base_url=base_url, username=username, password=password,
+    verify_tls=True, inbound_ids=inbound_ids,
+)
+print("اتصال X-UI ثبت و API آن بررسی شد؛ رمز به‌صورت رمزنگاری‌شده ذخیره شد.")
+PY
+done
 
 # Register each selected native panel with independently encrypted credentials.
 for choice in "${selected_panels[@]}"; do
@@ -293,6 +343,18 @@ if [[ "$PANEL_NATIVE_ONLY" != true ]]; then
 fi
 echo "ربات تلگرام: ${TELEGRAM_BOT_USERNAME:+@$TELEGRAM_BOT_USERNAME}"
 echo "شناسه مدیران تلگرام: $ADMIN_IDS"
+.venv/bin/python - <<'PY'
+from app.multi_vpnui import list_panels
+from pathlib import Path
+import os
+p=Path(os.environ.get("DATABASE_PATH","./data/bot.sqlite3"))
+if not p.is_absolute(): p=Path.cwd()/p
+rows=list_panels(str(p))
+if rows:
+    print("اتصال‌های اضافی VPN-UI/X-UI:")
+    for row in rows:
+        print(f" - {row['name']} | {row['panel_type']} | {row['base_url']} | Inboundها: {row['inbound_ids_json']}")
+PY
 .venv/bin/python - <<'PY'
 from app.native_panels import list_native_panel_instances
 from pathlib import Path
