@@ -57,9 +57,9 @@ class TestProviderQualifiedVPNUIRouting(unittest.TestCase):
                 username="api", password="secret", verify_tls=True, inbound_ids=[4, 5],
             )
             self.assertEqual(resolve_vpnui_panel_id(self.path, 4), panel_id)
-            self.assertIsNone(resolve_vpnui_panel_id(self.path, 99))
+            self.assertEqual(resolve_vpnui_panel_id(self.path, 99), 0)
             self.assertEqual(resolve_vpnui_panel_id(self.path, 4, panel_id), panel_id)
-            self.assertIsNone(resolve_vpnui_panel_id(self.path, 4, 0))
+            self.assertEqual(resolve_vpnui_panel_id(self.path, 4, 0), 0)
             with self.assertRaisesRegex(ValueError, "does not belong"):
                 resolve_vpnui_panel_id(self.path, 99, panel_id)
             with self.assertRaisesRegex(ValueError, "does not exist"):
