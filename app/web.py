@@ -822,11 +822,21 @@ def plans():
   status="فعال" if r["enabled"] else "غیرفعال"
   description=escape(str(r["description"] or ""))
   description_block=(f'<div class="plan-description">{description}</div>' if description else '<div class="plan-description muted">برای این پلن هنوز توضیحی ثبت نشده است.</div>')
+  try:
+   from .panel_routing import resolve_vpnui_panel_id
+   effective_panel_id=resolve_vpnui_panel_id(str(dbpath()),int(r["inbound_id"]),r["panel_id"])
+  except Exception:
+   effective_panel_id=None
+  plan_inbound_choices=''.join(
+   f'<option value="{int(x.get("_panel_id") or 0)}:{x["id"]}" {"selected" if x["id"]==r["inbound_id"] and effective_panel_id is not None and int(x.get("_panel_id") or 0)==int(effective_panel_id) else ""}>'
+   f'{escape(x.get("_panel_name") or "پیش‌فرض")} · Inbound #{x["id"]} · Port {x["port"]}</option>'
+   for x in inbounds if x["protocol"]==r["protocol"])
   html+=(f'<article class="glass panel plan-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="pill">{status}</span><b>{protocol}</b></div>'
     f'<h2 style="font-size:26px;margin:15px 0 5px">{volume}</h2><p class="muted">{r["months"]} ماه · {"Native API" if int(r["inbound_id"] or 0)==0 else "Inbound #"+str(r["inbound_id"])}</p>'
     f'<h3 style="color:var(--cyan)">{r["price"]:,} تومان</h3>' + description_block +
     f'<form method="post" action="/plans/{code}" class="form-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">'
     f'<input type="hidden" name="_csrf" value="{token()}">'
+    f'<div class="wide"><label>اتصال VPN-UI و Inbound</label><select class="field" name="inbound_id" required>{plan_inbound_choices}</select></div>'
     f'<div><label>حجم (GB)</label><input class="field" type="number" min="0" max="10000" name="volume_gb" value="{r["volume_gb"]}" required></div>'
     f'<div><label>مدت (ماه)</label><input class="field" type="number" min="1" max="36" name="months" value="{r["months"]}" required></div>'
     f'<div><label>قیمت (تومان)</label><input class="field" type="number" min="0" max="1000000000000" name="price" value="{r["price"]}" required></div>'
@@ -937,9 +947,28 @@ def plan_update(code):
   price=int(request.form["price"]);enabled=int(request.form["enabled"]);volume=int(request.form["volume_gb"]);months=int(request.form["months"]);description=request.form.get("description","").strip();show_description=1 if request.form.get("show_description")=="1" else 0
   if len(description)>1000: raise ValueError()
   if not 0<=price<=10**12 or enabled not in (0,1) or not 0<=volume<=10000 or not 1<=months<=36:raise ValueError()
+  raw_inbound=request.form.get("inbound_id","").strip()
   with db() as c:
    ensure_plan_catalog_schema(c)
-   cur=c.execute("update plans set price=?,enabled=?,volume_gb=?,months=?,description=?,show_description=? where code=?",(price,enabled,volume,months,description,show_description,code))
+   current=c.execute("SELECT protocol,inbound_id,panel_id FROM plans WHERE code=?",(code,)).fetchone()
+   if not current: abort(404)
+   inbound_id=int(current["inbound_id"]);panel_id=current["panel_id"]
+   if raw_inbound:
+    if ":" in raw_inbound:
+     raw_panel_id,raw_inbound_id=raw_inbound.split(":",1)
+     requested_panel_id=int(raw_panel_id);inbound_id=int(raw_inbound_id)
+    else:
+     requested_panel_id=None;inbound_id=int(raw_inbound)
+    live=saleable_inbounds(live_plan_inbounds())
+    matches=[x for x in live if x["id"]==inbound_id and
+     (requested_panel_id is None or int(x.get("_panel_id") or 0)==requested_panel_id)]
+    if requested_panel_id is None and len(matches)>1:
+     raise ValueError("این شماره Inbound در چند پنل وجود دارد؛ اتصال دقیق را انتخاب کنید.")
+    selected=matches[0] if matches else None
+    if not selected or selected["protocol"]!=current["protocol"]:
+     raise ValueError("Inbound انتخابی باید در اتصال مشخص‌شده فعال و هم‌پروتکل با پلن باشد.")
+    panel_id=int(selected.get("_panel_id") or 0)
+   cur=c.execute("update plans set inbound_id=?,panel_id=?,price=?,enabled=?,volume_gb=?,months=?,description=?,show_description=? where code=?",(inbound_id,panel_id,price,enabled,volume,months,description,show_description,code))
    if cur.rowcount!=1:abort(404)
    c.commit()
   flash("پلن ذخیره شد.")
