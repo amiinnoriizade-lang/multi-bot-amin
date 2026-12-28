@@ -197,7 +197,10 @@ async def _approve_order_async(order_id):
                         op, created = await begin_panel_operation(
                             cfg.database_path, account_id=int(existing["id"]), order_id=int(order_id),
                             operation_type="topup", idempotency_key=f"order:{order_id}:topup",
-                            request={"gigabytes": int(order["topup_gb"])})
+                            request={"gigabytes": int(order["topup_gb"]),
+                                     "panel_type": source_native_link["panel_type"],
+                                     "panel_instance_id": source_native_link["panel_instance_id"],
+                                     "provider_user_id": source_native_link["provider_user_id"]})
                         if not created:
                             raise RuntimeError("برای این سفارش افزایش حجم، عملیات قبلی ثبت شده است؛ ابتدا نتیجه آن را تطبیق دهید.")
                         native_operation_id = int(op["id"])
@@ -216,7 +219,10 @@ async def _approve_order_async(order_id):
                         op, created = await begin_panel_operation(
                             cfg.database_path, account_id=int(existing["id"]), order_id=int(order_id),
                             operation_type="renewal", idempotency_key=f"order:{order_id}:renewal",
-                            request={"months": int(order["months"])})
+                            request={"months": int(order["months"]),
+                                     "panel_type": source_native_link["panel_type"],
+                                     "panel_instance_id": source_native_link["panel_instance_id"],
+                                     "provider_user_id": source_native_link["provider_user_id"]})
                         if not created:
                             raise RuntimeError("برای این سفارش تمدید، عملیات قبلی ثبت شده است؛ ابتدا نتیجه آن را تطبیق دهید.")
                         native_operation_id = int(op["id"])
@@ -290,7 +296,9 @@ async def _approve_order_async(order_id):
                         idempotency_key=f"order:{order_id}:create",
                         request={"plan_code": str(order["plan_code"]), "username": str(order["username"]),
                                  "protocol": str(order["protocol"]), "volume_gb": int(order["volume_gb"]),
-                                 "months": int(order["months"])})
+                                 "months": int(order["months"]),
+                                 "panel_type": native_panel_type or "pasarguard",
+                                 "panel_instance_id": native_instance_id or cfg.pasarguard_instance_id})
                     if not created:
                         raise RuntimeError("برای این سفارش عملیات ساخت قبلی وجود دارد؛ ساخت مجدد مجاز نیست و باید ابتدا در PasarGuard تطبیق شود.")
                     native_operation_id = int(op["id"])
@@ -466,7 +474,9 @@ async def _account_action_async(account_id, action):
             operation, created = await begin_panel_operation(
                 cfg.database_path, account_id=int(account_id), operation_type=action,
                 idempotency_key=f"account:{account_id}:{action}:{uuid.uuid4().hex}",
-                request={"action": action, "provider_user_id": native_link["provider_user_id"]})
+                request={"action": action, "provider_user_id": native_link["provider_user_id"],
+                         "panel_type": native_link["panel_type"],
+                         "panel_instance_id": native_link["panel_instance_id"]})
             if not created:
                 raise RuntimeError("عملیات قبلی حساب در حال بررسی است؛ اجرای مجدد مجاز نیست.")
             try:
