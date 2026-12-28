@@ -119,6 +119,36 @@ class TestProviderQualifiedVPNUIRouting(unittest.TestCase):
                 self.assertEqual(row["panel_id"], panel_id)
         asyncio.run(go())
 
+    def test_renewal_rejects_plan_from_another_server_with_same_inbound_id(self):
+        async def go():
+            await init_db(self.path, [{
+                "code": "renew-plan", "protocol": "vless",
+                "volume_gb": 5, "months": 1, "price": 100,
+            }])
+            east = save_panel(
+                self.path, self.key, name="East", base_url="https://east.example",
+                username="api", password="secret", verify_tls=True, inbound_ids=[4],
+            )
+            west = save_panel(
+                self.path, self.key, name="West", base_url="https://west.example",
+                username="api", password="secret", verify_tls=True, inbound_ids=[4],
+            )
+            async with connect(self.path) as db:
+                await db.execute("UPDATE plans SET panel_id=? WHERE code='renew-plan'", (west,))
+                cur = await db.execute("""
+                    INSERT INTO accounts
+                    (telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,
+                     volume_gb,expiry_ms,status,panel_id)
+                    VALUES(20,'east-user','vless',4,'uuid','enc','east-user@example.invalid',
+                           5,9999999999999,'active',?)
+                """, (east,))
+                account_id = int(cur.lastrowid)
+                await db.commit()
+            from app.db import add_renewal_order
+            with self.assertRaisesRegex(ValueError, "سرور دیگری"):
+                await add_renewal_order(self.path, 20, account_id, "renew-plan")
+        asyncio.run(go())
+
     def test_duplicate_numeric_inbounds_can_be_disambiguated_explicitly(self):
         async def go():
             await init_db(self.path, [])
