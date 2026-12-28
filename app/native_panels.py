@@ -1,7 +1,6 @@
 """Encrypted registry for independently configured native panel instances.
 
-Only drivers with a real implementation may be registered. PasarGuard, Marzban and
-Marzneshin currently have separate native clients/adapters; adding another type
+Only drivers with a real implementation may be registered. PasarGuard, Marzban, Marzneshin and Remnawave currently have separate native clients/adapters; adding another type
 requires its own tested client/adapter and must never fall back to another driver.
 """
 from __future__ import annotations
@@ -14,7 +13,7 @@ from urllib.parse import urlparse
 
 from .security import SecretBox
 
-SUPPORTED_NATIVE_PANEL_TYPES = frozenset({"pasarguard", "marzban", "marzneshin"})
+SUPPORTED_NATIVE_PANEL_TYPES = frozenset({"pasarguard", "marzban", "marzneshin", "remnawave"})
 _INSTANCE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
 
@@ -73,6 +72,9 @@ def _validate_instance(instance_id: str, name: str, panel_type: str,
     elif panel_type == "marzneshin":
         from .marzneshin_sales import load_marzneshin_plan_map
         load_marzneshin_plan_map(json.dumps(plan_map))
+    elif panel_type == "remnawave":
+        from .remnawave_sales import load_remnawave_plan_map
+        load_remnawave_plan_map(json.dumps(plan_map))
     return instance_id, name, panel_type, base_url, username
 
 
@@ -187,6 +189,10 @@ def resolve_native_plan(path: str, encryption_key: str, plan_code: str,
             from .marzneshin_sales import load_marzneshin_plan_map
             parsed = load_marzneshin_plan_map(json.dumps(instance["plan_map"]))
             mapped_protocol = parsed[plan_code]["protocol"]
+        elif instance["panel_type"] == "remnawave":
+            from .remnawave_sales import load_remnawave_plan_map
+            parsed = load_remnawave_plan_map(json.dumps(instance["plan_map"]))
+            mapped_protocol = parsed[plan_code]["protocol"]
         else:
             raise ValueError(f"Native panel driver {instance['panel_type']!r} is not implemented.")
         if mapped_protocol != str(protocol).strip().lower():
@@ -240,6 +246,18 @@ def build_native_panel_adapter(path: str, encryption_key: str, instance_id: str)
         )
         adapter = MarzneshinSalesAdapter(
             client, load_marzneshin_plan_map(
+                json.dumps(instance["plan_map"], ensure_ascii=False)
+            )
+        )
+    elif instance["panel_type"] == "remnawave":
+        from .panels.remnawave import RemnawaveClient
+        from .remnawave_sales import RemnawaveSalesAdapter, load_remnawave_plan_map
+        client = RemnawaveClient(
+            instance["base_url"], instance["username"], instance["password"],
+            verify_tls=True,
+        )
+        adapter = RemnawaveSalesAdapter(
+            client, load_remnawave_plan_map(
                 json.dumps(instance["plan_map"], ensure_ascii=False)
             )
         )
