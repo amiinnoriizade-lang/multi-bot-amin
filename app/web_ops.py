@@ -521,12 +521,9 @@ async def _account_action_async(account_id, action):
         if account["status"] == "deleted":
             raise ValueError("این حساب قبلاً حذف شده است.")
         if account["representative_id"] is None:
-            from .multi_vpnui import panel_client
+            from .multi_vpnui import panel_client_for_account
             await panel.close()
-            if account["panel_id"] is None:
-                panel = panel_client(cfg, inbound_id=int(account["inbound_id"]))
-            else:
-                panel = panel_client(cfg, panel_id=int(account["panel_id"]))
+            panel = panel_client_for_account(cfg, account)
         if account["representative_id"] is not None:
             await panel.close()
             panel = panel_for_representative(cfg, int(account["representative_id"]))
