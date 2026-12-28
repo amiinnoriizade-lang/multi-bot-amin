@@ -919,8 +919,7 @@ async def main():
    topup_eligible=False
    native_link=await get_panel_account_link(cfg.database_path,int(a['id']))
    if native_link:
-    if native_link:
-     try:
+    try:
       _,pg,pg_adapter=build_native_panel_adapter(cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
       try:
        provider_user=await pg_adapter.get_user(native_link['provider_user_id'])
@@ -934,7 +933,7 @@ async def main():
       finally:
        await pg.close()
      except Exception as e:
-      logging.warning('PasarGuard traffic lookup failed for account %s: %s',a['id'],e)
+      logging.warning('Native panel traffic lookup failed for account %s: %s',a['id'],e)
    else:
     account_panel=None
     try:
