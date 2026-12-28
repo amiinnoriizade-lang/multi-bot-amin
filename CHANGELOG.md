@@ -4,6 +4,7 @@
 - Added Remnawave user creation, provider-issued subscription URLs, user lookup, traffic quota top-ups, calendar-month renewal, enable/disable and deletion.
 - Added explicit internal/external Squad plan mapping and Remnawave registration in the encrypted native panel registry and web admin.
 - Extended provider-neutral account status normalization to Remnawave status, expiry and nested userTraffic fields.
+- Added a shared UTC expiry normalizer for PasarGuard/Marzban epoch values, Marzneshin expire_date and Remnawave expireAt; malformed non-empty dates fail closed in create/renewal finalization.
 - Added mocked API contract, lifecycle, plan validation, status and exact-instance registry tests.
 
 ### Safety and compatibility
