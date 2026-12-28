@@ -18,6 +18,8 @@
 - Representative-owned VPN-UI credentials still use their configured reseller connection path; assigning different representatives to different registered VPN-UI instances remains follow-up work.
 - Native API credentials and connection records are managed in the web admin; Telegram can inspect/test/toggle instances and edit their plan mappings, but does not collect API secrets.
 - Implemented native drivers still require real-panel staging before production compatibility can be claimed. CI does not replace provider staging.
+- S-UI, Hiddify Manager, Rebecca, WGDashboard, MikroTik RouterOS and IBSng are not implemented/selectable in this release.
+- Representative reseller credentials still use their configured reseller connection path; selecting a different registered VPN-UI instance per representative is not yet supported.
 
 ### Tests
 - Added regression coverage for transaction-safe route resolution, exact account routing, Telegram catalog/trial routing, native plan-map updates, native same-instance renewal and driver registry accuracy. Latest completed CI count is reported after the final workflow finishes.
