@@ -1,15 +1,20 @@
 ## [0.13.2] - 2026-12-28
 
 ### Added
-- Extended provider-qualified `panel_id` routing to manager plans, dynamic services and representative plans, matching the existing nullable `panel_id` already present on orders and accounts.
-- Added a fail-closed VPN-UI route resolver: explicit panel ownership is validated against enabled registry entries and mapped Inbounds; ambiguous mappings are rejected; `NULL` remains the legacy default connection.
-- Added regression coverage for additive migration, legacy row preservation, explicit panel selection, disabled/missing panel rejection and duplicate numeric Inbound disambiguation.
+- Extended provider-qualified `panel_id` routing to manager plans, dynamic services and representative plans, matching the existing nullable `panel_id` on orders and accounts; added both async startup and synchronous web-side additive migrations.
+- Added fail-closed route resolution. Explicit panel ownership is validated against enabled registry entries and mapped Inbounds; ambiguous or disabled mappings are rejected. `0` represents the explicit legacy default connection; `NULL` remains a legacy/unresolved record.
+- Enabled duplicate numeric Inbound IDs across separate VPN-UI connections. Inbound lists now preserve each panel's identity and name, and plan/service selectors submit a composite panel+Inbound selection.
+- Manager plan creation/editing and dynamic-service creation/editing now bind to the exact VPN-UI connection. Sales orders inherit the selected panel identity; provisioning, account actions and renewal order creation preserve the source connection.
+- Added regression coverage for legacy migration, overlapping Inbound IDs, explicit route selection, no silent fallback to default credentials, order/renewal propagation, and web form panel assignment.
 
 ### Compatibility and limitations
-- Existing orders and accounts keep their existing `panel_id` values; existing catalog records migrate with `NULL` and are not automatically assigned to a newly registered panel.
-- This is the schema and routing-foundation milestone only. Existing order creation, provisioning, renewal, top-up and representative workflows still need to propagate and use catalog `panel_id` end-to-end before multiple X-UI instances can be enabled in the installer.
-- Existing duplicate-Inbound protection remains in place for panel registration until every affected workflow uses provider-qualified routing.
-- CI tests do not replace staging against real VPN-UI/X-UI servers.
+- Existing orders/accounts keep their current `panel_id`. Existing catalog rows migrate with `NULL`; a unique Inbound mapping can be resolved safely, but ambiguous or disabled mappings fail closed and require explicit reassignment.
+- Multiple VPN-UI/X-UI-compatible connections can now be registered and selected through the web catalog. The installer still offers only one X-UI-compatible choice during initial installation; adding/validating every installer-selected X-UI instance and completing Telegram parity remain follow-up work.
+- Representative-owned VPN-UI routing and native-provider routing remain separate paths; do not infer that this change completes every representative/native sales workflow.
+- This is not real-server staging or production compatibility verification.
+
+### Tests
+- Latest completed CI for the route foundation passed 461 tests. Newer plan reassignment and migration changes are still awaiting their own final CI result.
 
 ## [0.13.1] - 2026-12-28
 
