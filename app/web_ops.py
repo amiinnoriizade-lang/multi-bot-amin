@@ -230,12 +230,8 @@ async def _approve_order_async(order_id):
                         updated_user = await pg_adapter.renew(
                             source_native_link["provider_user_id"], int(order["months"]))
                         from datetime import datetime
-                        raw_expiry = updated_user.get("expire")
-                        if isinstance(raw_expiry, (int, float)):
-                            expiry = int(raw_expiry * 1000)
-                        else:
-                            expiry = int(datetime.fromisoformat(
-                                str(raw_expiry).replace("Z", "+00:00")).timestamp() * 1000)
+                        from .native_expiry import native_user_expiry_ms
+                        expiry = native_user_expiry_ms(updated_user)
                         connection = source_native_link["subscription_url"]
                         await finish_renewal(
                             cfg.database_path, order_id, existing["id"], expiry,
@@ -305,14 +301,8 @@ async def _approve_order_async(order_id):
                     write_started = True
                     made = await pg_adapter.create_from_order(order)
                     from datetime import datetime
-                    raw_expiry = made["user"].get("expire")
-                    if raw_expiry in (None, 0, "0", ""):
-                        expiry_ms = 0
-                    elif isinstance(raw_expiry, (int, float)):
-                        expiry_ms = int(raw_expiry * 1000)
-                    else:
-                        expiry_ms = int(datetime.fromisoformat(
-                            str(raw_expiry).replace("Z", "+00:00")).timestamp() * 1000)
+                    from .native_expiry import native_user_expiry_ms
+                    expiry_ms = native_user_expiry_ms(made["user"])
                     values = (
                         order["telegram_id"], order["username"], order["protocol"], 0,
                         made["provider_user_id"], box.enc(""),
