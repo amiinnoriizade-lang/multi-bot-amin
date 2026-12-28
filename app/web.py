@@ -218,7 +218,8 @@ def live_plan_inbounds():
   except (TypeError,ValueError): port=0
   result.append({"id":inbound_id,"protocol":normalize_protocol(row.get("protocol") or "unknown"),
                  "port":port,"remark":str(row.get("remark") or "")[:100],
-                 "enable":row.get("enable") in (True,1,"1")})
+                 "enable":row.get("enable") in (True,1,"1"),
+                 "_panel_id":row.get("_panel_id"),"_panel_name":str(row.get("_panel_name") or "پیش‌فرض")})
  return result
 
 def saleable_inbounds(rows):
@@ -781,9 +782,9 @@ def plans():
   f'<option value="{escape(str(code),quote=True)}" data-instance="{escape(str(instance_id),quote=True)}" data-protocol="{escape(str(proto),quote=True)}">{escape(str(name))} · {escape(str(code))} · {escape(protocol_display_label(proto))}</option>'
   for instance_id,name,code,proto in native_plan_rows)
  options=''.join(
-  f'<option value="{x["id"]}" data-protocol="{escape(x["protocol"],quote=True)}" '
+  f'<option value="{int(x.get("_panel_id") or 0)}:{x["id"]}" data-panel="{int(x.get("_panel_id") or 0)}" data-protocol="{escape(x["protocol"],quote=True)}" '
   f'{" " if x["enable"] and x["protocol"] in SUPPORTED_PLAN_PROTOCOLS else "disabled "}>'
-  f'#{x["id"]} · {escape(protocol_display_label(x["protocol"]))} · Port {x["port"]} · '
+  f'{escape(x.get("_panel_name") or "پیش‌فرض")} · Inbound #{x["id"]} · {escape(protocol_display_label(x["protocol"]))} · Port {x["port"]} · '
   f'{escape(x["remark"] or "بدون توضیح")}'
   f'{" · غیرفعال" if not x["enable"] else ""}'
   f'{" · هنوز قابل فروش نیست" if x["protocol"] not in SUPPORTED_PLAN_PROTOCOLS else ""}</option>'
@@ -845,7 +846,14 @@ def plan_add():
  try:
   code=request.form.get("code","").strip()
   protocol=request.form.get("protocol","")
-  inbound_id=int(request.form.get("inbound_id",""))
+  raw_inbound=request.form.get("inbound_id","").strip()
+  if ":" in raw_inbound:
+   raw_panel_id,raw_inbound_id=raw_inbound.split(":",1)
+   panel_id=int(raw_panel_id)
+   inbound_id=int(raw_inbound_id)
+  else:
+   panel_id=None
+   inbound_id=int(raw_inbound)
   volume=int(request.form.get("volume_gb",""))
   months=int(request.form.get("months",""))
   price=int(request.form.get("price",""))
@@ -860,14 +868,19 @@ def plan_add():
   except Exception as exc:
    app.logger.exception("could not validate submitted VPN-UI Inbound")
    raise ValueError("ارتباط با پنل VPN-UI برقرار نشد؛ پلن ثبت نشد.") from exc
-  selected=next((x for x in live_inbounds if x["id"]==inbound_id),None)
-  if not selected: raise ValueError("Inbound انتخاب‌شده فعال نیست یا پشتیبانی نمی‌شود.")
+  matches=[x for x in live_inbounds if x["id"]==inbound_id and
+   (panel_id is None or int(x.get("_panel_id") or 0)==panel_id)]
+  if panel_id is None and len(matches)>1:
+   raise ValueError("این شماره Inbound در چند پنل وجود دارد؛ پنل دقیق را از فهرست انتخاب کنید.")
+  selected=matches[0] if matches else None
+  if not selected: raise ValueError("Inbound انتخاب‌شده در پنل انتخابی فعال نیست یا پشتیبانی نمی‌شود.")
+  panel_id=int(selected.get("_panel_id") or 0)
   if selected["protocol"]!=protocol: raise ValueError("نوع پروتکل با Inbound انتخاب‌شده مطابقت ندارد.")
   if transport not in ("tcp","udp"): raise ValueError("نوع انتقال نامعتبر است.")
   if protocol!="openvpn": transport="udp"
   with closing(db()) as c:
    ensure_plan_catalog_schema(c)
-   c.execute("INSERT INTO plans(code,protocol,inbound_id,volume_gb,months,price,enabled,transport,description,show_description) VALUES(?,?,?,?,?,?,1,?,?,?)",(code,protocol,inbound_id,volume,months,price,transport,description,show_description))
+   c.execute("INSERT INTO plans(code,protocol,inbound_id,panel_id,volume_gb,months,price,enabled,transport,description,show_description) VALUES(?,?,?,?,?,?,?,1,?,?,?)",(code,protocol,inbound_id,panel_id,volume,months,price,transport,description,show_description))
    c.commit()
   flash("پلن جدید با موفقیت اضافه شد.")
  except sqlite3.IntegrityError:
