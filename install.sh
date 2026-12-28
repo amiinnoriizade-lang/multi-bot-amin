@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-APP_DIR="${APP_DIR:-/opt/aminui-sales-bot}"
-SERVICE="aminui-sales-bot"
+APP_DIR="${APP_DIR:-/opt/multi-bot}"
+SERVICE="multi-bot"
 SOURCE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ "${EUID}" -ne 0 ]]; then
@@ -78,16 +78,38 @@ ask_secret() {
   done
 }
 
-echo "=== راه‌اندازی ربات فروش VPN ==="
+echo "=== راه‌اندازی Multi-Bot چندپنلی ==="
 ask_secret 'توکن ربات تلگرام' "$(old_value BOT_TOKEN)" yes; BOT_TOKEN="$REPLY"
 ask_value 'نام کاربری ربات تلگرام بدون @ (برای لینک ارجاع نماینده)' "$(old_value TELEGRAM_BOT_USERNAME)" no; TELEGRAM_BOT_USERNAME="$REPLY"
 ask_value 'شناسه عددی مدیر (چند مدیر با کاما)' "$(old_value ADMIN_IDS)" yes; ADMIN_IDS="$REPLY"
-ask_value 'آدرس پنل VPN-UI همراه پورت و Base Path' "$(old_value VPNUI_BASE_URL)" yes; VPNUI_BASE_URL="$REPLY"
-ask_value 'نام کاربری پنل' "$(old_value VPNUI_USERNAME)" yes; VPNUI_USERNAME="$REPLY"
-ask_secret 'رمز عبور پنل' "$(old_value VPNUI_PASSWORD)" yes; VPNUI_PASSWORD="$REPLY"
+
+PANEL_TYPE="$(old_value PANEL_TYPE)"
+PANEL_TYPE="${PANEL_TYPE:-vpn_ui}"
+echo
+echo "انتخاب پنل (درایورهای عملیاتی این نسخه):"
+echo "  1) VPN-UI"
+echo "  2) سنایی (Sanaei / X-UI compatible)"
+echo "  3) 3X-UI"
+echo "  4) علیرضا X-UI"
+echo "پنل‌های پاسارگاد، مرزبان، مرزنشین، هدیفای، Remnawave، S-UI، Rebecca، WGDashboard، MikroTik و IBSng در نقشه راه هستند و هنوز درایور عملیاتی ندارند."
+case "$PANEL_TYPE" in vpn_ui) default_choice=1;; sanaei) default_choice=2;; 3x_ui) default_choice=3;; alireza_xui) default_choice=4;; *) default_choice=1;; esac
+read -r -u 3 -p "شماره پنل [${default_choice}]: " panel_choice
+panel_choice="${panel_choice:-$default_choice}"
+case "$panel_choice" in
+  1) PANEL_TYPE=vpn_ui;;
+  2) PANEL_TYPE=sanaei;;
+  3) PANEL_TYPE=3x_ui;;
+  4) PANEL_TYPE=alireza_xui;;
+  *) echo "انتخاب نامعتبر است؛ نصب متوقف شد." >&2; exit 1;;
+esac
+
+ask_value 'آدرس پنل همراه پورت و Base Path' "$(old_value PANEL_BASE_URL)" yes; PANEL_BASE_URL="$REPLY"
+ask_value 'نام کاربری پنل' "$(old_value PANEL_USERNAME)" yes; PANEL_USERNAME="$REPLY"
+ask_secret 'رمز عبور پنل' "$(old_value PANEL_PASSWORD)" yes; PANEL_PASSWORD="$REPLY"
 ask_value 'IP یا دامنه عمومی اتصال VPN (اختیاری)' "$(old_value VPN_PUBLIC_HOST)" no; VPN_PUBLIC_HOST="$REPLY"
 
-[[ "$VPNUI_BASE_URL" =~ ^https?:// ]] || { echo "آدرس پنل باید با http:// یا https:// شروع شود." >&2; exit 1; }
+[[ "$PANEL_BASE_URL" =~ ^https?:// ]] || { echo "آدرس پنل باید با http:// یا https:// شروع شود." >&2; exit 1; }
+VPNUI_BASE_URL="$PANEL_BASE_URL"; VPNUI_USERNAME="$PANEL_USERNAME"; VPNUI_PASSWORD="$PANEL_PASSWORD"
 [[ "$ADMIN_IDS" =~ ^[0-9]+([[:space:]]*,[[:space:]]*[0-9]+)*$ ]] || { echo "شناسه مدیر باید عددی و با کاما جدا شود." >&2; exit 1; }
 VPNUI_VERIFY_TLS=true
 APP_ENCRYPTION_KEY="$(old_value APP_ENCRYPTION_KEY)"
@@ -98,11 +120,11 @@ DATABASE_PATH="$(old_value DATABASE_PATH)"
 DATABASE_PATH="${DATABASE_PATH:-./data/bot.sqlite3}"
 DEFAULT_PLANS_JSON="$(old_value DEFAULT_PLANS_JSON)"
 DEFAULT_PLANS_JSON="${DEFAULT_PLANS_JSON:-[]}"
-export BOT_TOKEN TELEGRAM_BOT_USERNAME ADMIN_IDS VPNUI_BASE_URL VPNUI_USERNAME VPNUI_PASSWORD VPNUI_VERIFY_TLS VPN_PUBLIC_HOST APP_ENCRYPTION_KEY DATABASE_PATH DEFAULT_PLANS_JSON
+export BOT_TOKEN TELEGRAM_BOT_USERNAME ADMIN_IDS PANEL_TYPE PANEL_BASE_URL PANEL_USERNAME PANEL_PASSWORD VPNUI_BASE_URL VPNUI_USERNAME VPNUI_PASSWORD VPNUI_VERIFY_TLS VPN_PUBLIC_HOST APP_ENCRYPTION_KEY DATABASE_PATH DEFAULT_PLANS_JSON
 .venv/bin/python - <<'PY'
 import os
 from dotenv import set_key
-keys = ['BOT_TOKEN','TELEGRAM_BOT_USERNAME','ADMIN_IDS','VPNUI_BASE_URL','VPNUI_USERNAME','VPNUI_PASSWORD','VPNUI_VERIFY_TLS','VPN_PUBLIC_HOST','APP_ENCRYPTION_KEY','DATABASE_PATH','DEFAULT_PLANS_JSON']
+keys = ['BOT_TOKEN','TELEGRAM_BOT_USERNAME','ADMIN_IDS','PANEL_TYPE','PANEL_BASE_URL','PANEL_USERNAME','PANEL_PASSWORD','VPNUI_BASE_URL','VPNUI_USERNAME','VPNUI_PASSWORD','VPNUI_VERIFY_TLS','VPN_PUBLIC_HOST','APP_ENCRYPTION_KEY','DATABASE_PATH','DEFAULT_PLANS_JSON']
 for key in keys:
     set_key('.env', key, os.environ.get(key, ''), quote_mode='always')
 PY
@@ -118,7 +140,7 @@ systemctl disable vpnui-sales-bot.service >/dev/null 2>&1 || true
 
 cat > "/etc/systemd/system/${SERVICE}.service" <<UNIT
 [Unit]
-Description=VPN-UI Telegram Sales Bot
+Description=Multi-Bot Telegram Sales and VPN Panel Manager
 After=network-online.target
 Wants=network-online.target
 [Service]
@@ -152,7 +174,7 @@ echo
 echo "نصب و تنظیمات تمام شد."
 echo "مسیر: $APP_DIR"
 echo "سرویس: $SERVICE"
-echo "ساخت حساب واقعی فعال است؛ Inbound و روش پرداخت را از منوی مدیریت ربات تنظیم کنید."
+echo "درایور انتخاب‌شده: $PANEL_TYPE؛ ابتدا اتصال و API پنل را بررسی کنید. Inbound و روش پرداخت از منوی مدیریت تنظیم می‌شوند."
 echo "برای اجرا: systemctl start $SERVICE"
 echo "برای گزارش: journalctl -u $SERVICE -f"
 echo
