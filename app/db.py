@@ -1131,7 +1131,7 @@ async def add_custom_order(path,uid,service_code,volume,username,inbound,promoti
   return cur.lastrowid,{'discount_amount':promo[1] if promo else 0,'protocol':row['protocol'],'volume_gb':volume,'months':row['months'],'price':price,'base_price':base_amount,'rate':effective_rate,'base_rate':row['rate'],'discount_from_gb':discount_from,'discount_rate':discount_rate,'transport':row['transport']}
 
 
-async def add_renewal_order(path,uid,account_id,plan_code):
+async def add_renewal_order(path,uid,account_id,plan_code,encryption_key=None):
  async with connect(path) as db:
   await db.execute('BEGIN IMMEDIATE')
   a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status='active'",(account_id,uid))).fetchone()
@@ -1139,11 +1139,23 @@ async def add_renewal_order(path,uid,account_id,plan_code):
   if not a or not p: raise ValueError('حساب یا پلن معتبر نیست.')
   if a['protocol'] != p['protocol']: raise ValueError('پروتکل پلن با حساب یکسان نیست.')
   if p['inbound_id'] and int(a['inbound_id']) != int(p['inbound_id']): raise ValueError('Inbound پلن با حساب یکسان نیست؛ پلن همان Inbound را انتخاب کنید.')
-  from .panel_routing import resolve_vpnui_panel_id_async
-  account_route=await resolve_vpnui_panel_id_async(db,int(a['inbound_id']),a['panel_id'])
-  plan_route=await resolve_vpnui_panel_id_async(db,int(p['inbound_id'] or a['inbound_id']),p['panel_id'])
-  if account_route!=plan_route:
-   raise ValueError('پلن انتخابی متعلق به سرور دیگری است؛ برای تمدید باید پلنی از همان اتصال و Inbound حساب انتخاب کنید.')
+  native_link=await (await db.execute(
+   "SELECT panel_type,panel_instance_id FROM panel_account_links WHERE account_id=?",(int(account_id),)
+  )).fetchone()
+  if native_link:
+   import os
+   from .native_panels import resolve_native_plan
+   key=encryption_key or os.getenv("APP_ENCRYPTION_KEY","").strip()
+   if not key: raise ValueError('کلید رمزنگاری برای تمدید حساب Native تنظیم نشده است.')
+   native_plan=resolve_native_plan(path,key,plan_code,a['protocol'])
+   if not native_plan or native_plan['instance_id']!=native_link['panel_instance_id']:
+    raise ValueError('پلن انتخابی متعلق به اتصال Native حساب نیست.')
+  else:
+   from .panel_routing import resolve_vpnui_panel_id_async
+   account_route=await resolve_vpnui_panel_id_async(db,int(a['inbound_id']),a['panel_id'])
+   plan_route=await resolve_vpnui_panel_id_async(db,int(p['inbound_id'] or a['inbound_id']),p['panel_id'])
+   if account_route!=plan_route:
+    raise ValueError('پلن انتخابی متعلق به سرور دیگری است؛ برای تمدید باید پلنی از همان اتصال و Inbound حساب انتخاب کنید.')
   base_amount=int(p['price'])
   amount=await _representative_price(db,uid,base_amount,plan_code=plan_code,protocol=a['protocol'],inbound_id=a['inbound_id'])
   await _validate_representative_sale(db,uid,a['protocol'],a['inbound_id'],renewal=True,amount=amount,volume_gb=p['volume_gb'])
