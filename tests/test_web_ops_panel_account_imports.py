@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from types import SimpleNamespace
 
 from app import web_ops
@@ -31,6 +32,16 @@ class WebOpsPanelAccountImportsTest(unittest.TestCase):
         self.assertFalse(web_ops._uses_legacy_pasarguard_order(
             {"plan_code": "manager-plan", "representative_id": None},
             cfg, _MappedAdapter()))
+
+    def test_missing_marzban_instance_never_falls_back_to_global_pasarguard(self):
+        cfg = SimpleNamespace(
+            database_path="unused", encryption_key="unused",
+            pasarguard_enabled=True, pasarguard_instance_id="same-id",
+        )
+        link = {"panel_type": "marzban", "panel_instance_id": "same-id"}
+        with patch.object(web_ops, "get_native_panel_instance", return_value=None):
+            with self.assertRaisesRegex(ValueError, "refusing to use credentials"):
+                web_ops._adapter_for_native_link(cfg, link)
 
     def test_native_panel_journal_helpers_are_available_to_workflows(self):
         self.assertIs(web_ops.begin_panel_operation, begin_panel_operation)
