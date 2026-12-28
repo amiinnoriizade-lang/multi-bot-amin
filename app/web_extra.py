@@ -748,8 +748,8 @@ def dynamic_service_admin():
     for r in rows:
         code=escape(str(r["code"]),quote=True)
         choices=''.join(
-            f'<option value="{x["id"]}" {"selected" if x["id"]==r["inbound_id"] else ""}>'
-            f'#{x["id"]} · {escape(x["protocol"].upper())} · {x["port"]}</option>'
+            f'<option value="{int(x.get("_panel_id") or 0)}:{x["id"]}" {"selected" if x["id"]==r["inbound_id"] and int(x.get("_panel_id") or 0)==int(r["panel_id"] or 0) else ""}>'
+            f'{escape(x.get("_panel_name") or "پیش‌فرض")} · Inbound #{x["id"]} · {escape(x["protocol"].upper())} · {x["port"]}</option>'
             for x in saleable if x["protocol"]==r["protocol"])
         body+=(f'<article class="glass panel"><div style="display:flex;justify-content:space-between"><b>{escape(r["protocol"].upper())}</b><span class="pill">{"فعال" if r["enabled"] else "غیرفعال"}</span></div>'
           f'<form method="post" action="/services/{code}" class="form-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><input type="hidden" name="_csrf" value="{token()}">'
