@@ -1,3 +1,17 @@
+## [0.13.4] - 2026-12-28
+
+### Added
+- Added a per-representative VPN-UI connection selector in the manager web panel. Each reseller login can now be verified against the legacy/default endpoint or a specific registered VPN-UI/Sanaei/3X-UI/Alireza X-UI connection.
+- Added an additive `panel_id` migration to representative reseller links. Existing links remain on the legacy/default connection (ID 0) without changing their credentials or silently moving accounts.
+- Representative balance reads and Inbound discovery now resolve the selected connection and use the representative's own reseller credentials on that endpoint, never the registered panel's manager credentials.
+- Added regression tests for exact representative panel selection, use of reseller credentials, legacy route compatibility, and fail-closed behavior for missing or disabled registered panels.
+
+### Fixed
+- Prevented representative reseller operations from implicitly using the manager's default VPN-UI endpoint when a different registered panel is selected.
+
+### Validation
+- GitHub Actions validation for this change is pending; provider staging is still required before claiming production compatibility.
+
 ## [0.13.3] - 2026-12-28
 
 ### Added
