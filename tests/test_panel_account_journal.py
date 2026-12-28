@@ -76,6 +76,12 @@ class TestPanelAccountJournal(unittest.TestCase):
                 path, create_op["id"], status="succeeded",
                 result={"provider_user_id": "p-900"}, account_id=account_id,
             ))
+            create_replay, create_again = await begin_panel_operation(
+                path, order_id=order_id, operation_type="create",
+                idempotency_key=f"order:{order_id}:create", request={"username": "journaluser"},
+            )
+            self.assertFalse(create_again)
+            self.assertEqual(create_replay["id"], create_op["id"])
             first, created = await begin_panel_operation(
                 path, account_id=account_id, operation_type="topup",
                 idempotency_key="order:100:topup", request={"bytes": 1024},

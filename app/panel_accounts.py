@@ -150,7 +150,7 @@ async def begin_panel_operation(
         )).fetchone()
         if existing:
             row = dict(existing)
-            if (row["account_id"] != (int(account_id) if account_id is not None else None)
+            if ((account_id is not None and row["account_id"] != int(account_id))
                 or row["order_id"] != (int(order_id) if order_id is not None else None)
                 or row["operation_type"] != operation_type
                 or row["request_json"] != request_json):
