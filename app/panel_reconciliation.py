@@ -92,7 +92,7 @@ async def inspect_unresolved_operation(
 
         expected_provider_id = str(request.get("provider_user_id") or "").strip()
         actual_provider_id = str(user.get("id") or user.get("user_id") or "").strip()
-        if expected_provider_id and actual_provider_id and expected_provider_id != actual_provider_id:
+        if expected_provider_id and expected_provider_id != actual_provider_id:
             raise ReconciliationError("شناسه کاربر پنل با شناسه ذخیره‌شده در گزارش مطابقت ندارد.")
 
         normalized = normalize_native_account_status(panel_type, user)
