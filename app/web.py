@@ -1190,7 +1190,7 @@ def panel_operations_reconciliation():
     if not rows:
         body += '<div class="empty">عملیات نامشخص یا درحال‌انتظار ثبت نشده است.</div>'
     else:
-        body += '<table><tr><th>شناسه</th><th>نوع عملیات</th><th>حساب / سفارش</th><th>نام کاربری</th><th>پنل مقصد</th><th>شناسه کاربر پنل</th><th>وضعیت</th><th>خطا</th><th>آخرین تغییر</th></tr>'
+        body += '<table><tr><th>شناسه</th><th>نوع عملیات</th><th>حساب / سفارش</th><th>نام کاربری</th><th>پنل مقصد</th><th>شناسه کاربر پنل</th><th>وضعیت</th><th>خطا</th><th>آخرین تغییر</th><th>بررسی</th></tr>'
         for row in rows:
             op_id = int(row["id"])
             account_id = row.get("account_id")
