@@ -1364,11 +1364,65 @@ async def main():
  # Graphical admin panel
  def admin_home_kb():
   return kb([[('🧩 مدیریت سرویس‌ها','admin:services'),('📦 مدیریت پلن‌های ثابت','admin:plans')],
-  [('🌐 مشاهده Inboundهای پنل','admin:inbounds'),('🧪 Inbound اکانت تست','admin:trialinbound')],[('🧩 مدیریت اتصال‌های پنل بومی','admin:nativepanels')],[('💬 متن خوش‌آمدگویی','admin:welcome')],[('➕ قیمت افزایش حجم','admin:topupprice')],[('🎨 شخصی‌سازی برند','admin:branding')],[('💳 تنظیمات پرداخت','admin:payment')],[('📋 سفارش‌های در انتظار','admin:orders'),('👥 کاربران','admin:users')],[('🧾 مدیریت حساب‌های VPN','admin:accounts')],[('📊 گزارش فروش','admin:stats'),('💾 پشتیبان دیتابیس','admin:backup')],[('📢 پیام همگانی','admin:broadcast')],[('🏢 مدیریت نمایندگان','admin:representatives')],[('📑 پلن‌های قرارداد نمایندگی','admin:repcontracts')],[('💸 درخواست‌های تسویه','admin:settlements')],[('👨‍💻 اپراتورها','admin:staff')],[('👤 CRM مشتریان','tgadmin:crm'),('🎟 تخفیف‌ها','tgadmin:promotions')],[('🎧 تیکت‌های پشتیبانی','tgadmin:support:open')],[('📊 گزارش‌های مالی','tgfinance:reports'),('💰 حسابداری','tgfinance:home')],[('🖥 وضعیت سیستم','tgops:health')],[('🔁 تمدید هوشمند','tgops:renewals'),('🤖 اتوماسیون فروش','tgops:automation')]])
+  [('🌐 مشاهده Inboundهای پنل','admin:inbounds'),('🧪 Inbound اکانت تست','admin:trialinbound')],[('🔗 مدیریت چند اتصال VPN-UI','admin:vpnui_panels')],[('🧩 مدیریت اتصال‌های پنل بومی','admin:nativepanels')],[('💬 متن خوش‌آمدگویی','admin:welcome')],[('➕ قیمت افزایش حجم','admin:topupprice')],[('🎨 شخصی‌سازی برند','admin:branding')],[('💳 تنظیمات پرداخت','admin:payment')],[('📋 سفارش‌های در انتظار','admin:orders'),('👥 کاربران','admin:users')],[('🧾 مدیریت حساب‌های VPN','admin:accounts')],[('📊 گزارش فروش','admin:stats'),('💾 پشتیبان دیتابیس','admin:backup')],[('📢 پیام همگانی','admin:broadcast')],[('🏢 مدیریت نمایندگان','admin:representatives')],[('📑 پلن‌های قرارداد نمایندگی','admin:repcontracts')],[('💸 درخواست‌های تسویه','admin:settlements')],[('👨‍💻 اپراتورها','admin:staff')],[('👤 CRM مشتریان','tgadmin:crm'),('🎟 تخفیف‌ها','tgadmin:promotions')],[('🎧 تیکت‌های پشتیبانی','tgadmin:support:open')],[('📊 گزارش‌های مالی','tgfinance:reports'),('💰 حسابداری','tgfinance:home')],[('🖥 وضعیت سیستم','tgops:health')],[('🔁 تمدید هوشمند','tgops:renewals'),('🤖 اتوماسیون فروش','tgops:automation')]])
  @dp.callback_query(F.data.startswith('admin:'))
  async def admin_menu(c:CallbackQuery,state):
   if not admin(c.from_user.id): return await c.answer('دسترسی ندارید.',show_alert=True)
   await c.answer(); action=c.data.split(':',1)[1]
+  if action=='vpnui_panels':
+   try:
+    from .multi_vpnui import list_panels
+    rows=list_panels(cfg.database_path); buttons=[]
+    for row in rows:
+     status='🟢' if row['enabled'] else '🔴'
+     buttons.append([(f"{status} {row['name']} | {row['panel_type']} | Inbound: {row['inbound_ids_json']}",f"admin:vpnui_panel:{row['id']}")])
+    buttons.append([('➕ افزودن / ویرایش اتصال در وب‌پنل','admin:vpnui_panelhelp')])
+    buttons.append([('⬅️ بازگشت','admin:home')])
+    return await c.message.answer('اتصال‌های VPN-UI؛ رمزها نمایش داده نمی‌شوند. مدیریت وضعیت و تست اتصال از اینجا، و ثبت/ویرایش امن مشخصات از وب‌پنل:',reply_markup=kb(buttons))
+   except Exception as exc:
+    logging.exception('VPN-UI panel registry listing failed')
+    return await c.message.answer('خواندن اتصال‌های VPN-UI ناموفق بود: '+escape(str(exc)[:180]))
+  if action=='vpnui_panelhelp':
+   base=(await get_setting(cfg.database_path,'brand_public_url','')).strip().rstrip('/')
+   if not base: base=os.getenv('WEB_PUBLIC_URL','').strip().rstrip('/')
+   link=(base+'/vpnui-panels' if base.startswith('https://') else 'بخش «مدیریت چند پنل VPN-UI» در وب‌پنل')
+   return await c.message.answer('برای افزودن یا ویرایش آدرس، نوع پنل، نام کاربری، رمز و Inboundها از فرم امن وب‌پنل استفاده کنید؛ رمز را در گفت‌وگوی تلگرام ارسال نکنید.\\n'+escape(link),reply_markup=kb([[('⬅️ بازگشت','admin:vpnui_panels')]]),disable_web_page_preview=True)
+  if action.startswith('vpnui_panel:'):
+   try:
+    from .multi_vpnui import list_panels
+    row_id=int(action.split(':',1)[1])
+    row=next((x for x in list_panels(cfg.database_path) if int(x['id'])==row_id),None)
+    if row is None: raise ValueError('اتصال VPN-UI پیدا نشد.')
+    status='فعال' if row['enabled'] else 'غیرفعال'
+    buttons=[[('غیرفعال‌سازی' if row['enabled'] else 'فعال‌سازی',f"admin:vpnui_paneltoggle:{row_id}:{0 if row['enabled'] else 1}")],
+             [('🧪 آزمایش API و فهرست Inboundها',f'admin:vpnui_paneltest:{row_id}')],
+             [('⬅️ بازگشت','admin:vpnui_panels')]]
+    return await c.message.answer(
+     f"نام: {escape(row['name'])}\\nنوع: {escape(row['panel_type'])}\\nآدرس: {escape(row['base_url'])}\\nنام کاربری: {escape(row['username'])}\\nInboundهای مجاز: <code>{escape(row['inbound_ids_json'])}</code>\\nوضعیت: {status}\\nرمز: <i>ذخیره‌شده به‌صورت رمزنگاری‌شده</i>",
+     reply_markup=kb(buttons))
+   except Exception as exc:
+    return await c.message.answer('نمایش اتصال ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('vpnui_paneltoggle:'):
+   try:
+    from .multi_vpnui import list_panels,set_panel_enabled
+    _,row_id,enabled=action.split(':',2); row_id=int(row_id)
+    row=next((x for x in list_panels(cfg.database_path) if int(x['id'])==row_id),None)
+    if row is None: raise ValueError('اتصال VPN-UI پیدا نشد.')
+    if not set_panel_enabled(cfg.database_path,row_id,enabled=='1'):
+     raise ValueError('تغییر وضعیت ذخیره نشد.')
+    return await c.message.answer('وضعیت اتصال تغییر کرد؛ مسیر حساب‌های قبلی دست‌نخورده باقی ماند.',reply_markup=kb([[('بازگشت به اتصال','admin:vpnui_panel:'+str(row_id))],[('همه اتصال‌ها','admin:vpnui_panels')]]))
+   except Exception as exc:
+    return await c.message.answer('تغییر وضعیت ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('vpnui_paneltest:'):
+   try:
+    from .multi_vpnui import test_panel
+    row_id=int(action.split(':',1)[1])
+    rows=await test_panel(cfg,row_id)
+    lines=[f"#{x['id']} · {escape(x['protocol'])} · Port {x['port']} · {'فعال' if x['enabled'] else 'غیرفعال'}" for x in rows[:30]]
+    summary='\\n'.join(lines) if lines else 'Inboundی دریافت نشد.'
+    return await c.message.answer(f'اتصال API موفق بود؛ {len(rows)} Inbound دریافت شد.\\n'+summary,reply_markup=kb([[('بازگشت به اتصال','admin:vpnui_panel:'+str(row_id))]]))
+   except Exception as exc:
+    return await c.message.answer('آزمایش اتصال ناموفق بود: '+escape(str(exc)[:220]))
   if action=='nativepanels':
    try:
     rows=list_native_panel_instances(cfg.database_path); buttons=[]
