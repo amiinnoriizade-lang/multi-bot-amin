@@ -1,3 +1,10 @@
+## [0.5.0] - 2026-12-28
+### Added
+- Added atomic finalization of native-panel sales: account row, provider identity/subscription mapping, paid order state, and create-operation journal are committed in one SQLite transaction.
+- Added regression coverage proving native provider mapping and idempotency journal are finalized together.
+### Safety
+- Native-panel finalization fails closed if provider identity fields or the matching create-operation journal are missing or no longer pending.
+
 # Changelog
 
 All notable changes to Multi-Bot are documented here.

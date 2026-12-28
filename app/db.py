@@ -833,12 +833,45 @@ async def claim_order(path,oid):
      CASE WHEN receipt_file_id IS NULL THEN 'needs_review' ELSE 'matched' END,'receipt_approved'
     FROM orders WHERE id=? AND status='processing' AND amount>0""",(oid,))
   await db.commit(); return cur.rowcount==1
-async def finish_order(path,oid,identity,account_values):
+async def finish_order(path,oid,identity,account_values,*,provider_link=None,panel_operation_id=None):
+ """Finalize a paid order; optionally persist a native provider link atomically.
+
+ provider_link is used by panels whose user/subscription model is not X-UI.
+ The account row, provider mapping, order payment state and create journal are
+ committed in one SQLite transaction so a partial local record cannot escape.
+ """
+ if provider_link is not None:
+  required=('panel_type','panel_instance_id','provider_user_id','provider_username')
+  if not isinstance(provider_link,dict) or any(not str(provider_link.get(k) or '').strip() for k in required):
+   raise ValueError('Native provider link is missing required identity fields.')
+  if not panel_operation_id:
+   raise ValueError('Native provider account finalization requires its create journal operation.')
  async with connect(path) as db:
   await db.execute('BEGIN IMMEDIATE')
   cur=await db.execute('SELECT * FROM orders WHERE id=?',(oid,)); o=await cur.fetchone()
   if not o or o['status']!='processing': raise ValueError('وضعیت سفارش تغییر کرده است.')
-  await db.execute('INSERT INTO accounts(telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,volume_gb,expiry_ms,status,order_id,transport,representative_id,panel_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,(SELECT representative_id FROM orders WHERE id=?),(SELECT panel_id FROM orders WHERE id=?))',tuple(account_values)+(oid,oid))
+  account_cur=await db.execute('INSERT INTO accounts(telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,volume_gb,expiry_ms,status,order_id,transport,representative_id,panel_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,(SELECT representative_id FROM orders WHERE id=?),(SELECT panel_id FROM orders WHERE id=?))',tuple(account_values)+(oid,oid))
+  account_id=int(account_cur.lastrowid)
+  if provider_link is not None:
+   import json
+   await db.execute("""
+    INSERT INTO panel_account_links
+     (account_id,panel_type,panel_instance_id,provider_user_id,provider_username,
+      subscription_url,group_ids_json,metadata_json)
+    VALUES(?,?,?,?,?,?,?,?)
+   """,(account_id,str(provider_link["panel_type"]).strip().lower(),
+     str(provider_link["panel_instance_id"]).strip(),str(provider_link["provider_user_id"]).strip(),
+     str(provider_link["provider_username"]).strip(),str(provider_link.get("subscription_url") or "").strip(),
+     json.dumps(provider_link.get("group_ids") or [],ensure_ascii=False,sort_keys=True),
+     json.dumps(provider_link.get("metadata") or {},ensure_ascii=False,sort_keys=True)))
+   op=await db.execute("""
+    UPDATE panel_operations SET status='succeeded',result_json=?,error=NULL,
+     account_id=?,updated_at=CURRENT_TIMESTAMP,completed_at=CURRENT_TIMESTAMP
+    WHERE id=? AND operation_type='create' AND order_id=? AND status IN ('pending','unknown')
+   """,(json.dumps(provider_link.get("operation_result") or {},ensure_ascii=False,sort_keys=True),
+     account_id,int(panel_operation_id),int(oid)))
+   if op.rowcount!=1:
+    raise ValueError("Native panel create journal was not pending; refusing to finalize the order.")
   await db.execute("UPDATE orders SET status='paid',panel_client_id=?,paid_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?",(identity,oid))
   await _cancel_payment_reminders(db,oid)
   await db.execute("""INSERT OR IGNORE INTO payment_reconciliations

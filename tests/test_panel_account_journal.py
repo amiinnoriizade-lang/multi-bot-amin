@@ -119,5 +119,52 @@ class TestPanelAccountJournal(unittest.TestCase):
         asyncio.run(go())
 
 
+    def test_native_provider_link_and_create_journal_finalize_atomically(self):
+        async def go():
+            path = tempfile.mktemp()
+            await init_db(path, [])
+            async with connect(path) as db:
+                order_cur = await db.execute("""
+                    INSERT INTO orders
+                    (telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,amount,status)
+                    VALUES(7,'native-plan','native_final','vless',0,10,2,500,'processing')
+                """)
+                order_id = int(order_cur.lastrowid)
+                await db.commit()
+            operation, created = await begin_panel_operation(
+                path, order_id=order_id, operation_type="create",
+                idempotency_key=f"order:{order_id}:create",
+                request={"plan_code": "native-plan", "username": "native_final"},
+            )
+            self.assertTrue(created)
+            from app.db import finish_order
+            values = (
+                7, "native_final", "vless", 0, "52", "", "native_final@pasarguard.invalid",
+                10, 1900000000000, "active", order_id, "udp",
+            )
+            await finish_order(
+                path, order_id, "52", values,
+                provider_link={
+                    "panel_type": "pasarguard", "panel_instance_id": "primary",
+                    "provider_user_id": "52", "provider_username": "native_final",
+                    "subscription_url": "https://sub.example/s/native",
+                    "group_ids": [2], "metadata": {"protocol": "vless"},
+                    "operation_result": {"provider_user_id": "52"},
+                },
+                panel_operation_id=operation["id"],
+            )
+            link = await get_panel_account_link(path, 1)
+            self.assertEqual(link["subscription_url"], "https://sub.example/s/native")
+            async with connect(path) as db:
+                order = await (await db.execute("SELECT status,panel_client_id FROM orders WHERE id=?",(order_id,))).fetchone()
+                journal = await (await db.execute("SELECT status,account_id FROM panel_operations WHERE id=?",(operation["id"],))).fetchone()
+            self.assertEqual(order["status"], "paid")
+            self.assertEqual(order["panel_client_id"], "52")
+            self.assertEqual(journal["status"], "succeeded")
+            self.assertEqual(journal["account_id"], 1)
+            os.unlink(path)
+        asyncio.run(go())
+
+
 if __name__ == "__main__":
     unittest.main()
