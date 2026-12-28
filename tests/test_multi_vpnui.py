@@ -82,11 +82,11 @@ class TestMultiVPNUIRegistry(unittest.TestCase):
     def test_list_all_inbounds_preserves_duplicate_numeric_ids_with_panel_identity(self):
         first = save_panel(
             self.path, self.key, name="Node A", base_url="https://vpn-a.example.com",
-            username="api-user", password="secret-a", verify_tls=True, inbound_ids=[4],
+            username="api-user", password="secret-a", verify_tls=True, inbound_ids=[4], panel_type="sanaei",
         )
         second = save_panel(
             self.path, self.key, name="Node B", base_url="https://vpn-b.example.com",
-            username="api-user", password="secret-b", verify_tls=True, inbound_ids=[4],
+            username="api-user", password="secret-b", verify_tls=True, inbound_ids=[4], panel_type="3x_ui",
         )
         cfg = SimpleNamespace(
             database_path=self.path, encryption_key=self.key,
@@ -108,6 +108,7 @@ class TestMultiVPNUIRegistry(unittest.TestCase):
             rows = asyncio.run(list_all_inbounds(cfg))
         self.assertEqual([row["_panel_id"] for row in rows], [first, second])
         self.assertEqual([row["_panel_name"] for row in rows], ["Node A", "Node B"])
+        self.assertEqual([row["_panel_type"] for row in rows], ["sanaei", "3x_ui"])
         self.assertEqual([row["id"] for row in rows], [4, 4])
         self.assertTrue(all(client.closed for client in clients))
 
