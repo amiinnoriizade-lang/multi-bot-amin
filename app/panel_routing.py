@@ -1,6 +1,7 @@
 """Additive schema migration and explicit route resolution for multiple VPN-UI instances.
 
-Orders and accounts already carry a nullable panel_id (NULL = legacy default).
+Orders and accounts already carry a nullable panel_id. NULL means legacy records
+whose route may be inferred; 0 explicitly selects the legacy default connection.
 This migration extends the same identity to the sales catalogs. Native providers
 continue to use panel_account_links and their string instance IDs.
 """
@@ -36,7 +37,7 @@ async def ensure_vpnui_routing_schema(db) -> None:
     """)
 
 
-def resolve_vpnui_panel_id(path: str, inbound_id: int, panel_id: int | None = None) -> int | None:
+def resolve_vpnui_panel_id(path: str, inbound_id: int, panel_id: int | None = None) -> int:
     """Resolve and validate a VPN-UI route; NULL is the legacy default connection.
 
     Explicit panel_id=0 selects the legacy connection. A positive ID must exist,
@@ -63,7 +64,7 @@ def resolve_vpnui_panel_id(path: str, inbound_id: int, panel_id: int | None = No
             if selected < 0:
                 raise ValueError("VPN-UI panel ID cannot be negative.")
             if selected == 0:
-                return None
+                return 0
             row = conn.execute(
                 "SELECT enabled,inbound_ids_json FROM vpnui_panels WHERE id=?",
                 (selected,),
@@ -92,4 +93,4 @@ def resolve_vpnui_panel_id(path: str, inbound_id: int, panel_id: int | None = No
                 matches.append(int(row["id"]))
         if len(matches) > 1:
             raise ValueError("Inbound is mapped to multiple VPN-UI panels; specify panel_id.")
-        return matches[0] if matches else None
+        return matches[0] if matches else 0
