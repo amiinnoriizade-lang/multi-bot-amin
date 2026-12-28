@@ -7,7 +7,7 @@ from cryptography.fernet import Fernet
 from app.native_panels import (
     build_native_panel_adapter, get_native_panel_instance, list_native_panel_instances,
     resolve_native_plan, save_native_panel_instance,
-    set_native_panel_instance_enabled,
+    set_native_panel_instance_enabled, update_native_panel_plan_map,
 )
 
 
@@ -66,6 +66,22 @@ class TestNativePanelRegistry(unittest.TestCase):
         self.assertIsNone(resolve_native_plan(self.path, self.key, "native-vless", "vless"))
         with self.assertRaisesRegex(ValueError, "disabled"):
             get_native_panel_instance(self.path, self.key, "pg-east", include_secret=True)
+
+    def test_plan_map_can_be_updated_without_changing_api_credentials(self):
+        self.save()
+        changed = {
+            "native-vless-20g": {
+                "protocol": "vless", "group_ids": [7],
+                "proxy_settings": {"vless": {}},
+            }
+        }
+        self.assertTrue(update_native_panel_plan_map(
+            self.path, self.key, "pg-east", changed))
+        row = get_native_panel_instance(
+            self.path, self.key, "pg-east", include_secret=True)
+        self.assertEqual(row["plan_map"], changed)
+        self.assertEqual(row["password"], "do-not-store-plain")
+        self.assertNotIn("do-not-store-plain", str(list_native_panel_instances(self.path)))
 
     def test_unimplemented_driver_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "not implemented"):
