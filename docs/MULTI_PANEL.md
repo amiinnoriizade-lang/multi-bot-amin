@@ -19,7 +19,7 @@ Multi-Bot is a standalone fork of the AminUI sales-bot foundation. The existing 
 
 PasarGuard, Marzban, Marzneshin and Remnawave now have separate native REST clients and sales adapters behind the encrypted native panel-instance registry. Each configured instance has its own credentials and plan map. Orders resolve to exactly one enabled instance; account links persist the exact instance ID, and the same approval/action workflows are shared by Telegram and web admin. The drivers support native user creation, panel-issued subscription URLs, usage reads, quota top-ups, same-quota renewals, enable/disable and delete.
 
-These native drivers are not selectable in the installer or marked production-ready. No real PasarGuard, Marzban, Marzneshin or Remnawave staging instance has yet verified the end-to-end API contract. Native instances can be registered/edited in the web admin; Telegram admin can list, enable/disable and test authentication. Real staging remains a release gate. Unmapped plans continue through the existing VPN-UI/X-UI route. Representative orders mapped to a manager-owned native instance are rejected. Renewal preserves the existing quota; quota changes must use the separate top-up order. Do not use either driver in production until the exact panel release, credentials, provider-specific group, inbound or service mapping, and interrupted-request recovery have been tested on staging.
+These native drivers are selectable in the installer and can be registered together, including in a native-only installation. The installer stores each panel's credentials encrypted with an initially empty plan map; administrators complete the exact provider-specific map in the web admin before routing any order. No real PasarGuard, Marzban, Marzneshin or Remnawave staging instance has yet verified the end-to-end API contract. Native instances can be registered/edited in the web admin; Telegram admin can list, enable/disable and test authentication. Real staging remains a release gate. Unmapped plans continue through the existing VPN-UI/X-UI route. Representative orders mapped to a manager-owned native instance are rejected. Renewal preserves the existing quota; quota changes must use the separate top-up order. Do not use either driver in production until the exact panel release, credentials, provider-specific group, inbound or service mapping, and interrupted-request recovery have been tested on staging.
 
 Hiddify Manager, S-UI, Rebecca, WGDashboard, MikroTik RouterOS and IBSng remain roadmap-only. Their API/data models differ from X-UI. The installer does not offer them as working integrations, and the factory fails closed if one is selected manually.
 
@@ -34,7 +34,17 @@ Hiddify Manager, S-UI, Rebecca, WGDashboard, MikroTik RouterOS and IBSng remain 
 
 ## Install
 
-Run `bash bootstrap.sh` as root on Ubuntu/Debian. The installer asks for one of the currently enabled drivers, Telegram credentials, panel URL and panel credentials. Additional panel connections and per-node routing are a later milestone; this first release selects one panel driver per installation.
+Run `bash bootstrap.sh` as root on Ubuntu/Debian. The installer accepts a comma-separated selection:
+- Choose one X-UI-compatible driver (VPN-UI, Sanaei, 3X-UI or Alireza X-UI), optionally together with any combination of native drivers.
+- Or choose only native drivers (PasarGuard, Marzban, Marzneshin and/or Remnawave); a legacy X-UI URL is not required in this mode.
+- `all` selects VPN-UI plus all four native drivers. The X-UI forks are alternatives and cannot currently be selected together because the legacy router uses provider Inbound IDs as global route keys.
+- Hiddify, S-UI, Rebecca, WGDashboard, MikroTik and IBSng are not offered until their drivers are implemented.
+
+For every selected native panel, the installer asks for a unique instance ID, HTTPS URL and API credentials. Credentials are encrypted in the local registry. Plan maps start empty and must be completed in **Web Admin → Native Panels** before selling through that panel. The Telegram admin menu can list, enable/disable and test native connections; adding/editing connection credentials remains a web-admin action.
+
+The web installer asks for a custom admin username and password without an artificial length restriction. Leaving either blank generates a cryptographically random value. At the end it prints the web login URL and credentials. Protect that terminal output and keep the `.env` file private.
+
+**Native-only limitation:** the app can start without an X-UI endpoint and fails closed when an X-UI-only operation is attempted. Some legacy admin workflows (such as browsing X-UI Inbounds and creating legacy plans) still require an X-UI-compatible panel; native plan/catalog workflow parity must be completed before native-only installations can be treated as feature-complete. This installer work does not establish real-panel compatibility.
 
 ## PasarGuard API contract refinement
 
