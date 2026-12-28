@@ -17,21 +17,28 @@ def ensure_schema(conn):
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )""")
+    columns={row["name"] for row in conn.execute("PRAGMA table_info(vpnui_panels)")}
+    if "panel_type" not in columns:
+        conn.execute("ALTER TABLE vpnui_panels ADD COLUMN panel_type TEXT NOT NULL DEFAULT 'vpn_ui'")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_vpnui_panels_enabled ON vpnui_panels(enabled,id)")
 
 def list_panels(path):
     with sqlite3.connect(path) as c:
         c.row_factory=sqlite3.Row
         ensure_schema(c)
-        rows=c.execute("SELECT id,name,base_url,username,verify_tls,enabled,inbound_ids_json,created_at FROM vpnui_panels ORDER BY id").fetchall()
+        rows=c.execute("SELECT id,name,panel_type,base_url,username,verify_tls,enabled,inbound_ids_json,created_at FROM vpnui_panels ORDER BY id").fetchall()
         return [dict(r) for r in rows]
 
-def save_panel(path,key,*,panel_id=None,name,base_url,username,password,verify_tls,inbound_ids):
+def save_panel(path,key,*,panel_id=None,name,base_url,username,password,verify_tls,inbound_ids,panel_type="vpn_ui"):
     from urllib.parse import urlparse
     name=" ".join(str(name).split())[:60]
     base_url=str(base_url).strip().rstrip("/")
     username=str(username).strip()
     if not name or not username or not password: raise ValueError("نام پنل، نام کاربری و رمز عبور الزامی است.")
+    from .panels.registry import get_panel_spec
+    spec=get_panel_spec(panel_type)
+    if not spec.driver or spec.key not in ("vpn_ui","sanaei","3x_ui","alireza_xui"):
+        raise ValueError("نوع پنل X-UI انتخاب‌شده در این نسخه درایور فعال ندارد.")
     u=urlparse(base_url)
     if u.scheme!="https" or not u.hostname or u.username or u.password: raise ValueError("آدرس پنل باید HTTPS معتبر و بدون اطلاعات ورود داخل URL باشد.")
     ids=sorted({int(x) for x in inbound_ids if str(x).strip()})
@@ -41,13 +48,13 @@ def save_panel(path,key,*,panel_id=None,name,base_url,username,password,verify_t
         ensure_schema(c)
         enc=SecretBox(key).enc(password)
         if panel_id:
-            cur=c.execute("""UPDATE vpnui_panels SET name=?,base_url=?,username=?,password_enc=?,verify_tls=?,inbound_ids_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?""",
-                (name,base_url,username,enc,int(bool(verify_tls)),json.dumps(ids),int(panel_id)))
+            cur=c.execute("""UPDATE vpnui_panels SET name=?,panel_type=?,base_url=?,username=?,password_enc=?,verify_tls=?,inbound_ids_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?""",
+                (name,spec.key,base_url,username,enc,int(bool(verify_tls)),json.dumps(ids),int(panel_id)))
             if cur.rowcount!=1: raise ValueError("پنل پیدا نشد.")
             result=int(panel_id)
         else:
-            cur=c.execute("""INSERT INTO vpnui_panels(name,base_url,username,password_enc,verify_tls,inbound_ids_json) VALUES(?,?,?,?,?,?)""",
-                (name,base_url,username,enc,int(bool(verify_tls)),json.dumps(ids)))
+            cur=c.execute("""INSERT INTO vpnui_panels(name,panel_type,base_url,username,password_enc,verify_tls,inbound_ids_json) VALUES(?,?,?,?,?,?,?)""",
+                (name,spec.key,base_url,username,enc,int(bool(verify_tls)),json.dumps(ids)))
             result=int(cur.lastrowid)
         c.commit()
         return result
@@ -101,7 +108,8 @@ def panel_client(cfg,panel_id=None,inbound_id=None):
                 row=matches[0] if matches else None
             if row:
                 if not row["enabled"]: raise ValueError("پنل مبدأ این سرویس غیرفعال است؛ ابتدا آن را فعال کنید.")
-                return VPNUIClient(row["base_url"],row["username"],SecretBox(cfg.encryption_key).dec(row["password_enc"]),bool(row["verify_tls"]),cfg.dry_run)
+                from .panels.factory import create_vpnui_client
+                return create_vpnui_client(row["panel_type"],row["base_url"],row["username"],SecretBox(cfg.encryption_key).dec(row["password_enc"]),bool(row["verify_tls"]),cfg.dry_run)
         finally: conn.close()
     return VPNUIClient(cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,cfg.dry_run)
 
@@ -126,7 +134,7 @@ async def list_all_inbounds(cfg):
     # Do not attempt a request against an empty URL.
     if cfg.panel_base_url and cfg.panel_username and cfg.panel_password:
         legacy = VPNUIClient(cfg.panel_base_url, cfg.panel_username, cfg.panel_password, cfg.verify_tls, False)
-        clients.append((legacy, None, None, "پیش‌فرض"))
+        clients.append((legacy, None, None, "پیش‌فرض", getattr(cfg,"panel_type","vpn_ui")))
     for panel in list_panels(cfg.database_path):
         if not panel["enabled"]:
             continue
@@ -135,10 +143,10 @@ async def list_all_inbounds(cfg):
             mapped_ids = {int(x) for x in json.loads(panel.get("inbound_ids_json") or "[]")}
         except (TypeError, ValueError):
             mapped_ids = set()
-        clients.append((client, int(panel["id"]), mapped_ids, str(panel["name"])))
+        clients.append((client, int(panel["id"]), mapped_ids, str(panel["name"]), str(panel["panel_type"])))
     try:
         seen = set()
-        for client, panel_id, mapped_ids, panel_name in clients:
+        for client, panel_id, mapped_ids, panel_name, panel_type in clients:
             live = await client.list_inbounds()
             for item in live or []:
                 if not isinstance(item, dict):
@@ -159,7 +167,8 @@ async def list_all_inbounds(cfg):
                 row["protocol"] = normalize_protocol(row.get("protocol"))
                 row["_panel_id"] = panel_id
                 row["_panel_name"] = panel_name
+                row["_panel_type"] = panel_type
                 rows.append(row)
         return rows
     finally:
-        await asyncio.gather(*(client.close() for client, _, _, _ in clients), return_exceptions=True)
+        await asyncio.gather(*(client.close() for client, _, _, _, _ in clients), return_exceptions=True)
