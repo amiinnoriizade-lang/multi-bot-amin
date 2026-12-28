@@ -87,6 +87,15 @@ class PasarGuardSalesAdapter:
         self.client = client
         self.plan_map = dict(plan_map)
 
+    async def get_user(self, provider_user_id: str | int) -> dict[str, Any]:
+        return await self.client.get_user(int(provider_user_id))
+
+    async def delete_user(self, provider_user_id: str | int) -> Any:
+        return await self.client.delete_user(int(provider_user_id))
+
+    async def set_user_enabled(self, provider_user_id: str | int, enabled: bool) -> dict[str, Any]:
+        return await self.client.set_user_enabled(int(provider_user_id), enabled)
+
     def plan_for_order(self, order: Any) -> PasarGuardPlan:
         code = str(order["plan_code"])
         plan = self.plan_map.get(code)
