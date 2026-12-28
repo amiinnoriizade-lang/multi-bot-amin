@@ -8,7 +8,7 @@
 - Added additive migrations for Native identity columns on plans and orders; legacy rows retain unique-code resolution and remain fail-closed when their old mapping becomes ambiguous.
 
 ### Validation
-- GitHub Actions validation for 0.13.5 is pending. CI results will be recorded after the full test suite completes; real-provider staging remains separate from CI.
+- GitHub Actions passed all 485 unit tests, shell syntax checks and Python compilation on commit 29f3a2b. This is CI validation only; real-provider staging remains separate from CI.
 
 ## [0.13.4] - 2026-12-28
 
