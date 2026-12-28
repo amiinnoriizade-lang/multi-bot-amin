@@ -656,7 +656,7 @@ class TestWebAdmin(unittest.TestCase):
                 return {"up": 1024 ** 3, "down": 0}
             async def close(self):
                 return None
-        with patch("app.web_extra._panel_client", return_value=FakePanel()):
+        with patch("app.web_extra.panel_client_for_account", return_value=FakePanel()):
             response = self.client.get("/portal/" + raw)
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"1.00 GB", response.data)
