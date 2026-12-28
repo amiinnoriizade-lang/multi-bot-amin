@@ -18,7 +18,7 @@ def linked_vpnui_credentials(database_path: str, representative_id: int, encrypt
     try:
         ensure_schema(conn)
         row = conn.execute(
-            "SELECT vpnui_username,password_enc FROM representative_vpnui_links "
+            "SELECT vpnui_username,password_enc,panel_id FROM representative_vpnui_links "
             "WHERE representative_id=?",
             (int(representative_id),),
         ).fetchone()
@@ -33,9 +33,49 @@ def panel_for_representative(cfg, representative_id: int) -> VPNUIClient:
     username, password = linked_vpnui_credentials(
         cfg.database_path, int(representative_id), cfg.encryption_key
     )
-    return VPNUIClient(
-        cfg.panel_base_url, username, password, cfg.verify_tls, cfg.dry_run
-    )
+    # Resolve the representative's selected connection independently from the
+    # manager's default credentials. The representative reseller credentials
+    # are used on that endpoint; registry admin credentials are never reused.
+    import sqlite3
+    conn = sqlite3.connect(cfg.database_path, timeout=5)
+    conn.row_factory = sqlite3.Row
+    try:
+        ensure_schema(conn)
+        row = conn.execute(
+            "SELECT panel_id FROM representative_vpnui_links WHERE representative_id=?",
+            (int(representative_id),),
+        ).fetchone()
+        if not row:
+            raise ValueError("این نماینده هنوز به حساب نمایندگی VPN-UI متصل نشده است.")
+        panel_id = int(row["panel_id"] or 0)
+    finally:
+        conn.close()
+    if panel_id == 0:
+        from .panels.factory import create_vpnui_client
+        return create_vpnui_client(
+            getattr(cfg, "panel_type", "vpn_ui"), cfg.panel_base_url,
+            username, password, cfg.verify_tls, cfg.dry_run,
+        )
+    from .multi_vpnui import ensure_schema as ensure_panel_schema
+    conn = sqlite3.connect(cfg.database_path, timeout=5)
+    conn.row_factory = sqlite3.Row
+    try:
+        ensure_panel_schema(conn)
+        panel = conn.execute(
+            "SELECT panel_type,base_url,verify_tls,enabled FROM vpnui_panels WHERE id=?",
+            (panel_id,),
+        ).fetchone()
+        if not panel:
+            raise ValueError("اتصال انتخاب‌شده برای نماینده پیدا نشد؛ اتصال جایگزین انتخاب نمی‌شود.")
+        if not panel["enabled"]:
+            raise ValueError("اتصال پنل نماینده غیرفعال است؛ ابتدا آن را فعال کنید.")
+        from .panels.factory import create_vpnui_client
+        return create_vpnui_client(
+            panel["panel_type"], panel["base_url"], username, password,
+            bool(panel["verify_tls"]), cfg.dry_run,
+        )
+    finally:
+        conn.close()
 
 
 def normalize_reseller_balance(obj: dict) -> dict:
