@@ -79,12 +79,14 @@ async def _approve_order_async(order_id):
         if not order:
             raise ValueError("سفارش پیدا نشد.")
         native_instance_id = None
+        native_panel_type = None
         if not order["renewal_account_id"]:
             native_route = resolve_native_plan(
                 cfg.database_path, cfg.encryption_key,
                 str(order["plan_code"]), str(order["protocol"]))
             if native_route is not None:
                 native_instance_id = native_route["instance_id"]
+                native_panel_type = native_route["panel_type"]
                 if pg_client is not None:
                     await pg_client.close()
                 _, pg_client, pg_adapter = build_native_panel_adapter(
@@ -108,7 +110,7 @@ async def _approve_order_async(order_id):
             if not source_account:
                 raise ValueError("حساب مقصد تمدید پیدا نشد.")
             source_native_link = await get_panel_account_link(cfg.database_path, int(source_account["id"]))
-            if source_native_link and source_native_link["panel_type"] == "pasarguard":
+            if source_native_link:
                 if pg_client is not None:
                     await pg_client.close()
                 _, pg_client, pg_adapter = _adapter_for_native_link(
@@ -172,7 +174,7 @@ async def _approve_order_async(order_id):
                     )).fetchone()
                 if not existing:
                     raise ValueError("حساب مقصد تمدید پیدا نشد.")
-                if source_native_link and source_native_link["panel_type"] == "pasarguard":
+                if source_native_link:
                     if order["representative_id"] is not None or existing["representative_id"] is not None:
                         raise ValueError("عملیات حساب PasarGuard متعلق به نماینده هنوز فعال نشده است.")
                     if order["order_type"] == "topup":
@@ -207,8 +209,11 @@ async def _approve_order_async(order_id):
                             source_native_link["provider_user_id"], int(order["months"]))
                         from datetime import datetime
                         raw_expiry = updated_user.get("expire")
-                        expiry = int(datetime.fromisoformat(
-                            str(raw_expiry).replace("Z", "+00:00")).timestamp() * 1000)
+                        if isinstance(raw_expiry, (int, float)):
+                            expiry = int(raw_expiry * 1000)
+                        else:
+                            expiry = int(datetime.fromisoformat(
+                                str(raw_expiry).replace("Z", "+00:00")).timestamp() * 1000)
                         connection = source_native_link["subscription_url"]
                         await finish_renewal(
                             cfg.database_path, order_id, existing["id"], expiry,
@@ -288,7 +293,7 @@ async def _approve_order_async(order_id):
                     await finish_order(
                         cfg.database_path, order_id, made["provider_user_id"], values,
                         provider_link={
-                            "panel_type": "pasarguard", "panel_instance_id": native_instance_id or cfg.pasarguard_instance_id,
+                            "panel_type": native_panel_type or "pasarguard", "panel_instance_id": native_instance_id or cfg.pasarguard_instance_id,
                             "provider_user_id": made["provider_user_id"],
                             "provider_username": made["provider_username"],
                             "subscription_url": made["subscription_url"],
@@ -432,13 +437,11 @@ async def _account_action_async(account_id, action):
             raise ValueError("حساب پیدا نشد.")
         native_link = await get_panel_account_link(cfg.database_path, int(account_id))
         if native_link:
-            if native_link["panel_type"] != "pasarguard":
-                raise ValueError("نوع پنل بومی این حساب هنوز برای مدیریت پشتیبانی نشده است.")
             if account["status"] == "deleted":
                 raise ValueError("این حساب قبلاً حذف شده است.")
             if action not in ("delete", "enable", "disable"):
                 raise ValueError("عملیات نامعتبر است.")
-            _, pg_client, _ = _adapter_for_native_link(cfg, native_link)
+            _, pg_client, native_adapter = _adapter_for_native_link(cfg, native_link)
             operation, created = await begin_panel_operation(
                 cfg.database_path, account_id=int(account_id), operation_type=action,
                 idempotency_key=f"account:{account_id}:{action}:{uuid.uuid4().hex}",
@@ -447,12 +450,12 @@ async def _account_action_async(account_id, action):
                 raise RuntimeError("عملیات قبلی حساب در حال بررسی است؛ اجرای مجدد مجاز نیست.")
             try:
                 if action == "delete":
-                    await pg_client.delete_user(int(native_link["provider_user_id"]))
+                    await native_adapter.delete_user(native_link["provider_user_id"])
                     new_status = "deleted"
                     operation_result = {"deleted": True}
                 else:
-                    updated = await pg_client.set_user_enabled(
-                        int(native_link["provider_user_id"]), action == "enable")
+                    updated = await native_adapter.set_user_enabled(
+                        native_link["provider_user_id"], action == "enable")
                     new_status = "active" if action == "enable" else "disabled"
                     operation_result = {"status": updated.get("status")}
                 async with connect(cfg.database_path) as db:
