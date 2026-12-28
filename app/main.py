@@ -915,32 +915,61 @@ async def main():
    cred=box.dec(a['credential_enc']); exp='بدون انقضا' if not a['expiry_ms'] else __import__('datetime').datetime.fromtimestamp(a['expiry_ms']/1000).strftime('%Y-%m-%d %H:%M')
    usage='\nمصرف: نامشخص'
    topup_eligible=False
-   try:
-    if a['representative_id'] is not None:
-     from .representative_panel import panel_for_representative
-     account_panel=panel_for_representative(cfg,int(a['representative_id']))
-    else:
-     from .multi_vpnui import panel_client
-     account_panel=panel_client(cfg,panel_id=a['panel_id'])
+   native_link=await get_panel_account_link(cfg.database_path,int(a['id']))
+   if native_link and native_link['panel_type']=='pasarguard':
     try:
-     tr=await account_panel.get_client_traffic(a['panel_identity'])
-     up=int(tr.get('up') or 0); down=int(tr.get('down') or 0)
-     used=up+down
-     usage=f"\nمصرف: {used/1024**3:.2f} GB"
-     topup_eligible=(int(a['volume_gb'] or 0)>0 and int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000) and used>=int(a['volume_gb'])*1024**3)
-     if a['volume_gb']:
-      left=max(0,int(a['volume_gb'])*1024**3-used)
-      usage+=f" از {volume_display_label(a['volume_gb'])} | باقی‌مانده: {left/1024**3:.2f} GB"
-    finally:
-     await account_panel.close()
-   except Exception as e: logging.warning('traffic lookup failed for account %s: %s',a['id'],e)
+     if cfg.pasarguard_enabled:
+      from .panels.pasarguard import PasarGuardClient
+      pg=PasarGuardClient(cfg.pasarguard_base_url,cfg.pasarguard_username,cfg.pasarguard_password,verify_tls=True)
+      try:
+       provider_user=await pg.get_user(int(native_link['provider_user_id']))
+       used=int(provider_user.get('used_traffic') or 0)
+       quota=int(provider_user.get('data_limit') or 0)
+       usage=f"\nمصرف: {used/1024**3:.2f} GB"
+       if quota:
+        left=max(0,quota-used)
+        usage+=f" از {quota/1024**3:.2f} GB | باقی‌مانده: {left/1024**3:.2f} GB"
+        topup_eligible=(int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000) and used>=quota)
+      finally:
+       await pg.close()
+    except Exception as e:
+     logging.warning('PasarGuard traffic lookup failed for account %s: %s',a['id'],e)
+   else:
+    account_panel=None
+  native_link=await get_panel_account_link(cfg.database_path,int(a['id']))
+  if native_link:
+   if native_link['panel_type']!='pasarguard':
+    return await c.message.answer('نوع پنل این اشتراک هنوز پشتیبانی نمی‌شود.')
+   if not native_link.get('subscription_url'):
+    return await c.message.answer('لینک اشتراک از پنل دریافت نشده است؛ با پشتیبانی تماس بگیرید.')
+   return await c.message.answer('لینک اشتراک اختصاصی شما:\n'+escape(native_link['subscription_url']),disable_web_page_preview=True)
+    try:
+     if a['representative_id'] is not None:
+      from .representative_panel import panel_for_representative
+      account_panel=panel_for_representative(cfg,int(a['representative_id']))
+     else:
+      from .multi_vpnui import panel_client
+      account_panel=panel_client(cfg,panel_id=a['panel_id'])
+     try:
+      tr=await account_panel.get_client_traffic(a['panel_identity'])
+      up=int(tr.get('up') or 0); down=int(tr.get('down') or 0)
+      used=up+down
+      usage=f"\nمصرف: {used/1024**3:.2f} GB"
+      topup_eligible=(int(a['volume_gb'] or 0)>0 and int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000) and used>=int(a['volume_gb'])*1024**3)
+      if a['volume_gb']:
+       left=max(0,int(a['volume_gb'])*1024**3-used)
+       usage+=f" از {volume_display_label(a['volume_gb'])} | باقی‌مانده: {left/1024**3:.2f} GB"
+     finally:
+      await account_panel.close()
+    except Exception as e: logging.warning('traffic lookup failed for account %s: %s',a['id'],e)
    buttons=[]
    if a['status']=='active':
     buttons.append([('📥 دریافت تنظیمات اتصال',f'getconfig:{a["id"]}')])
     buttons.append([('🔄 تمدید سرویس',f'renew:{a["id"]}')])
     if topup_eligible:
      buttons.append([('➕ افزایش حجم',f'topup:{a["id"]}')])
-   await c.message.answer(f"{protocol_display_label(a['protocol'])} | {a['username']}\nحجم: {'نامحدود' if int(a['volume_gb'] or 0)==0 else volume_display_label(a['volume_gb'])}{usage}\nانقضا: {exp}\nوضعیت: {a['status']}",
+   native_subscription=(f"\nاشتراک: <code>{escape(native_link['subscription_url'])}</code>" if native_link and native_link.get('subscription_url') else "")
+   await c.message.answer(f"{protocol_display_label(a['protocol'])} | {a['username']}\nحجم: {'نامحدود' if int(a['volume_gb'] or 0)==0 else volume_display_label(a['volume_gb'])}{usage}{native_subscription}\nانقضا: {exp}\nوضعیت: {a['status']}",
      reply_markup=kb(buttons) if buttons else None)
  @dp.callback_query(F.data.startswith('getconfig:'))
  async def get_account_config(c:CallbackQuery):

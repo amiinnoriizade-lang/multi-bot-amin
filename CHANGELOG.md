@@ -1,3 +1,7 @@
+## [0.6.7] - 2026-12-28
+### Added
+- Customer Telegram account cards now read PasarGuard usage/quota from the native user record and display the panel-issued subscription URL.
+- The customer connection-config action now returns the native subscription URL for PasarGuard accounts instead of attempting an X-UI Inbound lookup.
 ## [0.6.6] - 2026-12-28
 ### Fixed
 - Corrected indentation in the Telegram admin account detail and shared account-action callback after consolidating account management.
