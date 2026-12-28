@@ -894,9 +894,10 @@ def plan_add_native():
   if protocol not in SUPPORTED_PLAN_PROTOCOLS or not 0<=volume<=10000 or not 1<=months<=36 or not 0<=price<=10**12:
    raise ValueError("مقادیر پلن Native نامعتبر است.")
   if len(description)>1000: raise ValueError("توضیحات پلن حداکثر ۱۰۰۰ نویسه باشد.")
-  from .config import load_config
-  cfg=load_config()
-  resolved=resolve_native_plan(str(dbpath()),cfg.encryption_key,code,protocol)
+  encryption_key=os.getenv("APP_ENCRYPTION_KEY","").strip()
+  if not encryption_key:
+   raise ValueError("APP_ENCRYPTION_KEY تنظیم نشده است.")
+  resolved=resolve_native_plan(str(dbpath()),encryption_key,code,protocol)
   if resolved is None: raise ValueError("این کد در هیچ اتصال Native فعال و دارای نگاشت معتبر وجود ندارد.")
   with closing(db()) as conn:
    ensure_plan_catalog_schema(conn)
