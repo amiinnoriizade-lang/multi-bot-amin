@@ -84,7 +84,7 @@ ask_value 'نام کاربری ربات تلگرام بدون @ (برای لین
 ask_value 'شناسه عددی مدیر (چند مدیر با کاما)' "$(old_value ADMIN_IDS)" yes; ADMIN_IDS="$REPLY"
 
 echo
-echo "انتخاب پنل‌ها (چند انتخاب با کاما؛ all برای همه گزینه‌های این فهرست):"
+echo "انتخاب پنل‌ها (چند انتخاب با کاما؛ all برای VPN-UI به‌همراه همه پنل‌های Native):"
 echo "  1) VPN-UI"
 echo "  2) سنایی (Sanaei / X-UI compatible)"
 echo "  3) 3X-UI"
@@ -97,7 +97,7 @@ echo "پنل‌های Hiddify، S-UI، Rebecca، WGDashboard، MikroTik و IBSng
 read -r -u 3 -p "شماره پنل‌ها [1]: " selected_panel_ids
 selected_panel_ids="${selected_panel_ids:-1}"
 if [[ "$selected_panel_ids" == "all" || "$selected_panel_ids" == "ALL" ]]; then
-  selected_panel_ids="1,2,3,4,5,6,7,8"
+  selected_panel_ids="1,5,6,7,8"
 fi
 selected_panel_ids="${selected_panel_ids//[[:space:]]/}"
 IFS=',' read -r -a selected_panels <<< "$selected_panel_ids"
