@@ -5,7 +5,7 @@ from html import escape
 from .order_labels import protocol_display_label, volume_display_label
 from .panel_accounts import list_unresolved_panel_operations
 from .panel_reconciliation import inspect_unresolved_operation
-from .native_panels import list_native_panel_instances, save_native_panel_instance, set_native_panel_instance_enabled, build_native_panel_adapter
+from .native_panels import list_native_panel_instances, save_native_panel_instance, set_native_panel_instance_enabled, build_native_panel_adapter, resolve_native_plan
 from .plan_catalog import ensure_plan_catalog_schema, manager_plan_catalog_filter
 from .catalog_order import move_catalog_item, set_catalog_item_order, ensure_catalog_order_schema
 from io import BytesIO
@@ -767,6 +767,19 @@ def plans():
   app.logger.exception("could not load live VPN-UI Inbounds for plans page")
   all_inbounds=[]; inbound_error="دریافت Inboundها از پنل VPN-UI ناموفق بود؛ اتصال و تنظیمات پنل را بررسی کن."
  inbounds=saleable_inbounds(all_inbounds)
+ native_plan_rows=[]
+ try:
+  for instance in list_native_panel_instances(str(dbpath())):
+   if not instance["enabled"]: continue
+   for native_code,mapping in instance["plan_map"].items():
+    native_protocol=str(mapping.get("protocol") or "").strip().lower() if isinstance(mapping,dict) else ""
+    if native_protocol in SUPPORTED_PLAN_PROTOCOLS:
+     native_plan_rows.append((instance["instance_id"],instance["name"],native_code,native_protocol))
+ except Exception:
+  app.logger.exception("could not load native plan mappings")
+ native_options=''.join(
+  f'<option value="{escape(str(code),quote=True)}" data-instance="{escape(str(instance_id),quote=True)}" data-protocol="{escape(str(proto),quote=True)}">{escape(str(name))} · {escape(str(code))} · {escape(protocol_display_label(proto))}</option>'
+  for instance_id,name,code,proto in native_plan_rows)
  options=''.join(
   f'<option value="{x["id"]}" data-protocol="{escape(x["protocol"],quote=True)}" '
   f'{" " if x["enable"] and x["protocol"] in SUPPORTED_PLAN_PROTOCOLS else "disabled "}>'
@@ -780,6 +793,15 @@ def plans():
   ('<p class="muted">تمام Inboundهای واقعی پنل در فهرست زیر نمایش داده شده‌اند. فقط Inboundهای فعال با موتور فروش فعلی قابل انتخاب‌اند.</p>' if all_inbounds else
    '<p class="flash">پنل هیچ Inboundی برنگرداند.</p>'))
  html='<section class="glass panel"><h3>افزودن پلن جدید</h3><form method="post" action="/plans/add" class="form-grid"><input type="hidden" name="_csrf" value="'+token()+'"><div><label>کد یکتا</label><input class="field" name="code" pattern="[A-Za-z0-9_-]{2,40}" placeholder="vless-30g-1m" required></div><div><label>پروتکل قابل فروش</label><select class="field" id="plan-protocol" name="protocol" required>'+protocol_options+'</select></div><div><label>Inboundهای پنل (همه نمایش داده می‌شوند)</label><select class="field" id="plan-inbound" name="inbound_id" required '+("disabled" if not inbounds else "")+'><option value="">انتخاب Inbound</option>'+options+'</select></div><div><label>حجم (GB)</label><input class="field" type="number" name="volume_gb" min="0" max="10000" required></div><div><label>مدت (ماه)</label><input class="field" type="number" name="months" min="1" max="36" value="1" required></div><div><label>قیمت (تومان)</label><input class="field" type="number" name="price" min="0" max="1000000000000" required></div><div class="wide"><label>توضیحات پلن برای مشتری</label><textarea class="field" name="description" rows="3" maxlength="1000" placeholder="مثلاً: مخصوص آیفون و روتر؛ برای اندروید از پلن V2Ray استفاده کنید."></textarea><label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" name="show_description" value="1" checked> نمایش توضیحات به مشتری</label></div><div><label>انتقال OpenVPN</label><select class="field" name="transport"><option value="udp">UDP</option><option value="tcp">TCP</option></select></div><div><button class="btn" '+("disabled" if not inbounds else "")+'>＋ افزودن پلن</button></div></form>'+state_message+'</section>'
+ html+='<section class="glass panel"><h3>افزودن پلن برای پنل Native</h3><p class="muted">ابتدا نقشه پلن را در بخش پنل‌های بومی ثبت کنید. کد پلن باید دقیقاً با کلید نقشه یکی باشد و فقط به یک اتصال فعال نگاشت شده باشد.</p>'
+ html+='<form method="post" action="/plans/add-native" class="form-grid"><input type="hidden" name="_csrf" value="'+token()+'">'
+ html+='<div class="wide"><label>پلن نگاشت‌شده در پنل</label><select class="field" name="plan_code" required '+("disabled" if not native_plan_rows else "")+'><option value="">انتخاب نگاشت Native</option>'+native_options+'</select></div>'
+ html+='<div><label>پروتکل</label><select class="field" name="protocol" required>'+''.join(f'<option value="{p}">{protocol_display_label(p)}</option>' for p in sorted({x[3] for x in native_plan_rows}))+'</select></div>'
+ html+='<div><label>حجم (GB؛ صفر = نامحدود در صورت پشتیبانی پنل)</label><input class="field" type="number" name="volume_gb" min="0" max="10000" required></div>'
+ html+='<div><label>مدت (ماه)</label><input class="field" type="number" name="months" min="1" max="36" value="1" required></div>'
+ html+='<div><label>قیمت (تومان)</label><input class="field" type="number" name="price" min="0" max="1000000000000" required></div>'
+ html+='<div class="wide"><label>توضیحات مشتری</label><textarea class="field" name="description" rows="2" maxlength="1000"></textarea><label><input type="checkbox" name="show_description" value="1" checked> نمایش توضیحات به مشتری</label></div>'
+ html+='<div><button class="btn" type="submit" '+("disabled" if not native_plan_rows else "")+'>＋ افزودن پلن Native</button></div></form></section>'
  html+='<section class="glass panel"><h3>تمام Inboundهای دریافت‌شده از VPN-UI</h3>'
  if all_inbounds:
   html+='<table><tr><th>ID</th><th>پروتکل واقعی</th><th>پورت</th><th>نام/توضیح</th><th>وضعیت</th><th>فروش</th></tr>'
@@ -800,7 +822,7 @@ def plans():
   description=escape(str(r["description"] or ""))
   description_block=(f'<div class="plan-description">{description}</div>' if description else '<div class="plan-description muted">برای این پلن هنوز توضیحی ثبت نشده است.</div>')
   html+=(f'<article class="glass panel plan-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="pill">{status}</span><b>{protocol}</b></div>'
-    f'<h2 style="font-size:26px;margin:15px 0 5px">{volume}</h2><p class="muted">{r["months"]} ماه · Inbound #{r["inbound_id"]}</p>'
+    f'<h2 style="font-size:26px;margin:15px 0 5px">{volume}</h2><p class="muted">{r["months"]} ماه · {"Native API" if int(r["inbound_id"] or 0)==0 else "Inbound #"+str(r["inbound_id"])}</p>'
     f'<h3 style="color:var(--cyan)">{r["price"]:,} تومان</h3>' + description_block +
     f'<form method="post" action="/plans/{code}" class="form-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">'
     f'<input type="hidden" name="_csrf" value="{token()}">'
@@ -854,6 +876,45 @@ def plan_add():
   message=str(exc)
   flash(message if message and message!="invalid literal for int() with base 10: ''" else "اطلاعات پلن نامعتبر است؛ همه فیلدها را بررسی کن.")
  return redirect("/plans")
+@app.post("/plans/add-native")
+@auth
+def plan_add_native():
+ check()
+ try:
+  code=request.form.get("plan_code","").strip()
+  protocol=request.form.get("protocol","").strip().lower()
+  volume=int(request.form.get("volume_gb",""))
+  months=int(request.form.get("months",""))
+  price=int(request.form.get("price",""))
+  description=request.form.get("description","").strip()
+  show_description=1 if request.form.get("show_description")=="1" else 0
+  import re
+  if not re.fullmatch(r"[A-Za-z0-9_-]{2,40}",code):
+   raise ValueError("کد نگاشت Native باید ۲ تا ۴۰ نویسه انگلیسی، عدد، خط تیره یا زیرخط باشد.")
+  if protocol not in SUPPORTED_PLAN_PROTOCOLS or not 0<=volume<=10000 or not 1<=months<=36 or not 0<=price<=10**12:
+   raise ValueError("مقادیر پلن Native نامعتبر است.")
+  if len(description)>1000: raise ValueError("توضیحات پلن حداکثر ۱۰۰۰ نویسه باشد.")
+  from .config import load_config
+  cfg=load_config()
+  resolved=resolve_native_plan(str(dbpath()),cfg.encryption_key,code,protocol)
+  if resolved is None: raise ValueError("این کد در هیچ اتصال Native فعال و دارای نگاشت معتبر وجود ندارد.")
+  with closing(db()) as conn:
+   ensure_plan_catalog_schema(conn)
+   conn.execute(
+    "INSERT INTO plans(code,protocol,inbound_id,volume_gb,months,price,enabled,transport,description,show_description) VALUES(?,?,0,?,?,?,1,'udp',?,?)",
+    (code,protocol,volume,months,price,description,show_description))
+   conn.commit()
+  flash("پلن Native ثبت شد و سفارش‌های آن به اتصال دقیق نگاشت‌شده هدایت می‌شوند.")
+ except sqlite3.IntegrityError:
+  flash("این کد پلن قبلاً در کاتالوگ ثبت شده است.")
+ except (ValueError,TypeError) as exc:
+  flash(str(exc) or "اطلاعات پلن Native نامعتبر است.")
+ except Exception as exc:
+  app.logger.exception("native plan creation failed")
+  flash("ثبت پلن Native انجام نشد: "+str(exc)[:220])
+ return redirect("/plans")
+
+
 @app.post("/plans/<code>")
 @auth
 def plan_update(code):
