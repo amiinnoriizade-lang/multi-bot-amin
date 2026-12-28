@@ -37,7 +37,7 @@ from .representative_bots import load_bots, representative_for_bot, representati
 from .tenant_gateways import save_tenant_gateway_config, get_tenant_gateway_config, list_tenant_gateway_configs, create_tenant_checkout_link, initialize_tenant_gateway_storage
 from .catalog_order import set_catalog_item_order
 logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s')
-class Flow(StatesGroup): rep_contract_plan_form=State(); rep_application=State(); rep_application_quantity=State(); rep_volume=State(); username=State(); coupon=State(); payment_choice=State(); crypto_txid=State(); receipt=State(); support=State(); support_reply=State(); price=State(); broadcast=State(); card_number=State(); cardholder=State(); payment_text=State(); plan_price=State(); static_plan_volume=State(); static_plan_months=State(); static_plan_price=State(); static_plan_description=State(); plan_description=State(); static_plan_transport=State(); volume=State(); svc_months=State(); svc_rate=State(); svc_min=State(); svc_max=State(); svc_description=State(); welcome_text=State(); svc_edit_months=State(); svc_edit_rate=State(); svc_edit_min=State(); svc_edit_max=State(); svc_edit_discount_from=State(); svc_edit_discount_rate=State(); svc_edit_description=State(); svc_transport=State(); rep_settlement_amount=State(); rep_price_markup=State(); rep_price_rule=State(); rep_link_telegram=State(); rep_plan_name=State(); rep_plan_fixed_volume=State(); rep_plan_min=State(); rep_plan_max=State(); rep_plan_months=State(); rep_plan_price=State(); rep_plan_description=State(); crm_search=State(); crm_note=State(); crm_tags=State(); promotion_create=State(); referral_reward=State(); support_reply_admin=State(); finance_expense=State(); finance_adjustment=State(); renewal_days=State(); automation_hours=State(); automation_template=State(); staff_link_telegram=State(); brand_name=State(); brand_tagline=State(); brand_primary=State(); brand_secondary=State(); brand_public_url=State(); brand_logo=State(); rep_brand_name=State(); topup_gb=State(); topup_price=State(); catalog_order=State()
+class Flow(StatesGroup): rep_contract_plan_form=State(); rep_application=State(); rep_application_quantity=State(); rep_volume=State(); username=State(); coupon=State(); payment_choice=State(); crypto_txid=State(); receipt=State(); support=State(); support_reply=State(); price=State(); broadcast=State(); card_number=State(); cardholder=State(); payment_text=State(); plan_price=State(); static_plan_volume=State(); static_plan_months=State(); static_plan_price=State(); static_plan_description=State(); plan_description=State(); static_plan_transport=State(); volume=State(); svc_months=State(); svc_rate=State(); svc_min=State(); svc_max=State(); svc_description=State(); welcome_text=State(); svc_edit_months=State(); svc_edit_rate=State(); svc_edit_min=State(); svc_edit_max=State(); svc_edit_discount_from=State(); svc_edit_discount_rate=State(); svc_edit_description=State(); svc_transport=State(); rep_settlement_amount=State(); rep_price_markup=State(); rep_price_rule=State(); rep_link_telegram=State(); rep_plan_name=State(); rep_plan_fixed_volume=State(); rep_plan_min=State(); rep_plan_max=State(); rep_plan_months=State(); rep_plan_price=State(); rep_plan_description=State(); crm_search=State(); crm_note=State(); crm_tags=State(); promotion_create=State(); referral_reward=State(); support_reply_admin=State(); finance_expense=State(); finance_adjustment=State(); renewal_days=State(); automation_hours=State(); automation_template=State(); staff_link_telegram=State(); brand_name=State(); brand_tagline=State(); brand_primary=State(); brand_secondary=State(); brand_public_url=State(); brand_logo=State(); rep_brand_name=State(); topup_gb=State(); topup_price=State(); catalog_order=State(); native_panel_map=State()
 def kb(rows): return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t,callback_data=d) for t,d in r] for r in rows])
 
 async def main():
@@ -1476,6 +1476,7 @@ async def main():
     state_label='فعال' if row['enabled'] else 'غیرفعال'
     buttons=[[('غیرفعال‌سازی' if row['enabled'] else 'فعال‌سازی',f"admin:nativepaneltoggle:{row_id}:{0 if row['enabled'] else 1}")],
              [('🧪 آزمایش ورود API',f'admin:nativepaneltest:{row_id}')],
+             [('🗂 ویرایش نگاشت پلن‌ها',f'admin:nativepanelmap:{row_id}')],
              [('⬅️ بازگشت','admin:nativepanels')]]
     return await c.message.answer(
      f"پنل: {escape(row['name'])}\\nنوع: {escape(row['panel_type'])}\\nشناسه: <code>{escape(row['instance_id'])}</code>\\nآدرس: {escape(row['base_url'])}\\nوضعیت: {state_label}\\nتعداد پلن‌های متصل: {len(row['plan_map'])}",
@@ -1492,6 +1493,20 @@ async def main():
     return await c.message.answer('وضعیت اتصال پنل تغییر کرد.',reply_markup=kb([[('بازگشت به اتصال','admin:nativepanel:'+str(row_id))],[('همه اتصال‌ها','admin:nativepanels')]]))
    except Exception as exc:
     return await c.message.answer('تغییر وضعیت ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('nativepanelmap:'):
+   try:
+    import json
+    row_id=int(action.split(':',1)[1])
+    row=next((x for x in list_native_panel_instances(cfg.database_path) if int(x['id'])==row_id),None)
+    if row is None: raise ValueError('اتصال پنل پیدا نشد.')
+    await state.clear()
+    await state.update_data(native_panel_map_instance_id=row['instance_id'])
+    await state.set_state(Flow.native_panel_map)
+    current=json.dumps(row['plan_map'],ensure_ascii=False,indent=2)
+    return await c.message.answer(
+     'نگاشت پلن‌های این اتصال را به‌صورت JSON ارسال کنید. فقط تنظیمات پلن تغییر می‌کند و رمز API دست‌نخورده می‌ماند. برای لغو /cancel بفرستید.\\n\\nنگاشت فعلی:\\n<pre>'+escape(current)+'</pre>')
+   except Exception as exc:
+    return await c.message.answer('ویرایش نگاشت پلن آغاز نشد: '+escape(str(exc)[:180]))
   if action.startswith('nativepaneltest:'):
    client=None
    try:
@@ -2168,6 +2183,26 @@ async def main():
   code='svc'+secrets.token_hex(4)
   await add_dynamic_service(cfg.database_path,code,x['protocol'],x['months'],x['rate'],x['min_gb'],x['max_gb'],x.get('inbound_id',0),x.get('transport','udp'),description,50 if int(x['rate'])>7500 else 0,7500 if int(x['rate'])>7500 else 0,panel_id=x.get('panel_id')); await state.clear()
   await m.answer(f"سرویس ساخته شد.\nInbound: #{x.get('inbound_id',0)}\nپروتکل: {protocol_display_label(x['protocol'])}{(' '+x.get('transport','udp').upper()) if x['protocol']=='openvpn' else ''}\nمدت: {x['months']} ماه\nهر گیگ در ماه: {x['rate']:,} تومان\nمحدوده حجم: {persian_number(x['min_gb'])} تا {persian_number(x['max_gb']) if int(x['max_gb'] or 0)>0 else 'بدون سقف'} گیگابایت",reply_markup=kb([[('📦 مدیریت سرویس‌ها','admin:services')],[('⚙️ منوی مدیریت','admin:home')]]))
+
+ @dp.message(Flow.native_panel_map)
+ async def save_native_panel_map(m:Message,state):
+  if not admin(m.from_user.id):
+   await state.clear(); return await m.answer('دسترسی ندارید.')
+  raw=(m.text or '').strip()
+  if raw=='/cancel':
+   await state.clear(); return await m.answer('ویرایش نگاشت پلن لغو شد.')
+  try:
+   import json
+   data=await state.get_data()
+   instance_id=str(data.get('native_panel_map_instance_id') or '')
+   plan_map=json.loads(raw)
+   if not isinstance(plan_map,dict): raise ValueError('ریشه JSON باید یک شیء باشد.')
+   from .native_panels import update_native_panel_plan_map
+   update_native_panel_plan_map(cfg.database_path,cfg.encryption_key,instance_id,plan_map)
+   await state.clear()
+   return await m.answer('نگاشت پلن‌های پنل ذخیره و اعتبارسنجی شد؛ رمز API تغییر نکرد.',reply_markup=kb([[('بازگشت به اتصال','admin:nativepanels')],[('مدیریت پنل‌های بومی','admin:nativepanels')]]))
+  except Exception as exc:
+   return await m.answer('JSON یا نگاشت پلن معتبر نیست: '+escape(str(exc)[:250])+'\\nاصلاح کنید و دوباره ارسال کنید یا /cancel بزنید.')
 
  @dp.message(Flow.svc_edit_description)
  async def save_service_description(m:Message,state):
