@@ -150,7 +150,7 @@ async def _approve_order_async(order_id):
                               source_account["representative_id"] is None and
                               source_account["panel_id"] is None else source_account["panel_id"])
         else:
-            if native_instance_id or legacy_pasarguard_route:
+            if native_instance_id or legacy_pasarguard_route or order["representative_id"] is not None:
                 order_panel_id = None
             else:
                 from .multi_vpnui import panel_client
@@ -165,7 +165,8 @@ async def _approve_order_async(order_id):
                     panel = panel_client(cfg, panel_id=order_panel_id)
             # Persist the exact source identity, including 0 for the legacy default.
             # This prevents future registry changes from silently rerouting old accounts.
-            if not native_instance_id and not legacy_pasarguard_route and order["panel_id"] is None:
+            if (not native_instance_id and not legacy_pasarguard_route
+                    and order["representative_id"] is None and order["panel_id"] is None):
                 async with connect(cfg.database_path) as db:
                     await db.execute(
                         "UPDATE orders SET panel_id=? WHERE id=? AND panel_id IS NULL",
