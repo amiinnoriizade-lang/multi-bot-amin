@@ -81,6 +81,8 @@ class TestWebAdmin(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("مدیریت اتصال‌های پنل بومی".encode(), response.data)
         self.assertIn(b"Marzban", response.data)
+        self.assertIn(b"Marzneshin", response.data)
+        self.assertIn(b"service_ids", response.data)
         self.assertIn(b"PasarGuard", response.data)
         guest = self.app.test_client()
         self.assertEqual(guest.get("/native-panels").status_code, 302)
