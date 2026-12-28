@@ -919,7 +919,7 @@ async def main():
    topup_eligible=False
    native_link=await get_panel_account_link(cfg.database_path,int(a['id']))
    if native_link:
-    if native_link['panel_type']=='pasarguard':
+    if native_link:
      try:
       _,pg,pg_adapter=build_native_panel_adapter(cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
       try:
