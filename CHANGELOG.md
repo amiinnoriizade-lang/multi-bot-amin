@@ -1,3 +1,16 @@
+## [0.13.2] - 2026-12-28
+
+### Added
+- Added additive, legacy-safe `vpnui_panel_id` routing columns and lookup indexes for manager plans, dynamic services, representative plans, orders and accounts.
+- Added a fail-closed VPN-UI route resolver that validates explicit panel ownership, rejects ambiguous Inbound mappings and preserves legacy default routing as panel ID `0`.
+- Added regression coverage for migration defaults, explicit panel selection, disabled/missing panel rejection and duplicate numeric Inbound disambiguation.
+
+### Compatibility and limitations
+- Existing records are migrated to panel ID `0` and are not automatically assigned to a newly registered panel; no ownership is guessed.
+- This is the schema and routing-foundation milestone only. Existing order creation, provisioning, renewal, top-up and representative workflows still need to propagate and use `vpnui_panel_id` end-to-end before multiple X-UI instances can be enabled in the installer.
+- Existing duplicate-Inbound protection remains in place for panel registration until every affected workflow uses provider-qualified routing.
+- CI tests do not replace staging against real VPN-UI/X-UI servers.
+
 ## [0.13.1] - 2026-12-28
 
 ### Fixed
