@@ -1042,13 +1042,10 @@ def customer_portal(token_value):
                         from .config import load_config
                         from .representative_panel import panel_for_representative
                         client=panel_for_representative(load_config(),int(account["representative_id"]))
-                    elif account["panel_id"] is None:
-                        # Keep the legacy client hook so existing installs/tests retain their behavior.
-                        client=_panel_client()
                     else:
                         from .config import load_config
-                        from .multi_vpnui import panel_client
-                        client=panel_client(load_config(),panel_id=account["panel_id"])
+                        from .multi_vpnui import panel_client_for_account
+                        client=panel_client_for_account(load_config(),account)
                     traffic=await client.get_client_traffic(account["panel_identity"])
                     up=max(0,int(traffic.get("up") or 0))
                     down=max(0,int(traffic.get("down") or 0))
@@ -1128,7 +1125,7 @@ def customer_portal_config(token_value,account_id):
         async def fetch():
             client=(panel_for_representative(cfg,int(account["representative_id"]))
                     if account["representative_id"] is not None
-                    else panel_client(cfg,panel_id=account["panel_id"]))
+                    else panel_client_for_account(cfg,account))
             try:
                 inbound=await client.get_inbound(account["inbound_id"])
                 return await get_connection_details(client,cfg,account["protocol"],inbound,
