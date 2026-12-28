@@ -57,6 +57,10 @@ class TestMarzbanPlanMap(unittest.TestCase):
         with self.assertRaises(ValueError):
             load_marzban_plan_map('{"bad":{"protocol":"vless","proxies":{},"inbounds":{}}}')
 
+    def test_periodic_quota_reset_is_rejected_for_sales_topups(self):
+        with self.assertRaisesRegex(ValueError, "invalid data limit reset strategy"):
+            load_marzban_plan_map(PLAN_JSON.replace('"no_reset"', '"month"'))
+
     def test_protocol_mismatch_fails_before_remote_write(self):
         adapter = MarzbanSalesAdapter(FakeMarzban({}), load_marzban_plan_map(PLAN_JSON))
         with self.assertRaisesRegex(ValueError, "mapped to vless"):
