@@ -8,7 +8,7 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 from app.multi_vpnui import (
     save_panel, list_panels, set_panel_enabled, delete_panel,
-    list_all_inbounds, panel_client, existing_usernames_for_route,
+    list_all_inbounds, panel_client, existing_usernames_for_route, panel_client_for_account,
 )
 from app.security import SecretBox
 
@@ -111,6 +111,42 @@ class TestMultiVPNUIRegistry(unittest.TestCase):
         self.assertEqual([row["_panel_type"] for row in rows], ["sanaei", "3x_ui"])
         self.assertEqual([row["id"] for row in rows], [4, 4])
         self.assertTrue(all(client.closed for client in clients))
+
+    def test_legacy_account_route_is_resolved_and_persisted_before_client_open(self):
+        from app.multi_vpnui import save_panel
+        from app.db import connect, init_db
+
+        async def prepare():
+            await init_db(self.path, [])
+            async with connect(self.path) as db:
+                cur = await db.execute("""
+                    INSERT INTO accounts
+                    (telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,
+                     volume_gb,expiry_ms,status)
+                    VALUES(1,'legacy-route','vless',4,'uuid','enc','legacy-route@example.invalid',
+                           5,9999999999999,'active')
+                """)
+                await db.commit()
+                return int(cur.lastrowid)
+
+        account_id = asyncio.run(prepare())
+        panel_id = save_panel(
+            self.path, self.key, name="East", base_url="https://east.example",
+            username="api", password="secret", verify_tls=True, inbound_ids=[4],
+        )
+        fake = object()
+        cfg = SimpleNamespace(
+            database_path=self.path, encryption_key=self.key,
+            panel_base_url="https://legacy.example", panel_username="legacy-user",
+            panel_password="legacy-secret", verify_tls=True, dry_run=False,
+        )
+        account = {"id": account_id, "inbound_id": 4, "panel_id": None}
+        with patch("app.multi_vpnui.panel_client", return_value=fake) as factory:
+            self.assertIs(panel_client_for_account(cfg, account), fake)
+        factory.assert_called_once_with(cfg, panel_id=panel_id)
+        with sqlite3.connect(self.path) as db:
+            stored = db.execute("SELECT panel_id FROM accounts WHERE id=?", (account_id,)).fetchone()[0]
+        self.assertEqual(stored, panel_id)
 
     def test_username_collision_check_uses_explicit_panel_and_closes_client(self):
         class FakePanel:
