@@ -43,6 +43,17 @@ class WebOpsPanelAccountImportsTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "refusing to use credentials"):
                 web_ops._adapter_for_native_link(cfg, link)
 
+    def test_duplicate_registry_and_legacy_plan_mapping_fails_closed(self):
+        cfg = SimpleNamespace(pasarguard_enabled=True)
+        adapter = _MappedAdapter()
+        with self.assertRaisesRegex(ValueError, "both a native registry instance"):
+            web_ops._reject_duplicate_legacy_native_mapping(
+                {"plan_code": "manager-plan"}, cfg, adapter,
+                {"instance_id": "marzban-east"})
+        web_ops._reject_duplicate_legacy_native_mapping(
+            {"plan_code": "other-plan"}, cfg, adapter,
+            {"instance_id": "marzban-east"})
+
     def test_native_panel_journal_helpers_are_available_to_workflows(self):
         self.assertIs(web_ops.begin_panel_operation, begin_panel_operation)
         self.assertIs(web_ops.finish_panel_operation, finish_panel_operation)
