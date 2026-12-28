@@ -113,6 +113,16 @@ class MarzneshinClient:
     async def modify_user(self, username: str, changes: dict[str, Any]) -> dict[str, Any]:
         name = self._username(username)
         payload = {"username": str(username), **changes}
+        # UserModify inherits required expiry fields from UserCreate. For a
+        # quota/status-only update, carry forward the current expiry strategy.
+        if "expire_strategy" not in payload:
+            current = await self.get_user(username)
+            payload["expire_strategy"] = current.get("expire_strategy") or "never"
+            if payload["expire_strategy"] == "fixed_date":
+                payload["expire_date"] = current.get("expire_date")
+            elif payload["expire_strategy"] == "start_on_first_use":
+                payload["usage_duration"] = current.get("usage_duration")
+                payload["activation_deadline"] = current.get("activation_deadline")
         result = await self.request("PUT", f"/api/users/{name}", json=payload)
         if not isinstance(result, dict) or str(result.get("username", "")).casefold() != str(username).casefold():
             raise MarzneshinError("Marzneshin modify response did not confirm the requested user.")
