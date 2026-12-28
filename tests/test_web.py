@@ -662,9 +662,11 @@ class TestWebAdmin(unittest.TestCase):
             panel_base_url="https://panel.example", panel_username="user",
             panel_password="password", verify_tls=True, dry_run=False,
         )
+        async def no_native_link(*args):
+            return None
         with patch("app.config.load_config", return_value=cfg), patch(
-            "app.multi_vpnui.panel_client_for_account", return_value=FakePanel()
-        ):
+            "app.panel_accounts.get_panel_account_link", new=no_native_link
+        ), patch("app.multi_vpnui.panel_client_for_account", return_value=FakePanel()):
             response = self.client.get("/portal/" + raw)
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"1.00 GB", response.data)
