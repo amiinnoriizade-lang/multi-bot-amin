@@ -16,6 +16,24 @@ class TestTelegramNativePanelMenu(unittest.TestCase):
         self.assertIn("مدیریت اتصال‌های پنل بومی", menu_source)
         self.assertIn("admin:nativepanels", menu_source)
 
+
+    def test_vpnui_panel_registry_is_reachable_and_operable_from_admin_menu(self):
+        source = Path("app/main.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        menu_functions = [
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef) and node.name == "admin_home_kb"
+        ]
+        self.assertEqual(len(menu_functions), 1)
+        menu_source = ast.get_source_segment(source, menu_functions[0]) or ""
+        self.assertIn("مدیریت چند اتصال VPN-UI", menu_source)
+        self.assertIn("admin:vpnui_panels", menu_source)
+        self.assertIn("if action=='vpnui_panels':", source)
+        self.assertIn("if action.startswith('vpnui_panel:'):", source)
+        self.assertIn("if action.startswith('vpnui_paneltoggle:'):", source)
+        self.assertIn("if action.startswith('vpnui_paneltest:'):", source)
+        self.assertIn("vpnui_panelhelp", source)
+
     def test_native_panel_callback_handler_exists(self):
         source = Path("app/main.py").read_text(encoding="utf-8")
         self.assertIn("if action=='nativepanels':", source)
