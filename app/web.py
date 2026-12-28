@@ -1088,6 +1088,7 @@ def native_panels_edit(instance_id):
             '<p class="muted">شناسه اتصال تغییرناپذیر است. برای ذخیره مجدد، رمز API را دوباره وارد کنید؛ رمز قبلی قابل نمایش یا بازیابی نیست.</p>'
             '<form method="post" action="/native-panels"><input type="hidden" name="_csrf" value="' + token() + '">'
             '<input type="hidden" name="panel_row_id" value="' + str(int(row["id"])) + '">'
+            '<input type="hidden" name="enabled" value="' + ('1' if row["enabled"] else '0') + '">'
             '<div class="form-grid"><label>شناسه یکتا<input class="field" name="instance_id" readonly value="' + iid + '"></label>'
             '<label>نام نمایشی<input class="field" name="name" required maxlength="80" value="' + escape(str(row["name"])) + '"></label>'
             '<label>نوع پنل<input class="field" name="panel_type" readonly value="' + escape(str(row["panel_type"])) + '"></label>'
@@ -1116,7 +1117,7 @@ def native_panels_save():
             base_url=request.form.get("base_url", ""),
             username=request.form.get("username", ""),
             password=request.form.get("password", ""),
-            plan_map=plan_map, verify_tls=True, enabled=True,
+            plan_map=plan_map, verify_tls=True, enabled=request.form.get("enabled", "1") == "1",
             panel_row_id=int(row_id) if row_id else None,
         )
         flash("اتصال پنل با رمزنگاری ذخیره شد. پیش از فروش، ورود API و پلن‌ها را آزمایش کنید.")
