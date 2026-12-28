@@ -1,3 +1,18 @@
+## [0.11.0] - 2026-12-28
+### Added
+- Added a native Remnawave v3.4.11 REST client using Superadmin JWT login and the numeric user-ID API.
+- Added Remnawave user creation, provider-issued subscription URLs, user lookup, traffic quota top-ups, calendar-month renewal, enable/disable and deletion.
+- Added explicit internal/external Squad plan mapping and Remnawave registration in the encrypted native panel registry and web admin.
+- Extended provider-neutral account status normalization to Remnawave status, expiry and nested userTraffic fields.
+- Added mocked API contract, lifecycle, plan validation, status and exact-instance registry tests.
+
+### Safety and compatibility
+- Only VLESS, Trojan and Shadowsocks plan labels and NO_RESET cumulative traffic plans are accepted; all other mappings fail closed.
+- Remnawave requires a finite expireAt value; unlimited-duration accounts are not supported by this adapter.
+- Squad membership must be configured on the panel in advance; Multi-Bot does not create or infer Squad/inbound topology.
+- Remnawave remains staging-only. The implementation targets the v3.4.11 OpenAPI contract; no real panel has been used for end-to-end verification.
+- No changes were made to the installer, other projects or live servers.
+
 ## [0.10.0] - 2026-12-28
 ### Added
 - Added a provider-neutral native account status normalizer for active/disabled/expired/quota-exhausted/pending/error/unknown states, byte usage, remaining quota, expiry and explicitly reported online state.
