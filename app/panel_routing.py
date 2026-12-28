@@ -83,14 +83,16 @@ def resolve_vpnui_panel_id(path: str, inbound_id: int, panel_id: int | None = No
 
         matches = []
         for row in conn.execute(
-            "SELECT id,inbound_ids_json FROM vpnui_panels WHERE enabled=1 ORDER BY id"
+            "SELECT id,enabled,inbound_ids_json FROM vpnui_panels ORDER BY id"
         ):
             try:
                 ids = {int(value) for value in json.loads(row["inbound_ids_json"] or "[]")}
             except (TypeError, ValueError):
                 raise ValueError("A registered VPN-UI panel has an invalid Inbound mapping.")
             if inbound in ids:
-                matches.append(int(row["id"]))
+                matches.append((int(row["id"]), bool(row["enabled"])))
         if len(matches) > 1:
             raise ValueError("Inbound is mapped to multiple VPN-UI panels; specify panel_id.")
-        return matches[0] if matches else 0
+        if matches and not matches[0][1]:
+            raise ValueError("Inbound belongs to a disabled VPN-UI panel.")
+        return matches[0][0] if matches else 0
