@@ -915,7 +915,8 @@ async def main():
   if not rows: return await c.message.answer('هنوز حسابی ندارید.')
   for a in rows:
    exp='بدون انقضا' if not a['expiry_ms'] else __import__('datetime').datetime.fromtimestamp(a['expiry_ms']/1000).strftime('%Y-%m-%d %H:%M')
-   usage='\nمصرف: نامشخص'
+   usage='\\nمصرف: نامشخص'
+   provider_state=''
    topup_eligible=False
    native_link=await get_panel_account_link(cfg.database_path,int(a['id']))
    if native_link:
@@ -923,14 +924,19 @@ async def main():
     try:
      _,pg_client,pg_adapter=build_native_panel_adapter(cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
      provider_user=await pg_adapter.get_user(native_link['provider_user_id'])
-     used=int(provider_user.get('used_traffic') or 0)
-     quota=int(provider_user.get('data_limit') or 0)
-     usage=f"\\nمصرف: {used/1024**3:.2f} GB"
-     if quota:
-      left=max(0,quota-used)
-      usage+=f" از {quota/1024**3:.2f} GB | باقی‌مانده: {left/1024**3:.2f} GB"
-      topup_eligible=(int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000) and used>=quota)
+     from .panel_status import normalize_native_account_status, native_status_label_fa, native_online_label_fa
+     native_status=normalize_native_account_status(native_link['panel_type'],provider_user)
+     provider_state=f"\\nوضعیت واقعی پنل: {native_status_label_fa(native_status['status'])} | {native_online_label_fa(native_status['online'])}"
+     used=native_status['used_bytes']
+     quota=native_status['limit_bytes']
+     if used is not None:
+      usage=f"\\nمصرف: {used/1024**3:.2f} GB"
+      if quota not in (None,0):
+       left=max(0,quota-used)
+       usage+=f" از {quota/1024**3:.2f} GB | باقی‌مانده: {left/1024**3:.2f} GB"
+       topup_eligible=(int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000) and used>=quota)
     except Exception as e:
+     provider_state='\\nوضعیت واقعی پنل: نامشخص'
      logging.warning('Native panel traffic lookup failed for account %s: %s',a['id'],e)
     finally:
      if pg_client is not None:
@@ -964,7 +970,7 @@ async def main():
      buttons.append([('➕ افزایش حجم',f'topup:{a["id"]}')])
    native_subscription=(f"\nاشتراک: <code>{escape(native_link['subscription_url'])}</code>" if native_link and native_link.get('subscription_url') else "")
    await c.message.answer(
-    f"{protocol_display_label(a['protocol'])} | {a['username']}\nحجم: {'نامحدود' if int(a['volume_gb'] or 0)==0 else volume_display_label(a['volume_gb'])}{usage}{native_subscription}\nانقضا: {exp}\nوضعیت: {a['status']}",
+    f"{protocol_display_label(a['protocol'])} | {a['username']}\nحجم: {'نامحدود' if int(a['volume_gb'] or 0)==0 else volume_display_label(a['volume_gb'])}{usage}{native_subscription}\nانقضا: {exp}\nوضعیت محلی: {a['status']}{provider_state}",
     reply_markup=kb(buttons) if buttons else None)
 
  @dp.callback_query(F.data.startswith('getconfig:'))
