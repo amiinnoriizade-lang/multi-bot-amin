@@ -1046,7 +1046,7 @@ def native_panels_page():
             '<form method="post" action="/native-panels"><input type="hidden" name="_csrf" value="' + token() + '">'
             '<div class="form-grid"><label>شناسه یکتا<input class="field" name="instance_id" required maxlength="64" placeholder="marzban-east"></label>'
             '<label>نام نمایشی<input class="field" name="name" required maxlength="80" placeholder="Marzban اروپا"></label>'
-            '<label>نوع پنل<select class="field" name="panel_type" required><option value="marzban">Marzban</option><option value="pasarguard">PasarGuard</option></select></label>'
+            '<label>نوع پنل<select class="field" name="panel_type" required><option value="marzban">Marzban</option><option value="marzneshin">Marzneshin</option><option value="pasarguard">PasarGuard</option></select></label>'
             '<label>آدرس HTTPS پنل<input class="field" name="base_url" type="url" required placeholder="https://panel.example.com"></label>'
             '<label>نام کاربری API<input class="field" name="username" required autocomplete="username"></label>'
             '<label>رمز عبور API<input class="field" name="password" type="password" required autocomplete="new-password"></label>'
