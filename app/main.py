@@ -46,7 +46,7 @@ async def main():
  rep_bot_map={entry[0]:entry[1] for entry in rep_bot_entries}
  bot=BotProxy(main_bot,cfg.database_path,rep_bot_map,cfg.admin_ids)
  dp.update.outer_middleware(BotContextMiddleware())
- panel=VPNUIClient(cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,cfg.dry_run)
+ panel=create_panel_client(cfg)
  def admin(uid): return uid in cfg.admin_ids
  async def bot_permission(uid, permission):
   if admin(uid): return True
