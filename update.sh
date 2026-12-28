@@ -2,10 +2,8 @@
 # updater-revision: legacy-install-path-compat-2026-11-24
 set -Eeuo pipefail
 APP_DIR="${APP_DIR:-/opt/multi-bot}"
-if [[ ! -d "$APP_DIR" && -d /opt/vpnui-sales-bot ]]; then APP_DIR="/opt/vpnui-sales-bot"; fi
 SERVICE="${SERVICE:-multi-bot}"
 WEB_SERVICE="multi-bot-web"
-if [[ "$SERVICE" == "multi-bot" ]] && ! systemctl cat "$SERVICE" >/dev/null 2>&1 && systemctl cat vpnui-sales-bot.service >/dev/null 2>&1; then SERVICE="vpnui-sales-bot"; fi
 REPO="https://github.com/amiinnoriizade-lang/multi-bot-amin.git"
 if [[ "${EUID}" -ne 0 ]]; then echo "با root اجرا کنید: sudo bash update.sh" >&2; exit 1; fi
 cd "$APP_DIR"
