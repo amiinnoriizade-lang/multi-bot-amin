@@ -1,8 +1,8 @@
 """Native PasarGuard Panel REST client.
 
-This module intentionally models PasarGuard users/groups rather than pretending
-that they are X-UI inbounds/clients. It is not wired into the sales workflows
-until their account model is migrated to native PasarGuard users.
+This module models Pasarguard users/groups natively rather than pretending
+that they are X-UI inbounds/clients. Sales and account lifecycle workflows use
+this API through the native panel adapter when a PasarGuard instance is mapped.
 """
 from __future__ import annotations
 
