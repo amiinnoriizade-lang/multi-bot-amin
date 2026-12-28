@@ -123,7 +123,7 @@ async def _approve_order_async(order_id):
                 if not existing:
                     raise ValueError("حساب مقصد تمدید پیدا نشد.")
                 if source_native_link and source_native_link["panel_type"] == "pasarguard":
-                    if order["representative_id"] is not None:
+                    if order["representative_id"] is not None or existing["representative_id"] is not None:
                         raise ValueError("عملیات حساب PasarGuard متعلق به نماینده هنوز فعال نشده است.")
                     if order["order_type"] == "topup":
                         op, created = await begin_panel_operation(
@@ -136,8 +136,9 @@ async def _approve_order_async(order_id):
                         write_started = True
                         await pg_adapter.add_quota(source_native_link["provider_user_id"], int(order["topup_gb"]))
                         new_volume = int(existing["volume_gb"] or 0) + int(order["topup_gb"])
-                        await finish_topup(cfg.database_path, order_id, existing["id"],
-                                           order["topup_gb"], panel_operation_id=native_operation_id)
+                        await finish_topup(
+                            cfg.database_path, order_id, existing["id"], order["topup_gb"],
+                            panel_operation_id=native_operation_id)
                         expiry = int(existing["expiry_ms"] or 0)
                         connection = source_native_link["subscription_url"]
                         delivery_note = f"\\nحجم جدید: {new_volume} GB"
@@ -152,16 +153,104 @@ async def _approve_order_async(order_id):
                             raise RuntimeError("برای این سفارش تمدید، عملیات قبلی ثبت شده است؛ ابتدا نتیجه آن را تطبیق دهید.")
                         native_operation_id = int(op["id"])
                         write_started = True
-                        updated_user = await pg_adapter.renew(source_native_link["provider_user_id"], int(order["months"]))
+                        updated_user = await pg_adapter.renew(
+                            source_native_link["provider_user_id"], int(order["months"]))
                         from datetime import datetime
                         raw_expiry = updated_user.get("expire")
-                        expiry = int(datetime.fromisoformat(str(raw_expiry).replace("Z","+00:00")).timestamp() * 1000)
+                        expiry = int(datetime.fromisoformat(
+                            str(raw_expiry).replace("Z", "+00:00")).timestamp() * 1000)
                         connection = source_native_link["subscription_url"]
-                        await finish_renewal(cfg.database_path, order_id, existing["id"],
-                                             expiry, int(order["volume_gb"]),
-                                             panel_operation_id=native_operation_id)
+                        await finish_renewal(
+                            cfg.database_path, order_id, existing["id"], expiry,
+                            int(order["volume_gb"]), panel_operation_id=native_operation_id)
                         delivery_note = ""
                     profile = None
+                    filename = None
+                    file_content = None
+                    credential = ""
+                    transport = existing["transport"]
+                    username = existing["username"]
+                else:
+                    if source_native_link:
+                        raise ValueError("نوع پنل این حساب در چرخه تمدید فعلاً پشتیبانی نمی‌شود.")
+                    inbound = await panel.get_inbound(existing["inbound_id"])
+                    if existing["protocol"] != "openvpn":
+                        render_connection(cfg, existing["protocol"], inbound,
+                                          existing["username"], "PREFLIGHT")
+                    else:
+                        validate_openvpn_transport(inbound, existing["transport"])
+                        profile = await panel.download_openvpn_profile(
+                            existing["inbound_id"], existing["transport"])
+                    if order["order_type"] == "topup":
+                        # Resolve delivery details before the remote quota write.
+                        connection, filename, file_content = await get_connection_details(
+                            panel, cfg, existing["protocol"], inbound, existing["username"],
+                            box.dec(existing["credential_enc"]), existing["panel_identity"],
+                            existing["transport"])
+                        write_started = True
+                        new_volume = await topup_panel_account(
+                            panel, existing, order["topup_gb"])
+                        await finish_topup(
+                            cfg.database_path, order_id, existing["id"], order["topup_gb"])
+                        expiry = int(existing["expiry_ms"] or 0)
+                        delivery_note = f"\\nحجم جدید: {new_volume} GB"
+                    else:
+                        write_started = True
+                        expiry = await renew_panel_account(
+                            panel, existing, order["months"], order["volume_gb"])
+                        connection, filename, file_content = await get_connection_details(
+                            panel, cfg, existing["protocol"], inbound, existing["username"],
+                            box.dec(existing["credential_enc"]), existing["panel_identity"],
+                            existing["transport"])
+                        await finish_renewal(
+                            cfg.database_path, order_id, existing["id"], expiry,
+                            order["volume_gb"])
+                        delivery_note = ""
+                    credential = box.dec(existing["credential_enc"])
+                    transport = existing["transport"]
+                    username = existing["username"]
+            else:
+                if cfg.pasarguard_enabled:
+                    if pg_adapter is None:
+                        raise RuntimeError("PasarGuard adapter is not configured.")
+                    pg_adapter.plan_for_order(order)
+                    op, created = await begin_panel_operation(
+                        cfg.database_path, order_id=int(order_id), operation_type="create",
+                        idempotency_key=f"order:{order_id}:create",
+                        request={"plan_code": str(order["plan_code"]), "username": str(order["username"]),
+                                 "protocol": str(order["protocol"]), "volume_gb": int(order["volume_gb"]),
+                                 "months": int(order["months"])})
+                    if not created:
+                        raise RuntimeError("برای این سفارش عملیات ساخت قبلی وجود دارد؛ ساخت مجدد مجاز نیست و باید ابتدا در PasarGuard تطبیق شود.")
+                    native_operation_id = int(op["id"])
+                    write_started = True
+                    made = await pg_adapter.create_from_order(order)
+                    from datetime import datetime
+                    raw_expiry = made["user"].get("expire")
+                    expiry_ms = 0 if raw_expiry in (None, 0, "0", "") else int(
+                        datetime.fromisoformat(str(raw_expiry).replace("Z", "+00:00")).timestamp() * 1000)
+                    values = (
+                        order["telegram_id"], order["username"], order["protocol"], 0,
+                        made["provider_user_id"], box.enc(""),
+                        f'{order["username"]}@pasarguard.invalid', order["volume_gb"],
+                        expiry_ms, "active", order_id, order["transport"])
+                    connection = made["subscription_url"]
+                    await finish_order(
+                        cfg.database_path, order_id, made["provider_user_id"], values,
+                        provider_link={
+                            "panel_type": "pasarguard", "panel_instance_id": cfg.pasarguard_instance_id,
+                            "provider_user_id": made["provider_user_id"],
+                            "provider_username": made["provider_username"],
+                            "subscription_url": made["subscription_url"],
+                            "group_ids": made["group_ids"], "metadata": made["metadata"],
+                            "operation_result": {"provider_user_id": made["provider_user_id"],
+                                                 "provider_username": made["provider_username"]},
+                        },
+                        panel_operation_id=native_operation_id)
+                    credential = ""
+                    transport = order["transport"]
+                    username = order["username"]
+                    inbound = None
                     filename = None
                     file_content = None
                 else:

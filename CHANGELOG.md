@@ -1,3 +1,7 @@
+## [0.6.3] - 2026-12-28
+### Fixed
+- Rebuilt the shared order-provisioning branch to keep new-sale and renewal branches separate and preserve the original VPN-UI path alongside PasarGuard.
+- Rejects unknown native panel types instead of attempting X-UI operations against their accounts.
 ## [0.6.2] - 2026-12-28
 ### Fixed
 - Restored the legacy X-UI account-creation branch indentation after adding the optional PasarGuard branch.
