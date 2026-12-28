@@ -92,10 +92,12 @@ class TestRemnawavePlanAndSales(unittest.TestCase):
             self.assertEqual(payload["trafficLimitStrategy"], "NO_RESET")
             self.assertEqual(payload["status"], "ACTIVE")
 
-            fake.users[int(uid)]["userTraffic"]["usedTrafficBytes"] = 2 * 1024**3
+            fake.users[int(uid)]["userTraffic"]["usedTrafficBytes"] = 5 * 1024**3
+            fake.users[int(uid)]["status"] = "LIMITED"
             topup = await adapter.add_quota(uid, 3)
             self.assertEqual(topup["trafficLimitBytes"], 8 * 1024**3)
-            self.assertEqual(topup["userTraffic"]["usedTrafficBytes"], 2 * 1024**3)
+            self.assertEqual(topup["userTraffic"]["usedTrafficBytes"], 5 * 1024**3)
+            self.assertEqual(topup["status"], "ACTIVE")
 
             renewed = await adapter.renew(uid, 1)
             self.assertEqual(renewed["trafficLimitBytes"], 8 * 1024**3)
