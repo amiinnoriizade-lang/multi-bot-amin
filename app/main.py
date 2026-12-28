@@ -72,25 +72,25 @@ async def main():
  @dp.message(F.text.startswith('/importaccount'))
  async def import_existing_account_command(m:Message):
   parts=(m.text or '').strip().split()
-  if len(parts)!=4 or not parts[1].isdigit() or not parts[3].isdigit():
-   return await m.answer('قالب دستور:\n/importaccount INBOUND_ID EMAIL TELEGRAM_ID\nابتدا مشتری باید ربات را Start کرده باشد.')
+  if len(parts)!=4 or not parts[1] or not parts[3].isdigit():
+   return await m.answer('قالب دستور مدیر:\n/importaccount PANEL_ID:INBOUND_ID EMAIL TELEGRAM_ID\nبرای اتصال پیش‌فرض از 0:INBOUND_ID استفاده کنید. در صورت حذف PANEL_ID فقط نگاشت یکتا پذیرفته می‌شود.\nابتدا مشتری باید ربات را Start کرده باشد.')
   actor=int(m.from_user.id)
   rep=await asyncio.to_thread(representative_for_telegram,cfg.database_path,actor)
   rep_id=None
   client=None
   try:
    from .account_linking import import_existing_panel_account
-   from .multi_vpnui import panel_client, list_panels
+   from .multi_vpnui import panel_client
    if admin(actor):
-    iid=int(parts[1])
-    panel_id=None
-    for item in list_panels(cfg.database_path):
-     try:
-      if iid in {int(x) for x in __import__('json').loads(item.get('inbound_ids_json') or '[]')}:
-       panel_id=int(item['id']); break
-     except (TypeError,ValueError):
-      continue
-    client=panel_client(cfg,inbound_id=iid)
+    raw_route=parts[1].strip()
+    if ':' in raw_route:
+     raw_panel_id,raw_iid=raw_route.split(':',1)
+     panel_id=int(raw_panel_id); iid=int(raw_iid)
+    else:
+     iid=int(raw_route)
+     from .panel_routing import resolve_vpnui_panel_id
+     panel_id=resolve_vpnui_panel_id(cfg.database_path,iid)
+    client=panel_client(cfg,panel_id=panel_id)
    else:
     if not rep or not permission_enabled(rep,'accounts.manage'):
      return await m.answer('دسترسی واردکردن حساب ندارید.')
@@ -98,7 +98,7 @@ async def main():
     rep_id=int(rep['id']); panel_id=None
     client=panel_for_representative(cfg,rep_id)
    result=await import_existing_panel_account(
-    cfg.database_path,client,box,int(parts[1]),parts[2],int(parts[3]),
+    cfg.database_path,client,box,iid,parts[2],int(parts[3]),
     representative_id=rep_id,panel_id=panel_id)
    await m.answer(result)
   except Exception as exc:
