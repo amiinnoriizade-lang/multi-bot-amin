@@ -1,8 +1,8 @@
 """Additive schema migration and explicit route resolution for multiple VPN-UI instances.
 
-Legacy records use vpnui_panel_id=0. Positive values identify rows in
-vpnui_panels. Native providers continue to use panel_account_links and their
-string instance IDs; this numeric key is deliberately VPN-UI-specific.
+Orders and accounts already carry a nullable panel_id (NULL = legacy default).
+This migration extends the same identity to the sales catalogs. Native providers
+continue to use panel_account_links and their string instance IDs.
 """
 from __future__ import annotations
 
@@ -10,47 +10,39 @@ import json
 import sqlite3
 
 
-ROUTED_TABLES = (
-    "plans",
-    "dynamic_services",
-    "representative_plans",
-    "orders",
-    "accounts",
-)
+ROUTED_TABLES = ("plans", "dynamic_services", "representative_plans")
 
 
 async def ensure_vpnui_routing_schema(db) -> None:
-    """Add provider scope without rewriting or guessing legacy ownership."""
+    """Add provider scope to catalog rows without guessing legacy ownership."""
     for table in ROUTED_TABLES:
         columns = {
             row["name"]
             for row in await (await db.execute(f"PRAGMA table_info({table})")).fetchall()
         }
-        if "vpnui_panel_id" not in columns:
-            await db.execute(
-                f"ALTER TABLE {table} ADD COLUMN vpnui_panel_id INTEGER NOT NULL DEFAULT 0 "
-                "CHECK(vpnui_panel_id >= 0)"
-            )
+        if "panel_id" not in columns:
+            await db.execute(f"ALTER TABLE {table} ADD COLUMN panel_id INTEGER")
     await db.executescript("""
-        CREATE INDEX IF NOT EXISTS idx_plans_vpnui_route
-          ON plans(vpnui_panel_id,inbound_id);
-        CREATE INDEX IF NOT EXISTS idx_dynamic_services_vpnui_route
-          ON dynamic_services(vpnui_panel_id,inbound_id);
-        CREATE INDEX IF NOT EXISTS idx_representative_plans_vpnui_route
-          ON representative_plans(vpnui_panel_id,inbound_id);
-        CREATE INDEX IF NOT EXISTS idx_orders_vpnui_route
-          ON orders(vpnui_panel_id,inbound_id,status);
-        CREATE INDEX IF NOT EXISTS idx_accounts_vpnui_route
-          ON accounts(vpnui_panel_id,inbound_id,username);
+        CREATE INDEX IF NOT EXISTS idx_plans_panel_route
+          ON plans(panel_id,inbound_id);
+        CREATE INDEX IF NOT EXISTS idx_dynamic_services_panel_route
+          ON dynamic_services(panel_id,inbound_id);
+        CREATE INDEX IF NOT EXISTS idx_representative_plans_panel_route
+          ON representative_plans(panel_id,inbound_id);
+        CREATE INDEX IF NOT EXISTS idx_orders_panel_route
+          ON orders(panel_id,inbound_id,status);
+        CREATE INDEX IF NOT EXISTS idx_accounts_panel_route
+          ON accounts(panel_id,inbound_id,username);
     """)
 
 
-def resolve_vpnui_panel_id(path: str, inbound_id: int, panel_id: int | None = None) -> int:
-    """Resolve and validate a VPN-UI route; 0 is the legacy default connection.
+def resolve_vpnui_panel_id(path: str, inbound_id: int, panel_id: int | None = None) -> int | None:
+    """Resolve and validate a VPN-UI route; NULL is the legacy default connection.
 
-    Explicit positive IDs must exist, be enabled, and own the requested Inbound.
-    When omitted, exactly one registered match is accepted; no match preserves
-    legacy routing. Ambiguity fails closed instead of selecting an arbitrary host.
+    Explicit panel_id=0 selects the legacy connection. A positive ID must exist,
+    be enabled and own the requested Inbound. When omitted, exactly one
+    registered match is accepted; no match preserves legacy routing. Ambiguity
+    fails closed rather than selecting an arbitrary host.
     """
     try:
         inbound = int(inbound_id)
@@ -71,7 +63,7 @@ def resolve_vpnui_panel_id(path: str, inbound_id: int, panel_id: int | None = No
             if selected < 0:
                 raise ValueError("VPN-UI panel ID cannot be negative.")
             if selected == 0:
-                return 0
+                return None
             row = conn.execute(
                 "SELECT enabled,inbound_ids_json FROM vpnui_panels WHERE id=?",
                 (selected,),
@@ -100,4 +92,4 @@ def resolve_vpnui_panel_id(path: str, inbound_id: int, panel_id: int | None = No
                 matches.append(int(row["id"]))
         if len(matches) > 1:
             raise ValueError("Inbound is mapped to multiple VPN-UI panels; specify panel_id.")
-        return matches[0] if matches else 0
+        return matches[0] if matches else None
