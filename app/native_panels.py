@@ -173,3 +173,26 @@ def resolve_native_plan(path: str, encryption_key: str, plan_code: str,
         return None
     return get_native_panel_instance(path, encryption_key, matches[0]["instance_id"],
                                      include_secret=True)
+
+
+def build_native_panel_adapter(path: str, encryption_key: str, instance_id: str):
+    """Build a client and sales adapter from the exact persisted instance."""
+    instance = get_native_panel_instance(
+        path, encryption_key, instance_id, include_secret=True
+    )
+    if instance is None:
+        raise ValueError(f"Native panel instance {instance_id!r} was not found.")
+    if instance["panel_type"] != "pasarguard":
+        raise ValueError(
+            f"Native panel driver {instance['panel_type']!r} is not implemented."
+        )
+    from .panels.pasarguard import PasarGuardClient
+    from .pasarguard_sales import PasarGuardSalesAdapter
+    client = PasarGuardClient(
+        instance["base_url"], instance["username"], instance["password"],
+        verify_tls=True,
+    )
+    adapter = PasarGuardSalesAdapter(
+        client, json.dumps(instance["plan_map"], ensure_ascii=False)
+    )
+    return instance, client, adapter
