@@ -134,7 +134,10 @@ async def _approve_order_async(order_id):
             elif source_account["representative_id"] is None:
                 from .multi_vpnui import panel_client
                 await panel.close()
-                panel = panel_client(cfg, panel_id=source_account["panel_id"])
+                if source_account["panel_id"] is None:
+                    panel = panel_client(cfg, inbound_id=int(source_account["inbound_id"]))
+                else:
+                    panel = panel_client(cfg, panel_id=int(source_account["panel_id"]))
             order_panel_id = source_account["panel_id"]
         else:
             if native_instance_id or legacy_pasarguard_route:
@@ -142,11 +145,15 @@ async def _approve_order_async(order_id):
             else:
                 from .multi_vpnui import panel_client
                 await panel.close()
-                panel = panel_client(cfg, inbound_id=int(order["inbound_id"]))
-                order_panel_id = None
+                if order["panel_id"] is None:
+                    panel = panel_client(cfg, inbound_id=int(order["inbound_id"]))
+                    order_panel_id = None
+                else:
+                    order_panel_id = int(order["panel_id"])
+                    panel = panel_client(cfg, panel_id=order_panel_id)
             # Record X-UI panel ownership before any remote write; native PasarGuard
             # accounts use panel_account_links and never receive a fabricated inbound.
-            if not native_instance_id and not legacy_pasarguard_route:
+            if not native_instance_id and not legacy_pasarguard_route and order["panel_id"] is None:
                 async with connect(cfg.database_path) as db:
                     for candidate in await (await db.execute(
                         "SELECT id,inbound_ids_json FROM vpnui_panels WHERE enabled=1"
@@ -508,7 +515,10 @@ async def _account_action_async(account_id, action):
         if account["representative_id"] is None:
             from .multi_vpnui import panel_client
             await panel.close()
-            panel = panel_client(cfg, panel_id=account["panel_id"])
+            if account["panel_id"] is None:
+                panel = panel_client(cfg, inbound_id=int(account["inbound_id"]))
+            else:
+                panel = panel_client(cfg, panel_id=int(account["panel_id"]))
         if account["representative_id"] is not None:
             await panel.close()
             panel = panel_for_representative(cfg, int(account["representative_id"]))
