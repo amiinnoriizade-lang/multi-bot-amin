@@ -1,3 +1,13 @@
+## [0.13.1] - 2026-12-28
+
+### Fixed
+- Added a direct entry to the Telegram administrator home menu for managing native panel connections; the existing list, enable/disable and API-authentication callbacks are now reachable without manually crafting callback data.
+- Added regression tests that verify the Telegram admin menu exposes the native panel registry and that its callback handlers remain wired.
+
+### Notes
+- This does not yet provide Telegram-based creation/editing of native panel credentials; those remain in the web admin.
+- Multiple simultaneous X-UI-compatible connections remain blocked until provider-qualified inbound routing is completed.
+
 ## [0.13.0] - 2026-12-28
 
 ### Added
