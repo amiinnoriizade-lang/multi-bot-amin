@@ -60,9 +60,9 @@ def _reject_duplicate_legacy_native_mapping(order, cfg, legacy_adapter, native_r
     """Fail closed if a plan is assigned to both a registry instance and legacy PasarGuard."""
     if (native_route is not None and cfg.pasarguard_enabled
             and legacy_adapter is not None
-            and str(order["plan_code"]) in legacy_adapter.plan_map):
+            and str(order["native_plan_code"] or order["plan_code"]) in legacy_adapter.plan_map):
         raise ValueError(
-            f"Plan {order['plan_code']} is mapped to both a native registry instance "
+            f"Plan {order['native_plan_code'] or order['plan_code']} is mapped to both a native registry instance "
             "and the legacy PasarGuard connection; remove one mapping before approval."
         )
 
