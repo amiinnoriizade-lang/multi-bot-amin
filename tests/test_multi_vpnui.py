@@ -53,6 +53,15 @@ class TestMultiVPNUIRegistry(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "بیش از یک پنل"):
             panel_client(cfg, inbound_id=4)
 
+    def test_explicit_missing_panel_never_falls_back_to_legacy_credentials(self):
+        cfg = SimpleNamespace(
+            database_path=self.path, encryption_key=self.key,
+            panel_base_url="https://legacy.example", panel_username="legacy-user",
+            panel_password="legacy-secret", verify_tls=True, dry_run=False,
+        )
+        with self.assertRaisesRegex(ValueError, "پیدا نشد"):
+            panel_client(cfg, panel_id=999)
+
     def test_list_all_inbounds_preserves_duplicate_numeric_ids_with_panel_identity(self):
         first = save_panel(
             self.path, self.key, name="Node A", base_url="https://vpn-a.example.com",
