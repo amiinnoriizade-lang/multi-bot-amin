@@ -69,6 +69,54 @@ class TestProviderQualifiedVPNUIRouting(unittest.TestCase):
                 resolve_vpnui_panel_id(self.path, 4, panel_id)
         asyncio.run(go())
 
+    def test_sales_orders_inherit_panel_identity_from_their_catalog_or_account(self):
+        async def go():
+            from app.db import add_order, add_custom_order, add_dynamic_service, add_renewal_order
+            await init_db(self.path, [{
+                "code": "panel-plan", "protocol": "vless",
+                "volume_gb": 5, "months": 1, "price": 100,
+            }])
+            panel_id = save_panel(
+                self.path, self.key, name="East", base_url="https://east.example",
+                username="api", password="secret", verify_tls=True, inbound_ids=[4],
+            )
+            async with connect(self.path) as db:
+                await db.execute("UPDATE plans SET panel_id=? WHERE code='panel-plan'", (panel_id,))
+                await db.commit()
+            order_id, _ = await add_order(self.path, 10, "panel-plan", "paneluser", 4)
+            async with connect(self.path) as db:
+                row = await (await db.execute("SELECT panel_id FROM orders WHERE id=?", (order_id,))).fetchone()
+                self.assertEqual(row["panel_id"], panel_id)
+
+            await add_dynamic_service(
+                self.path, "panel-dynamic", "vless", 1, 100, 1, 50, 4,
+            )
+            async with connect(self.path) as db:
+                await db.execute("UPDATE dynamic_services SET panel_id=? WHERE code='panel-dynamic'", (panel_id,))
+                await db.commit()
+            dynamic_order_id, _ = await add_custom_order(
+                self.path, 11, "panel-dynamic", 3, "dynamicuser", 4,
+            )
+            async with connect(self.path) as db:
+                row = await (await db.execute("SELECT panel_id FROM orders WHERE id=?", (dynamic_order_id,))).fetchone()
+                self.assertEqual(row["panel_id"], panel_id)
+
+            async with connect(self.path) as db:
+                cur = await db.execute("""
+                    INSERT INTO accounts
+                    (telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,
+                     volume_gb,expiry_ms,status,panel_id)
+                    VALUES(12,'renewroute','vless',4,'uuid','enc','renewroute@example.invalid',
+                           5,9999999999999,'active',?)
+                """, (panel_id,))
+                account_id = int(cur.lastrowid)
+                await db.commit()
+            renewal_id, _ = await add_renewal_order(self.path, 12, account_id, "panel-plan")
+            async with connect(self.path) as db:
+                row = await (await db.execute("SELECT panel_id FROM orders WHERE id=?", (renewal_id,))).fetchone()
+                self.assertEqual(row["panel_id"], panel_id)
+        asyncio.run(go())
+
     def test_duplicate_numeric_inbounds_can_be_disambiguated_explicitly(self):
         async def go():
             await init_db(self.path, [])
