@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime
 
 import httpx
 
@@ -85,6 +86,14 @@ class TestPasarGuardClient(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(updated["data_limit"], 1500)
         self.assertEqual(updated["used_traffic"], 300)
         self.assertEqual(updated["expire"], "2027-01-27T00:00:00+00:00")
+
+    async def test_renewal_preserves_quota_and_used_traffic(self):
+        updated = await self.client.extend_user_expiry(42, 86400)
+        old_expire = datetime.fromisoformat("2027-01-27T00:00:00+00:00")
+        new_expire = datetime.fromisoformat(updated["expire"])
+        self.assertGreater(new_expire, old_expire)
+        self.assertEqual(updated["data_limit"], 1000)
+        self.assertEqual(updated["used_traffic"], 300)
 
     async def test_enable_disable_uses_documented_disabled_endpoint(self):
         disabled = await self.client.set_user_enabled(42, False)

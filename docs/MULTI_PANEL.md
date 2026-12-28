@@ -30,4 +30,4 @@ Run `bash bootstrap.sh` as root on Ubuntu/Debian. The installer asks for one of 
 
 ## PasarGuard API contract refinement
 
-The native client now follows the current PasarGuard user schema: `proxy_settings`, required `group_ids`, UTC `expire`, byte-based `data_limit` (where `0` means unlimited), and the documented ID-based read/update/delete routes. It also includes a guarded quota helper that reads the existing record and verifies that used traffic and expiry remain unchanged after increasing the data limit. This remains a client-layer milestone only; it is not yet a sales-engine adapter and is not installer-selectable.
+The native client now follows the current PasarGuard user schema: `proxy_settings`, required `group_ids`, UTC `expire`, byte-based `data_limit` (where `0` means unlimited), and the documented ID-based read/update/delete routes. It also includes guarded quota top-up and expiry extension helpers that read the existing record and verify that unrelated used-traffic, quota or expiry values remain unchanged. This remains a client-layer milestone only; it is not yet a sales-engine adapter and is not installer-selectable.
