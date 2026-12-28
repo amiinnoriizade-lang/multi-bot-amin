@@ -21,8 +21,8 @@ class TestTelegramNativePanelMenu(unittest.TestCase):
         source = Path("app/main.py").read_text(encoding="utf-8")
         self.assertIn("admin:nativecatalog:", source)
         self.assertIn("@dp.message(Flow.native_catalog_plan)", source)
-        self.assertIn("resolve_native_plan(cfg.database_path,cfg.encryption_key,code,protocol)", source)
-        self.assertIn("INSERT INTO plans(code,protocol,inbound_id,panel_id,volume_gb,months,price,enabled,transport,description,show_description)", source)
+        self.assertIn("resolve_native_plan(cfg.database_path,cfg.encryption_key,native_code,protocol,instance_id=instance_id)", source)
+        self.assertIn("INSERT INTO plans(code,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,volume_gb,months,price,enabled,transport,description,show_description)", source)
 
     def test_native_panel_plan_mapping_can_be_edited_from_telegram(self):
         source = Path("app/main.py").read_text(encoding="utf-8")
