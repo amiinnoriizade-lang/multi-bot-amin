@@ -200,11 +200,19 @@ def set_native_panel_instance_enabled(path: str, instance_id: str, enabled: bool
 
 
 def resolve_native_plan(path: str, encryption_key: str, plan_code: str,
-                        protocol: str) -> dict[str, Any] | None:
-    """Return exactly one enabled instance mapping; ambiguity fails closed."""
+                        protocol: str, *, instance_id: str | None = None) -> dict[str, Any] | None:
+    """Resolve a provider mapping, optionally pinned to one exact native instance.
+
+    Omitting instance_id preserves legacy unique-code resolution and continues
+    to fail closed when multiple enabled instances expose the same mapping key.
+    """
     matches = []
     for instance in list_native_panel_instances(path):
-        if not instance["enabled"] or plan_code not in instance["plan_map"]:
+        if not instance["enabled"]:
+            continue
+        if instance_id is not None and str(instance["instance_id"]).casefold() != str(instance_id).casefold():
+            continue
+        if plan_code not in instance["plan_map"]:
             continue
         if instance["panel_type"] == "pasarguard":
             from .pasarguard_sales import load_pasarguard_plan_map
@@ -233,6 +241,25 @@ def resolve_native_plan(path: str, encryption_key: str, plan_code: str,
         return None
     return get_native_panel_instance(path, encryption_key, matches[0]["instance_id"],
                                      include_secret=True)
+
+
+def resolve_catalog_native_plan(path: str, encryption_key: str, plan: Any) -> dict[str, Any] | None:
+    """Resolve a plans/orders row using its persisted exact native identity.
+
+    Legacy rows without native identity columns retain the old unique-code
+    lookup. New rows always carry both the instance ID and provider mapping key.
+    """
+    keys = set(plan.keys()) if hasattr(plan, "keys") else set()
+    catalog_code = str(plan["code"] if "code" in keys else plan["plan_code"])
+    protocol = str(plan["protocol"])
+    native_code = str(plan["native_plan_code"] or catalog_code) if "native_plan_code" in keys else catalog_code
+    instance_id = plan["native_panel_instance_id"] if "native_panel_instance_id" in keys else None
+    if instance_id is not None and not str(instance_id).strip():
+        instance_id = None
+    return resolve_native_plan(
+        path, encryption_key, native_code, protocol,
+        instance_id=str(instance_id) if instance_id is not None else None,
+    )
 
 
 def build_native_panel_adapter(path: str, encryption_key: str, instance_id: str):
