@@ -27,3 +27,7 @@ PasarGuard now has a native REST client for authentication, read-only compatibil
 ## Install
 
 Run `bash bootstrap.sh` as root on Ubuntu/Debian. The installer asks for one of the currently enabled drivers, Telegram credentials, panel URL and panel credentials. Additional panel connections and per-node routing are a later milestone; this first release selects one panel driver per installation.
+
+## PasarGuard API contract refinement
+
+The native client now follows the current PasarGuard user schema: `proxy_settings`, required `group_ids`, UTC `expire`, byte-based `data_limit` (where `0` means unlimited), and the documented ID-based read/update/delete routes. It also includes a guarded quota helper that reads the existing record and verifies that used traffic and expiry remain unchanged after increasing the data limit. This remains a client-layer milestone only; it is not yet a sales-engine adapter and is not installer-selectable.

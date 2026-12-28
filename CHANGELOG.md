@@ -27,3 +27,15 @@ All notable changes to Multi-Bot are documented here.
 ### Safety and compatibility
 - PasarGuard remains unavailable in the installer until the sales engine is migrated from X-UI Inbound/client assumptions to PasarGuard users/groups/subscriptions.
 - No live PasarGuard panel was available for end-to-end validation; the new client is not declared production-ready.
+
+## [0.2.1] - 2026-12-28
+
+### Fixed
+- Accept PasarGuard's documented `data_limit=0` value for unlimited traffic.
+- Align mutable user fields with the current PasarGuard UserModify schema.
+- Enforce PasarGuard's documented username character and length constraints.
+
+### Added
+- Added explicit enable/disable operations using the ID-based disabled endpoint.
+- Added a guarded quota top-up helper that verifies usage and expiry remain unchanged.
+- Expanded mocked API tests for unlimited plans, quota top-ups and status changes.
