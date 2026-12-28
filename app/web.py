@@ -836,7 +836,7 @@ def plans():
     f'<h3 style="color:var(--cyan)">{r["price"]:,} تومان</h3>' + description_block +
     f'<form method="post" action="/plans/{code}" class="form-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">'
     f'<input type="hidden" name="_csrf" value="{token()}">'
-    f'<div class="wide"><label>اتصال VPN-UI و Inbound</label><select class="field" name="inbound_id" required>{plan_inbound_choices}</select></div>'
+    f'<div class="wide"><label>اتصال VPN-UI و Inbound (خالی = بدون تغییر)</label><select class="field" name="inbound_id"><option value="">بدون تغییر</option>{plan_inbound_choices}</select></div>'
     f'<div><label>حجم (GB)</label><input class="field" type="number" min="0" max="10000" name="volume_gb" value="{r["volume_gb"]}" required></div>'
     f'<div><label>مدت (ماه)</label><input class="field" type="number" min="1" max="36" name="months" value="{r["months"]}" required></div>'
     f'<div><label>قیمت (تومان)</label><input class="field" type="number" min="0" max="1000000000000" name="price" value="{r["price"]}" required></div>'
