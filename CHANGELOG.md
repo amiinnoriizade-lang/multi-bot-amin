@@ -65,3 +65,15 @@ All notable changes to Multi-Bot are documented here.
 - These persistence primitives do not yet connect PasarGuard to payment/order provisioning or customer delivery.
 - A panel operation left in an unknown state blocks further mutations until reconciliation; this avoids blindly repeating a possibly successful remote write.
 - PasarGuard remains unavailable in the installer pending sales-flow integration and real-panel staging validation.
+
+## [0.4.0] - 2026-12-28
+
+### Added
+- Added a standalone PasarGuard sales adapter with explicit plan-code to group/proxy-settings mapping.
+- Added fail-closed validation for unmapped plans, protocol mismatches, invalid groups and missing proxy settings before remote provisioning.
+- Added native user creation with byte-based quota, calendar-month expiry, HWID limits, and panel-issued subscription URL retrieval.
+- Added native quota top-up and calendar-month renewal adapter methods with preservation checks.
+
+### Safety
+- The adapter is not yet wired into Telegram/web order approval or account persistence.
+- PasarGuard remains unavailable in the installer until order approval, atomic account/link persistence, customer delivery, representative flows and real-panel staging are validated.
