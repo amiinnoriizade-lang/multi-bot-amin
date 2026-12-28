@@ -9,7 +9,7 @@ from aiogram.enums import ParseMode
 from html import escape
 from .config import load_config
 from .panel_accounts import get_panel_account_link
-from .native_panels import build_native_panel_adapter
+from .native_panels import build_native_panel_adapter, list_native_panel_instances, set_native_panel_instance_enabled
 from .db import *
 from .traffic_topups import create_topup_order, topup_price_per_gb
 from .vpnui import VPNUIError
@@ -1352,6 +1352,60 @@ async def main():
  async def admin_menu(c:CallbackQuery,state):
   if not admin(c.from_user.id): return await c.answer('دسترسی ندارید.',show_alert=True)
   await c.answer(); action=c.data.split(':',1)[1]
+  if action=='nativepanels':
+   try:
+    rows=list_native_panel_instances(cfg.database_path); buttons=[]
+    for row in rows:
+     status='🟢' if row['enabled'] else '🔴'
+     buttons.append([(f"{status} {row['name']} | {row['panel_type']} | {len(row['plan_map'])} پلن",f"admin:nativepanel:{row['id']}")])
+    buttons.append([('➕ افزودن / ویرایش اتصال','admin:nativepanelhelp')])
+    buttons.append([('⬅️ بازگشت','admin:home')])
+    return await c.message.answer('اتصال‌های پنل بومی؛ رمزها نمایش داده نمی‌شوند. افزودن و ویرایش از وب‌پنل انجام می‌شود:',reply_markup=kb(buttons))
+   except Exception as exc:
+    logging.exception('native panel registry listing failed')
+    return await c.message.answer('خواندن اتصال‌های پنل بومی ناموفق بود: '+escape(str(exc)[:180]))
+  if action=='nativepanelhelp':
+   return await c.message.answer('برای افزودن یا ویرایش اتصال‌های Marzban و PasarGuard وارد وب‌پنل شوید و بخش «پنل‌های بومی» را باز کنید. در آنجا رمز API به‌صورت رمزنگاری‌شده ذخیره می‌شود. از این منو می‌توانید اتصال‌ها را مشاهده، فعال/غیرفعال و ورود API را آزمایش کنید.',reply_markup=kb([[('⬅️ بازگشت','admin:nativepanels')]]))
+  if action.startswith('nativepanel:'):
+   try:
+    row_id=int(action.split(':',1)[1])
+    row=next((x for x in list_native_panel_instances(cfg.database_path) if int(x['id'])==row_id),None)
+    if row is None: raise ValueError('اتصال پنل پیدا نشد.')
+    state_label='فعال' if row['enabled'] else 'غیرفعال'
+    buttons=[[('غیرفعال‌سازی' if row['enabled'] else 'فعال‌سازی',f"admin:nativepaneltoggle:{row_id}:{0 if row['enabled'] else 1}")],
+             [('🧪 آزمایش ورود API',f'admin:nativepaneltest:{row_id}')],
+             [('⬅️ بازگشت','admin:nativepanels')]]
+    return await c.message.answer(
+     f"پنل: {escape(row['name'])}\\nنوع: {escape(row['panel_type'])}\\nشناسه: <code>{escape(row['instance_id'])}</code>\\nآدرس: {escape(row['base_url'])}\\nوضعیت: {state_label}\\nتعداد پلن‌های متصل: {len(row['plan_map'])}",
+     reply_markup=kb(buttons))
+   except Exception as exc:
+    return await c.message.answer('نمایش اتصال ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('nativepaneltoggle:'):
+   try:
+    _,row_id,enabled=action.split(':',2); row_id=int(row_id)
+    row=next((x for x in list_native_panel_instances(cfg.database_path) if int(x['id'])==row_id),None)
+    if row is None: raise ValueError('اتصال پنل پیدا نشد.')
+    if not set_native_panel_instance_enabled(cfg.database_path,row['instance_id'],enabled=='1'):
+     raise ValueError('تغییر وضعیت ذخیره نشد.')
+    return await c.message.answer('وضعیت اتصال پنل تغییر کرد.',reply_markup=kb([[('بازگشت به اتصال','admin:nativepanel:'+str(row_id))],[('همه اتصال‌ها','admin:nativepanels')]]))
+   except Exception as exc:
+    return await c.message.answer('تغییر وضعیت ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('nativepaneltest:'):
+   client=None
+   try:
+    row_id=int(action.split(':',1)[1])
+    row=next((x for x in list_native_panel_instances(cfg.database_path) if int(x['id'])==row_id),None)
+    if row is None: raise ValueError('اتصال پنل پیدا نشد.')
+    _,client,_=build_native_panel_adapter(cfg.database_path,cfg.encryption_key,row['instance_id'])
+    try: await client.login()
+    finally: await client.close()
+    client=None
+    return await c.message.answer('ورود API موفق بود؛ این آزمایش فقط احراز هویت را تأیید می‌کند.',reply_markup=kb([[('بازگشت به اتصال','admin:nativepanel:'+str(row_id))]]))
+   except Exception as exc:
+    if client is not None:
+     try: await client.close()
+     except Exception: pass
+    return await c.message.answer('آزمایش API ناموفق بود: '+escape(str(exc)[:180]))
   if action=='topupprice':
    current=await get_setting(cfg.database_path,'traffic_topup_price_per_gb','')
    await state.update_data(topup_price_owner='admin')
