@@ -36,8 +36,6 @@ async def ensure_panel_account_schema(db) -> None:
         order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
         operation_type TEXT NOT NULL CHECK(operation_type IN
           ('create','renewal','topup','enable','disable','delete')),
-        CHECK((operation_type='create' AND order_id IS NOT NULL)
-           OR (operation_type<>'create' AND account_id IS NOT NULL)),
         idempotency_key TEXT NOT NULL UNIQUE,
         status TEXT NOT NULL DEFAULT 'pending'
           CHECK(status IN ('pending','succeeded','failed','unknown')),
@@ -46,7 +44,9 @@ async def ensure_panel_account_schema(db) -> None:
         error TEXT,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        completed_at TEXT
+        completed_at TEXT,
+        CHECK((operation_type='create' AND order_id IS NOT NULL)
+           OR (operation_type<>'create' AND account_id IS NOT NULL))
     );
     CREATE INDEX IF NOT EXISTS idx_panel_operations_account
       ON panel_operations(account_id, id DESC);
