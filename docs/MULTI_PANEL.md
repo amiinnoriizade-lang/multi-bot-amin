@@ -1,0 +1,29 @@
+# Multi-panel architecture
+
+Multi-Bot is a standalone fork of the AminUI sales-bot foundation. The existing sales, Telegram, web-admin, representative, payment, accounting, backup and database modules are retained. The panel boundary is being separated behind `app.panels`.
+
+## Drivers enabled in this release
+
+| Panel | Driver status | Notes |
+|---|---|---|
+| VPN-UI | Stable (inherited integration) | Existing production code path retained. |
+| Sanaei | X-UI compatible | Uses the shared X-UI API contract; verify the installed fork/version before production. |
+| 3X-UI | X-UI compatible | Uses the shared X-UI API contract; verify endpoints and features on the target version. |
+| Alireza X-UI | X-UI compatible | Compatibility must be checked against the exact release. |
+
+## Planned, not yet enabled
+
+Pasarguard, Marzban, Marzneshin, Hiddify Manager, Remnawave, S-UI, Rebecca, WGDashboard, MikroTik RouterOS and IBSng are listed in the registry for roadmap tracking. Their API/data models differ from X-UI. The installer does not offer them as working integrations yet, and the factory fails closed if one is selected manually. This prevents accidental account creation, renewals or quota changes on an unsupported API.
+
+## Driver contract and safety
+
+- A panel driver must implement the operations consumed by `app.service` and the Telegram/web workflows, not just authenticate.
+- A driver must validate the panel's API response before reporting an account as created or renewed.
+- Unsupported operations must raise a clear error; never return a fake success.
+- TLS verification remains enabled by default.
+- Panel credentials stay in the local `.env` file with restrictive permissions.
+- A new driver is not considered stable until API contract tests and an end-to-end test against a real panel version pass.
+
+## Install
+
+Run `bash bootstrap.sh` as root on Ubuntu/Debian. The installer asks for one of the currently enabled drivers, Telegram credentials, panel URL and panel credentials. Additional panel connections and per-node routing are a later milestone; this first release selects one panel driver per installation.
