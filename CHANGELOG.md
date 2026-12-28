@@ -1,3 +1,22 @@
+## [0.13.0] - 2026-12-28
+
+### Added
+- Installer now offers a multi-select panel menu for one X-UI-compatible driver plus any combination of native PasarGuard, Marzban, Marzneshin and Remnawave instances.
+- Added native-only installation mode; a legacy VPN-UI/X-UI endpoint is no longer mandatory when native API panels are selected.
+- Installer stores native panel API credentials encrypted in the native instance registry and allows the plan map to be completed later in the web admin.
+- Web installer accepts administrator usernames and passwords without an artificial minimum length; empty values generate cryptographically random credentials.
+- Installer prints selected panel endpoints/instance IDs and web login details at completion.
+
+### Safety and limitations
+- Only implemented drivers are offered; planned integrations are not presented as installable.
+- The current installer permits one X-UI-compatible default driver together with multiple native panel types. Selecting multiple X-UI forks at once is rejected because legacy Inbound routing uses provider Inbound IDs as global keys and cannot safely disambiguate overlapping IDs.
+- Native panel credentials are encrypted at rest; native plan mappings must be explicitly configured in the web admin before plans can be routed to those instances.
+- Native-only installations fail closed for legacy X-UI operations; those operations require an explicitly configured X-UI-compatible connection.
+- This change does not constitute real-panel staging or production compatibility verification.
+
+### Tests
+- Added coverage for native-only configuration and registration of native panel instances before plan mapping.
+
 ## [0.12.1] - 2026-12-28
 ### Fixed
 - Require an exact provider user ID match during unresolved-operation inspection whenever the journal already records that ID; missing provider IDs now fail closed.
