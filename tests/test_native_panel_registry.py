@@ -83,6 +83,59 @@ class TestNativePanelRegistry(unittest.TestCase):
         self.assertEqual(row["password"], "do-not-store-plain")
         self.assertNotIn("do-not-store-plain", str(list_native_panel_instances(self.path)))
 
+    def test_native_renewal_requires_plan_from_same_native_instance(self):
+        import asyncio
+        from app.db import add_renewal_order, connect, init_db
+
+        async def go():
+            await init_db(self.path, [{
+                "code": "native-renew", "protocol": "vless",
+                "volume_gb": 5, "months": 1, "price": 100,
+            }])
+            self.save("pg-east", "PasarGuard East", {
+                "native-renew": {
+                    "protocol": "vless", "group_ids": [4],
+                    "proxy_settings": {"vless": {}},
+                }
+            })
+            self.save("pg-west", "PasarGuard West", {
+                "other-native": {
+                    "protocol": "vless", "group_ids": [5],
+                    "proxy_settings": {"vless": {}},
+                }
+            })
+            async with connect(self.path) as db:
+                cur = await db.execute("""
+                    INSERT INTO accounts
+                    (telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,
+                     volume_gb,expiry_ms,status)
+                    VALUES(50,'native-user','vless',0,'provider-id','enc','native-user@example.invalid',
+                           5,9999999999999,'active')
+                """)
+                account_id = int(cur.lastrowid)
+                await db.execute("""
+                    INSERT INTO panel_account_links
+                    (account_id,panel_type,panel_instance_id,provider_user_id,provider_username,
+                     subscription_url,group_ids_json,metadata_json)
+                    VALUES(?,'pasarguard','pg-east','provider-id','native-user','','[]','{}')
+                """, (account_id,))
+                await db.commit()
+            order_id, _ = await add_renewal_order(
+                self.path, 50, account_id, "native-renew", self.key)
+            self.assertGreater(order_id, 0)
+            async with connect(self.path) as db:
+                wrong = await (await db.execute(
+                    "INSERT INTO plans(code,protocol,inbound_id,volume_gb,months,price,enabled,transport) VALUES('wrong-native','vless',0,5,1,100,1,'udp')"
+                )).lastrowid
+                await db.execute(
+                    "INSERT INTO native_panel_instances(instance_id,name,panel_type,base_url,username,password_enc,verify_tls,enabled,plan_map_json,settings_json) VALUES('pg-other','Other','pasarguard','https://other.example','api',? ,1,1,'{}','{}')",
+                    (__import__('app.security',fromlist=['SecretBox']).SecretBox(self.key).enc("secret"),)
+                )
+                await db.commit()
+            with self.assertRaisesRegex(ValueError, "اتصال Native حساب نیست"):
+                await add_renewal_order(
+                    self.path, 50, account_id, "wrong-native", self.key)
+
     def test_unimplemented_driver_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "not implemented"):
             save_native_panel_instance(
