@@ -75,6 +75,18 @@ class TestNativePanelRegistry(unittest.TestCase):
         resolved = resolve_catalog_native_plan(self.path, self.key, plan)
         self.assertEqual(resolved["instance_id"], "pg-west")
 
+    def test_catalog_plan_never_falls_back_when_exact_native_instance_is_disabled(self):
+        self.save()
+        self.assertTrue(set_native_panel_instance_enabled(self.path, "pg-east", False))
+        plan = {
+            "code": "east-vless-store",
+            "protocol": "vless",
+            "native_panel_instance_id": "pg-east",
+            "native_plan_code": "native-vless",
+        }
+        with self.assertRaisesRegex(ValueError, "refusing fallback"):
+            resolve_catalog_native_plan(self.path, self.key, plan)
+
 
     def test_protocol_mismatch_fails_closed(self):
         self.save()
