@@ -9,6 +9,7 @@ from aiogram.enums import ParseMode
 from html import escape
 from .config import load_config
 from .panel_accounts import get_panel_account_link
+from .native_panels import build_native_panel_adapter
 from .db import *
 from .traffic_topups import create_topup_order, topup_price_per_gb
 from .vpnui import VPNUIError
@@ -918,15 +919,14 @@ async def main():
    topup_eligible=False
    native_link=await get_panel_account_link(cfg.database_path,int(a['id']))
    if native_link:
-    if native_link['panel_type']=='pasarguard' and cfg.pasarguard_enabled:
+    if native_link['panel_type']=='pasarguard':
      try:
-      from .panels.pasarguard import PasarGuardClient
-      pg=PasarGuardClient(cfg.pasarguard_base_url,cfg.pasarguard_username,cfg.pasarguard_password,verify_tls=True)
+      _,pg,_=build_native_panel_adapter(cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
       try:
        provider_user=await pg.get_user(int(native_link['provider_user_id']))
        used=int(provider_user.get('used_traffic') or 0)
        quota=int(provider_user.get('data_limit') or 0)
-       usage=f"\nمصرف: {used/1024**3:.2f} GB"
+       usage=f"\\nمصرف: {used/1024**3:.2f} GB"
        if quota:
         left=max(0,quota-used)
         usage+=f" از {quota/1024**3:.2f} GB | باقی‌مانده: {left/1024**3:.2f} GB"
