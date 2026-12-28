@@ -739,7 +739,7 @@ async def add_order(path,uid,plan,username,inbound,promotion_code=None):
   if await cur.fetchone(): raise ValueError('این نام کاربری قبلاً استفاده شده است.')
   cur=await db.execute("SELECT 1 FROM orders WHERE username=? COLLATE NOCASE AND status IN ('awaiting_receipt','review','processing')",(username,))
   if await cur.fetchone(): raise ValueError('این نام کاربری در یک سفارش دیگر رزرو شده است.')
-  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,amount,base_amount,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,(SELECT representative_id FROM users WHERE telegram_id=?))',(uid,plan,username,p['protocol'],inbound,p['volume_gb'],p['months'],amount,base_amount,p['transport'],uid))
+  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,panel_id,volume_gb,months,amount,base_amount,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,(SELECT representative_id FROM users WHERE telegram_id=?))',(uid,plan,username,p['protocol'],inbound,p['panel_id'],p['volume_gb'],p['months'],amount,base_amount,p['transport'],uid))
   if promo: await db.execute('INSERT INTO promotion_redemptions(code,telegram_id,order_id,discount_amount) VALUES(?,?,?,?)',(promo[0],uid,cur.lastrowid,promo[1]))
   await _enqueue_payment_reminders(db,cur.lastrowid,uid)
   await db.commit(); plan_data=dict(p); plan_data['price']=amount; plan_data['discount_amount']=promo[1] if promo else 0; return cur.lastrowid,plan_data
@@ -795,10 +795,10 @@ async def add_representative_plan_order(path, uid, plan_id, username, promotion_
   if await (await db.execute("SELECT 1 FROM orders WHERE username=? COLLATE NOCASE AND status IN ('awaiting_receipt','review','processing')",(username,))).fetchone():
    raise ValueError('این نام کاربری در یک سفارش دیگر رزرو شده است.')
   cur=await db.execute("""INSERT INTO orders
-   (telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,amount,
+   (telegram_id,plan_code,username,protocol,inbound_id,panel_id,volume_gb,months,amount,
     base_amount,transport,representative_id,representative_plan_id)
-   VALUES(?,?,?,?,?,?,?,?,0,?, ?,?)""",
-   (int(uid),f"rep-{int(plan_id)}",username,protocol,inbound,volume,months,
+   VALUES(?,?,?,?,?,?,?,?,?,0,?,?,?)""",
+   (int(uid),f"rep-{int(plan_id)}",username,protocol,inbound,plan['panel_id'],volume,months,
     amount,'tcp' if protocol=='openvpn' else 'udp',rid,int(plan_id)))
   oid=int(cur.lastrowid)
   if promo:
@@ -1123,8 +1123,8 @@ async def add_custom_order(path,uid,service_code,volume,username,inbound,promoti
    int(owner['representative_id']) if owner and owner['representative_id'] is not None else None)
   # Representative dynamic plans are order snapshots, not manager catalog entries.
   if owner_id is None:
-   await db.execute('INSERT INTO plans(code,protocol,inbound_id,volume_gb,months,price,enabled,transport,description,catalog_owner_representative_id) VALUES(?,?,?,?,?,?,1,?,?,NULL) ON CONFLICT(code) DO UPDATE SET protocol=excluded.protocol,inbound_id=excluded.inbound_id,volume_gb=excluded.volume_gb,months=excluded.months,price=excluded.price,enabled=1,transport=excluded.transport,description=excluded.description,catalog_owner_representative_id=NULL',(plan_code,row['protocol'],inbound,volume,row['months'],base_amount,row['transport'],row['description']))
-  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,amount,base_amount,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',(uid,plan_code,username,row['protocol'],inbound,volume,row['months'],price,base_amount,row['transport'],owner_id))
+   await db.execute('INSERT INTO plans(code,protocol,inbound_id,panel_id,volume_gb,months,price,enabled,transport,description,catalog_owner_representative_id) VALUES(?,?,?,?,?,?,?,1,?,?,NULL) ON CONFLICT(code) DO UPDATE SET protocol=excluded.protocol,inbound_id=excluded.inbound_id,panel_id=excluded.panel_id,volume_gb=excluded.volume_gb,months=excluded.months,price=excluded.price,enabled=1,transport=excluded.transport,description=excluded.description,catalog_owner_representative_id=NULL',(plan_code,row['protocol'],inbound,row['panel_id'],volume,row['months'],base_amount,row['transport'],row['description']))
+  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,panel_id,volume_gb,months,amount,base_amount,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(uid,plan_code,username,row['protocol'],inbound,row['panel_id'],volume,row['months'],price,base_amount,row['transport'],owner_id))
   if promo: await db.execute('INSERT INTO promotion_redemptions(code,telegram_id,order_id,discount_amount) VALUES(?,?,?,?)',(promo[0],uid,cur.lastrowid,promo[1]))
   await _enqueue_payment_reminders(db,cur.lastrowid,uid)
   await db.commit()
@@ -1142,7 +1142,7 @@ async def add_renewal_order(path,uid,account_id,plan_code):
   base_amount=int(p['price'])
   amount=await _representative_price(db,uid,base_amount,plan_code=plan_code,protocol=a['protocol'],inbound_id=a['inbound_id'])
   await _validate_representative_sale(db,uid,a['protocol'],a['inbound_id'],renewal=True,amount=amount,volume_gb=p['volume_gb'])
-  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,amount,base_amount,renewal_account_id,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(uid,plan_code,a['username'],a['protocol'],a['inbound_id'],p['volume_gb'],p['months'],amount,base_amount,account_id,a['transport'],a['representative_id']))
+  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,panel_id,volume_gb,months,amount,base_amount,renewal_account_id,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(uid,plan_code,a['username'],a['protocol'],a['inbound_id'],a['panel_id'],p['volume_gb'],p['months'],amount,base_amount,account_id,a['transport'],a['representative_id']))
   await _enqueue_payment_reminders(db,cur.lastrowid,uid)
   await db.commit()
   plan_data=dict(p); plan_data['price']=amount; return cur.lastrowid,plan_data
@@ -1185,11 +1185,11 @@ async def add_representative_renewal_order(path,uid,account_id,plan_id,promotion
    renewal=True,amount=amount,volume_gb=volume,ignore_protocol_inbound_allowlists=True
   )
   cur=await db.execute("""INSERT INTO orders
-   (telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,amount,
+   (telegram_id,plan_code,username,protocol,inbound_id,panel_id,volume_gb,months,amount,
     base_amount,renewal_account_id,transport,representative_id,representative_plan_id)
-   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
    (int(uid),f"rep-{int(plan_id)}",account['username'],account['protocol'],
-    int(account['inbound_id']),volume,int(plan['months']),amount,base_amount,
+    int(account['inbound_id']),account['panel_id'],volume,int(plan['months']),amount,base_amount,
     int(account_id),account['transport'],rid,int(plan_id)))
   oid=int(cur.lastrowid)
   if promo:
