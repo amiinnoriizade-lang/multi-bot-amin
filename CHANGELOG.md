@@ -1,3 +1,8 @@
+## [0.6.8] - 2026-12-28
+### Fixed
+- Rebuilt the customer account and connection-delivery Telegram handlers to cleanly separate native provider subscriptions from X-UI Inbound handling.
+### Added
+- Customer account list now shows the stored PasarGuard subscription URL and, when connected, reads usage/quota from PasarGuard's native user record.
 ## [0.6.7] - 2026-12-28
 ### Added
 - Customer Telegram account cards now read PasarGuard usage/quota from the native user record and display the panel-issued subscription URL.
