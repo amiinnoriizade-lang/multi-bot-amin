@@ -1117,7 +1117,7 @@ def customer_portal_config(token_value,account_id):
     if not account: abort(404)
     try:
         from .config import load_config
-        from .multi_vpnui import panel_client
+        from .multi_vpnui import panel_client_for_account
         from .representative_panel import panel_for_representative
         from .security import SecretBox
         from .service import get_connection_details
