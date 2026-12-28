@@ -529,7 +529,9 @@ async def main():
     rep_plans=await representative_catalog(cfg.database_path,m.from_user.id)
     selected=next((x for x in (rep_plans or []) if int(x['id'])==int(data['representative_plan_id'])),None)
     if not selected: raise ValueError('پلن نماینده دیگر در دسترس نیست.')
-    remote=await panel.existing_usernames([int(selected['inbound_id'])])
+    from .multi_vpnui import existing_usernames_for_route
+    remote=await existing_usernames_for_route(
+     cfg,int(selected['inbound_id']),representative_id=int(rep_context['id']))
     if name.casefold() in remote:
      return await m.answer('این نام در پنل استفاده شده؛ نام دیگری انتخاب کنید.')
     oid,plan=await add_representative_plan_order(cfg.database_path,m.from_user.id,
@@ -538,13 +540,21 @@ async def main():
    elif data.get('service_code'):
     svc=next((x for x in await dynamic_services(cfg.database_path) if x['code']==data['service_code']),None)
     if not svc: raise ValueError('سرویس پیدا نشد')
-    iid=int(svc['inbound_id'] or inbound(svc['protocol'])); remote=await panel.existing_usernames([iid])
+    iid=int(svc['inbound_id'] or inbound(svc['protocol']))
+    from .multi_vpnui import existing_usernames_for_route
+    sale_rep_id=(int(rep_context['id']) if rep_context else representative_for_bot(cfg.database_path,m.bot.id))
+    remote=await existing_usernames_for_route(
+     cfg,iid,panel_id=svc.get('panel_id'),representative_id=sale_rep_id)
     if name.casefold() in remote: return await m.answer('این نام در پنل استفاده شده؛ نام دیگری انتخاب کنید.')
     oid,plan=await add_custom_order(cfg.database_path,m.from_user.id,data['service_code'],int(data['volume_gb']),name,iid,code or None,representative_id=representative_for_bot(cfg.database_path,m.bot.id))
    else:
     ps=await plans(cfg.database_path); p=next((x for x in ps if x['code']==data.get('plan')),None)
     if not p: await state.clear(); return await m.answer('پلن منقضی شده؛ دوباره از فروشگاه انتخاب کنید.')
-    iid=int(p['inbound_id'] or inbound(p['protocol'])); remote=await panel.existing_usernames([iid])
+    iid=int(p['inbound_id'] or inbound(p['protocol']))
+    from .multi_vpnui import existing_usernames_for_route
+    sale_rep_id=(int(rep_context['id']) if rep_context else representative_for_bot(cfg.database_path,m.bot.id))
+    remote=await existing_usernames_for_route(
+     cfg,iid,panel_id=p.get('panel_id'),representative_id=sale_rep_id)
     if name.casefold() in remote: return await m.answer('این نام در پنل استفاده شده؛ نام دیگری انتخاب کنید.')
     oid,plan=await add_order(cfg.database_path,m.from_user.id,p['code'],name,iid,code or None)
   except Exception as e:
