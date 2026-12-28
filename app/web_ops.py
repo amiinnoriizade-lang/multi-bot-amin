@@ -135,10 +135,20 @@ async def _approve_order_async(order_id):
                 from .multi_vpnui import panel_client
                 await panel.close()
                 if source_account["panel_id"] is None:
-                    panel = panel_client(cfg, inbound_id=int(source_account["inbound_id"]))
+                    from .panel_routing import resolve_vpnui_panel_id
+                    resolved_panel_id = resolve_vpnui_panel_id(
+                        cfg.database_path, int(source_account["inbound_id"]))
+                    panel = panel_client(cfg, panel_id=resolved_panel_id)
+                    async with connect(cfg.database_path) as db:
+                        await db.execute(
+                            "UPDATE accounts SET panel_id=? WHERE id=? AND panel_id IS NULL",
+                            (resolved_panel_id, int(source_account["id"])))
+                        await db.commit()
                 else:
                     panel = panel_client(cfg, panel_id=int(source_account["panel_id"]))
-            order_panel_id = source_account["panel_id"]
+            order_panel_id = (resolved_panel_id if not source_native_link and
+                              source_account["representative_id"] is None and
+                              source_account["panel_id"] is None else source_account["panel_id"])
         else:
             if native_instance_id or legacy_pasarguard_route:
                 order_panel_id = None
@@ -146,23 +156,20 @@ async def _approve_order_async(order_id):
                 from .multi_vpnui import panel_client
                 await panel.close()
                 if order["panel_id"] is None:
-                    panel = panel_client(cfg, inbound_id=int(order["inbound_id"]))
-                    order_panel_id = None
+                    from .panel_routing import resolve_vpnui_panel_id
+                    order_panel_id = resolve_vpnui_panel_id(
+                        cfg.database_path, int(order["inbound_id"]))
+                    panel = panel_client(cfg, panel_id=order_panel_id)
                 else:
                     order_panel_id = int(order["panel_id"])
                     panel = panel_client(cfg, panel_id=order_panel_id)
-            # Record X-UI panel ownership before any remote write; native PasarGuard
-            # accounts use panel_account_links and never receive a fabricated inbound.
+            # Persist the exact source identity, including 0 for the legacy default.
+            # This prevents future registry changes from silently rerouting old accounts.
             if not native_instance_id and not legacy_pasarguard_route and order["panel_id"] is None:
                 async with connect(cfg.database_path) as db:
-                    for candidate in await (await db.execute(
-                        "SELECT id,inbound_ids_json FROM vpnui_panels WHERE enabled=1"
-                    )).fetchall():
-                        import json
-                        if int(order["inbound_id"]) in set(json.loads(candidate["inbound_ids_json"] or "[]")):
-                            order_panel_id = int(candidate["id"])
-                            break
-                    await db.execute("UPDATE orders SET panel_id=? WHERE id=?", (order_panel_id, int(order_id)))
+                    await db.execute(
+                        "UPDATE orders SET panel_id=? WHERE id=? AND panel_id IS NULL",
+                        (order_panel_id, int(order_id)))
                     await db.commit()
         if order["representative_id"] is not None and not native_instance_id and not legacy_pasarguard_route:
             await panel.close()
