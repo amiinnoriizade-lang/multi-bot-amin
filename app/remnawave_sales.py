@@ -92,7 +92,21 @@ def _calendar_expiry(months: int, base: datetime | None = None) -> datetime:
 
 def _user_traffic(user: dict[str, Any]) -> dict[str, Any]:
     value = user.get("userTraffic")
-    return value if isinstance(value, dict) else {}
+    if not isinstance(value, dict) or "usedTrafficBytes" not in value:
+        raise RuntimeError("Remnawave user response is missing userTraffic.usedTrafficBytes.")
+    return value
+
+
+def _nonnegative_int(value: Any, field: str) -> int:
+    if isinstance(value, bool):
+        raise RuntimeError(f"Remnawave response has invalid {field}.")
+    try:
+        result = int(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise RuntimeError(f"Remnawave response has invalid {field}.") from exc
+    if result < 0 or result != value:
+        raise RuntimeError(f"Remnawave response has invalid {field}.")
+    return result
 
 
 class RemnawaveSalesAdapter:
@@ -148,18 +162,18 @@ class RemnawaveSalesAdapter:
     async def add_quota(self, provider_user_id: str | int, gigabytes: int) -> dict[str, Any]:
         amount = _whole_number(gigabytes, "Top-up GB", 1)
         current = await self.get_user(provider_user_id)
-        old_limit = int(current.get("trafficLimitBytes") or 0)
+        old_limit = _nonnegative_int(current.get("trafficLimitBytes"), "trafficLimitBytes")
         if old_limit == 0:
             raise ValueError("Cannot add a finite top-up to a user with unlimited quota.")
-        old_traffic = int(_user_traffic(current).get("usedTrafficBytes") or 0)
+        old_traffic = _nonnegative_int(_user_traffic(current).get("usedTrafficBytes"), "userTraffic.usedTrafficBytes")
         old_expire = current.get("expireAt")
         changes = {"trafficLimitBytes": old_limit + amount * 1024**3}
         if str(current.get("status") or "").upper() == "LIMITED":
             changes["status"] = "ACTIVE"
         await self.client.update_user(str(current["username"]), changes)
         updated = await self.get_user(provider_user_id)
-        if (int(updated.get("trafficLimitBytes") or 0) != old_limit + amount * 1024**3
-                or int(_user_traffic(updated).get("usedTrafficBytes") or 0) != old_traffic
+        if (_nonnegative_int(updated.get("trafficLimitBytes"), "trafficLimitBytes") != old_limit + amount * 1024**3
+                or _nonnegative_int(_user_traffic(updated).get("usedTrafficBytes"), "userTraffic.usedTrafficBytes") != old_traffic
                 or updated.get("expireAt") != old_expire
                 or (changes.get("status") == "ACTIVE" and str(updated.get("status") or "").upper() != "ACTIVE")):
             raise RuntimeError("Remnawave changed unrelated usage/expiry fields during top-up.")
@@ -172,15 +186,15 @@ class RemnawaveSalesAdapter:
         if old_expire is None:
             raise ValueError("Remnawave users must have a finite expiration date to renew.")
         new_expire = _calendar_expiry(count, max(old_expire, datetime.now(timezone.utc)))
-        old_limit = int(current.get("trafficLimitBytes") or 0)
-        old_used = int(_user_traffic(current).get("usedTrafficBytes") or 0)
+        old_limit = _nonnegative_int(current.get("trafficLimitBytes"), "trafficLimitBytes")
+        old_used = _nonnegative_int(_user_traffic(current).get("usedTrafficBytes"), "userTraffic.usedTrafficBytes")
         changes = {"expireAt": new_expire.isoformat(timespec="milliseconds").replace("+00:00", "Z")}
         if str(current.get("status") or "").upper() == "EXPIRED":
             changes["status"] = "ACTIVE"
         await self.client.update_user(str(current["username"]), changes)
         updated = await self.get_user(provider_user_id)
-        if (int(updated.get("trafficLimitBytes") or 0) != old_limit
-                or int(_user_traffic(updated).get("usedTrafficBytes") or 0) != old_used
+        if (_nonnegative_int(updated.get("trafficLimitBytes"), "trafficLimitBytes") != old_limit
+                or _nonnegative_int(_user_traffic(updated).get("usedTrafficBytes"), "userTraffic.usedTrafficBytes") != old_used
                 or _parse_expiry(updated.get("expireAt")) != new_expire):
             raise RuntimeError("Remnawave changed quota/usage during renewal; manual reconciliation is required.")
         return updated
