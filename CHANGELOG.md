@@ -1,3 +1,12 @@
+## [0.6.0] - 2026-12-28
+### Added
+- Added opt-in PasarGuard order creation, native subscription delivery, and mapped-account top-up/renewal handling in the shared approval path used by Telegram and the web panel.
+- Added separate Pasarguard connection and plan-map environment settings; disabled by default.
+### Safety
+- PasarGuard representative orders and renewal plans that would change quota are rejected until dedicated representative-panel mapping and quota semantics are implemented.
+- Existing X-UI/VPN-UI approval remains on its original path when PasarGuard is disabled.
+- Unknown or duplicate native mutations remain blocked by the operation journal.
+
 ## [0.5.1] - 2026-12-28
 ### Added
 - Added transactional completion hooks for native-panel quota top-ups and renewals so the local order/account changes and operation-journal success state commit together.

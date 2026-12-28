@@ -12,6 +12,9 @@ from .db import (
     mark_order_unknown, release_order_for_retry,
 )
 from .security import SecretBox
+from .panel_accounts import begin_panel_operation, finish_panel_operation, get_panel_account_link
+from .pasarguard import PasarGuardClient
+from .pasarguard_sales import PasarGuardSalesAdapter, load_pasarguard_plan_map
 from .representative_bots import representative_bot_for
 from .service import (
     create_panel_account, render_connection, renew_panel_account, topup_panel_account,
@@ -28,18 +31,27 @@ async def _approve_order_async(order_id):
     panel = VPNUIClient(cfg.panel_base_url, cfg.panel_username,
                         cfg.panel_password, cfg.verify_tls, cfg.dry_run)
     bot = Bot(cfg.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    pg_client = None
+    pg_adapter = None
+    if cfg.pasarguard_enabled:
+        pg_client = PasarGuardClient(cfg.pasarguard_base_url, cfg.pasarguard_username,
+                                     cfg.pasarguard_password, verify_tls=True)
+        pg_adapter = PasarGuardSalesAdapter(pg_client, load_pasarguard_plan_map(cfg.pasarguard_plan_map_json))
     try:
         if cfg.dry_run:
             raise RuntimeError("ساخت واقعی به دلیل DRY_RUN متوقف شد.")
         order = await get_order(cfg.database_path, order_id)
         if not order:
             raise ValueError("سفارش پیدا نشد.")
+        if cfg.pasarguard_enabled and order["representative_id"] is not None:
+            raise ValueError("فروش PasarGuard برای سفارش نماینده تا زمان اتصال پنل اختصاصی نماینده فعال نیست؛ این سفارش تغییر داده نشد.")
         if order["representative_id"] is not None:
             dedicated_bot = representative_bot_for(cfg.database_path, cfg.encryption_key, int(order["representative_id"]))
             if dedicated_bot is not None:
                 await bot.session.close()
                 bot = dedicated_bot
         # Renewals always return to the exact source panel recorded on the account.
+        source_native_link = None
         if order["renewal_account_id"]:
             async with connect(cfg.database_path) as db:
                 source_account = await (await db.execute(
@@ -48,18 +60,27 @@ async def _approve_order_async(order_id):
                 )).fetchone()
             if not source_account:
                 raise ValueError("حساب مقصد تمدید پیدا نشد.")
-            if source_account["representative_id"] is None:
+            source_native_link = await get_panel_account_link(cfg.database_path, int(source_account["id"]))
+            if source_native_link and source_native_link["panel_type"] == "pasarguard":
+                if pg_adapter is None:
+                    raise ValueError("حساب مقصد متعلق به PasarGuard است اما اتصال PasarGuard فعال نیست.")
+            elif source_account["representative_id"] is None:
                 from .multi_vpnui import panel_client
                 await panel.close()
                 panel = panel_client(cfg, panel_id=source_account["panel_id"])
             order_panel_id = source_account["panel_id"]
         else:
-            from .multi_vpnui import panel_client
-            await panel.close()
-            panel = panel_client(cfg, inbound_id=int(order["inbound_id"]))
-            order_panel_id = None
-            # Record panel ownership before any remote write; legacy panel remains NULL.
-            async with connect(cfg.database_path) as db:
+            if cfg.pasarguard_enabled:
+                order_panel_id = None
+            else:
+                from .multi_vpnui import panel_client
+                await panel.close()
+                panel = panel_client(cfg, inbound_id=int(order["inbound_id"]))
+                order_panel_id = None
+            # Record X-UI panel ownership before any remote write; native PasarGuard
+            # accounts use panel_account_links and never receive a fabricated inbound.
+            if not cfg.pasarguard_enabled:
+             async with connect(cfg.database_path) as db:
                 for candidate in await (await db.execute(
                     "SELECT id,inbound_ids_json FROM vpnui_panels WHERE enabled=1"
                 )).fetchall():
@@ -69,7 +90,7 @@ async def _approve_order_async(order_id):
                         break
                 await db.execute("UPDATE orders SET panel_id=? WHERE id=?", (order_panel_id, int(order_id)))
                 await db.commit()
-        if order["representative_id"] is not None:
+        if order["representative_id"] is not None and not cfg.pasarguard_enabled:
             await panel.close()
             panel = panel_for_representative(cfg, int(order["representative_id"]))
             await panel.reseller_balance()
@@ -91,6 +112,7 @@ async def _approve_order_async(order_id):
         file_content = None
         existing = None
         made = None
+        native_operation_id = None
         delivery_note = ""
         try:
             if order["renewal_account_id"]:
@@ -101,15 +123,58 @@ async def _approve_order_async(order_id):
                     )).fetchone()
                 if not existing:
                     raise ValueError("حساب مقصد تمدید پیدا نشد.")
-                inbound = await panel.get_inbound(existing["inbound_id"])
-                if existing["protocol"] != "openvpn":
-                    render_connection(cfg, existing["protocol"], inbound,
-                                      existing["username"], "PREFLIGHT")
+                if source_native_link and source_native_link["panel_type"] == "pasarguard":
+                    if order["representative_id"] is not None:
+                        raise ValueError("عملیات حساب PasarGuard متعلق به نماینده هنوز فعال نشده است.")
+                    if order["order_type"] == "topup":
+                        op, created = await begin_panel_operation(
+                            cfg.database_path, account_id=int(existing["id"]), order_id=int(order_id),
+                            operation_type="topup", idempotency_key=f"order:{order_id}:topup",
+                            request={"gigabytes": int(order["topup_gb"])})
+                        if not created:
+                            raise RuntimeError("برای این سفارش افزایش حجم، عملیات قبلی ثبت شده است؛ ابتدا نتیجه آن را تطبیق دهید.")
+                        native_operation_id = int(op["id"])
+                        write_started = True
+                        await pg_adapter.add_quota(source_native_link["provider_user_id"], int(order["topup_gb"]))
+                        new_volume = int(existing["volume_gb"] or 0) + int(order["topup_gb"])
+                        await finish_topup(cfg.database_path, order_id, existing["id"],
+                                           order["topup_gb"], panel_operation_id=native_operation_id)
+                        expiry = int(existing["expiry_ms"] or 0)
+                        connection = source_native_link["subscription_url"]
+                        delivery_note = f"\\nحجم جدید: {new_volume} GB"
+                    else:
+                        if int(order["volume_gb"]) != int(existing["volume_gb"]):
+                            raise ValueError("در تمدید بومی PasarGuard، تغییر هم‌زمان حجم پلن هنوز پشتیبانی نمی‌شود؛ حجم فعلی را حفظ یا از افزایش حجم جداگانه استفاده کنید.")
+                        op, created = await begin_panel_operation(
+                            cfg.database_path, account_id=int(existing["id"]), order_id=int(order_id),
+                            operation_type="renewal", idempotency_key=f"order:{order_id}:renewal",
+                            request={"months": int(order["months"])})
+                        if not created:
+                            raise RuntimeError("برای این سفارش تمدید، عملیات قبلی ثبت شده است؛ ابتدا نتیجه آن را تطبیق دهید.")
+                        native_operation_id = int(op["id"])
+                        write_started = True
+                        updated_user = await pg_adapter.renew(source_native_link["provider_user_id"], int(order["months"]))
+                        from datetime import datetime
+                        raw_expiry = updated_user.get("expire")
+                        expiry = int(datetime.fromisoformat(str(raw_expiry).replace("Z","+00:00")).timestamp() * 1000)
+                        connection = source_native_link["subscription_url"]
+                        await finish_renewal(cfg.database_path, order_id, existing["id"],
+                                             expiry, int(order["volume_gb"]),
+                                             panel_operation_id=native_operation_id)
+                        delivery_note = ""
+                    profile = None
+                    filename = None
+                    file_content = None
                 else:
-                    validate_openvpn_transport(inbound, existing["transport"])
-                    profile = await panel.download_openvpn_profile(
-                        existing["inbound_id"], existing["transport"])
-                if order["order_type"] == "topup":
+                    inbound = await panel.get_inbound(existing["inbound_id"])
+                    if existing["protocol"] != "openvpn":
+                        render_connection(cfg, existing["protocol"], inbound,
+                                          existing["username"], "PREFLIGHT")
+                    else:
+                        validate_openvpn_transport(inbound, existing["transport"])
+                        profile = await panel.download_openvpn_profile(
+                            existing["inbound_id"], existing["transport"])
+                    if order["order_type"] == "topup":
                     # Resolve delivery details before the remote quota write so a
                     # formatting/download error cannot happen after the order is paid.
                     connection, filename, file_content = await get_connection_details(
@@ -138,8 +203,51 @@ async def _approve_order_async(order_id):
                 transport = existing["transport"]
                 username = existing["username"]
             else:
-                inbound = await panel.get_inbound(order["inbound_id"])
-                if order["protocol"] != "openvpn":
+                if cfg.pasarguard_enabled:
+                    if pg_adapter is None:
+                        raise RuntimeError("PasarGuard adapter is not configured.")
+                    pg_adapter.plan_for_order(order)
+                    op, created = await begin_panel_operation(
+                        cfg.database_path, order_id=int(order_id), operation_type="create",
+                        idempotency_key=f"order:{order_id}:create",
+                        request={"plan_code": str(order["plan_code"]), "username": str(order["username"]),
+                                 "protocol": str(order["protocol"]), "volume_gb": int(order["volume_gb"]),
+                                 "months": int(order["months"])})
+                    if not created:
+                        raise RuntimeError("برای این سفارش عملیات ساخت قبلی وجود دارد؛ ساخت مجدد مجاز نیست و باید ابتدا در PasarGuard تطبیق شود.")
+                    native_operation_id = int(op["id"])
+                    write_started = True
+                    made = await pg_adapter.create_from_order(order)
+                    from datetime import datetime
+                    raw_expiry = made["user"].get("expire")
+                    expiry_ms = 0 if raw_expiry in (None, 0, "0", "") else int(datetime.fromisoformat(str(raw_expiry).replace("Z","+00:00")).timestamp() * 1000)
+                    values = (
+                        order["telegram_id"], order["username"], order["protocol"], 0,
+                        made["provider_user_id"], box.enc(""),
+                        f'{order["username"]}@pasarguard.invalid', order["volume_gb"],
+                        expiry_ms, "active", order_id, order["transport"])
+                    connection = made["subscription_url"]
+                    await finish_order(
+                        cfg.database_path, order_id, made["provider_user_id"], values,
+                        provider_link={
+                            "panel_type": "pasarguard", "panel_instance_id": cfg.pasarguard_instance_id,
+                            "provider_user_id": made["provider_user_id"],
+                            "provider_username": made["provider_username"],
+                            "subscription_url": made["subscription_url"],
+                            "group_ids": made["group_ids"], "metadata": made["metadata"],
+                            "operation_result": {"provider_user_id": made["provider_user_id"],
+                                                 "provider_username": made["provider_username"]},
+                        },
+                        panel_operation_id=native_operation_id)
+                    credential = ""
+                    transport = order["transport"]
+                    username = order["username"]
+                    inbound = None
+                    filename = None
+                    file_content = None
+                else:
+                    inbound = await panel.get_inbound(order["inbound_id"])
+                    if order["protocol"] != "openvpn":
                     render_connection(cfg, order["protocol"], inbound,
                                       order["username"], "PREFLIGHT")
                 else:
@@ -164,6 +272,12 @@ async def _approve_order_async(order_id):
                 transport = order["transport"]
                 username = order["username"]
         except Exception as exc:
+            if native_operation_id is not None:
+                try:
+                    await finish_panel_operation(cfg.database_path, native_operation_id,
+                                                  status='unknown', error=str(exc))
+                except Exception:
+                    logging.exception('failed to mark native panel operation unknown: %s', order_id)
             if write_started:
                 await mark_order_unknown(cfg.database_path, order_id, str(exc))
                 logging.exception("web approval provisioning outcome unknown: order %s", order_id)
@@ -191,6 +305,8 @@ async def _approve_order_async(order_id):
         return "پرداخت تأیید شد؛ حجم به اکانت قبلی اضافه شد و تاریخ انقضا تغییر نکرد." if order["order_type"] == "topup" else "پرداخت تأیید شد؛ اکانت VPN ساخته/تمدید و برای مشتری ارسال شد."
     finally:
         await panel.close()
+        if pg_client is not None:
+            await pg_client.close()
         await bot.session.close()
 
 

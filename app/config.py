@@ -8,6 +8,8 @@ class Config:
     verify_tls:bool; database_path:str; public_host:str; vless_inbound:int; l2tp_inbound:int
     encryption_key:str; card_number:str; cardholder_name:str; payment_instructions:str
     dry_run:bool; default_plans:list; panel_type:str='vpn_ui'
+    pasarguard_enabled:bool=False; pasarguard_base_url:str=''; pasarguard_username:str=''
+    pasarguard_password:str=''; pasarguard_plan_map_json:str=''; pasarguard_instance_id:str='primary'
 
 def load_config():
     token=os.getenv('BOT_TOKEN','').strip(); panel_type=os.getenv('PANEL_TYPE','vpn_ui').strip().lower()
@@ -31,8 +33,22 @@ def load_config():
     # intentionally ignored so old .env files cannot silently disable sales.
     # Keep TLS verification mandatory; payment and Inbound settings are managed
     # in the Telegram admin menu.
+    pg_enabled=os.getenv('PASARGUARD_ENABLED','false').strip().lower() in ('1','true','yes','on')
+    pg_base=os.getenv('PASARGUARD_BASE_URL','').strip().rstrip('/')
+    pg_user=os.getenv('PASARGUARD_USERNAME','').strip()
+    pg_password=os.getenv('PASARGUARD_PASSWORD','')
+    pg_map=os.getenv('PASARGUARD_PLAN_MAP_JSON','').strip()
+    pg_instance=os.getenv('PASARGUARD_INSTANCE_ID','primary').strip() or 'primary'
+    if pg_enabled:
+        if not all((pg_base,pg_user,pg_password,pg_map)):
+            raise RuntimeError('برای فعال‌سازی PasarGuard باید PASARGUARD_BASE_URL، PASARGUARD_USERNAME، PASARGUARD_PASSWORD و PASARGUARD_PLAN_MAP_JSON تنظیم شوند.')
+        if not pg_base.startswith('https://'):
+            raise RuntimeError('اتصال PasarGuard فقط با HTTPS معتبر مجاز است.')
+        from .pasarguard_sales import load_pasarguard_plan_map
+        load_pasarguard_plan_map(pg_map)
     return Config(token,admins,base,user,pw,True,
       os.getenv('DATABASE_PATH','./data/bot.sqlite3'),os.getenv('VPN_PUBLIC_HOST','').strip(),
       int(os.getenv('VPNUI_VLESS_INBOUND_ID','0')),int(os.getenv('VPNUI_L2TP_INBOUND_ID','0')),
       key,os.getenv('CARD_NUMBER','').strip(),os.getenv('CARDHOLDER_NAME','').strip(),
-      os.getenv('PAYMENT_INSTRUCTIONS','رسید کارت‌به‌کارت را ارسال کنید.'),False,plans,panel_type)
+      os.getenv('PAYMENT_INSTRUCTIONS','رسید کارت‌به‌کارت را ارسال کنید.'),False,plans,panel_type,
+      pg_enabled,pg_base,pg_user,pg_password,pg_map,pg_instance)
