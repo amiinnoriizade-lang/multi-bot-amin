@@ -5,8 +5,8 @@ import aiosqlite, json
 SCHEMA='''
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS users(telegram_id INTEGER PRIMARY KEY, username TEXT, first_seen TEXT DEFAULT CURRENT_TIMESTAMP, representative_id INTEGER);
-CREATE TABLE IF NOT EXISTS plans(code TEXT PRIMARY KEY, protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL DEFAULT 0, panel_id INTEGER, volume_gb INTEGER NOT NULL CHECK(volume_gb>=0), months INTEGER NOT NULL CHECK(months>=1), price INTEGER NOT NULL CHECK(price>=0), enabled INTEGER NOT NULL DEFAULT 1, transport TEXT NOT NULL DEFAULT 'udp', description TEXT NOT NULL DEFAULT '', show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)), catalog_owner_representative_id INTEGER, sort_order INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY AUTOINCREMENT, telegram_id INTEGER NOT NULL, plan_code TEXT NOT NULL, username TEXT NOT NULL, protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL, panel_id INTEGER, volume_gb INTEGER NOT NULL, months INTEGER NOT NULL, amount INTEGER NOT NULL, base_amount INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'awaiting_receipt', receipt_file_id TEXT, panel_client_id TEXT, error TEXT, renewal_account_id INTEGER, transport TEXT NOT NULL DEFAULT 'udp', created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, representative_id INTEGER, paid_at TEXT, representative_plan_id INTEGER);
+CREATE TABLE IF NOT EXISTS plans(code TEXT PRIMARY KEY, protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL DEFAULT 0, panel_id INTEGER, native_panel_instance_id TEXT, native_plan_code TEXT, volume_gb INTEGER NOT NULL CHECK(volume_gb>=0), months INTEGER NOT NULL CHECK(months>=1), price INTEGER NOT NULL CHECK(price>=0), enabled INTEGER NOT NULL DEFAULT 1, transport TEXT NOT NULL DEFAULT 'udp', description TEXT NOT NULL DEFAULT '', show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)), catalog_owner_representative_id INTEGER, sort_order INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY AUTOINCREMENT, telegram_id INTEGER NOT NULL, plan_code TEXT NOT NULL, username TEXT NOT NULL, protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL, panel_id INTEGER, native_panel_instance_id TEXT, native_plan_code TEXT, volume_gb INTEGER NOT NULL, months INTEGER NOT NULL, amount INTEGER NOT NULL, base_amount INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'awaiting_receipt', receipt_file_id TEXT, panel_client_id TEXT, error TEXT, renewal_account_id INTEGER, transport TEXT NOT NULL DEFAULT 'udp', created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, representative_id INTEGER, paid_at TEXT, representative_plan_id INTEGER);
 CREATE TABLE IF NOT EXISTS sales_automation_jobs(
  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, telegram_id INTEGER NOT NULL,
  event_key TEXT NOT NULL, due_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending'
@@ -190,6 +190,13 @@ async def init_db(path,plans,inbounds=None):
   await db.executescript(SCHEMA)
   from .panel_accounts import ensure_panel_account_schema
   await ensure_panel_account_schema(db)
+  # Exact Native plan identity is stored separately from the manager's catalog
+  # code so identical provider mapping keys can exist on different instances.
+  for table in ("plans", "orders"):
+   columns={r["name"] for r in await (await db.execute("PRAGMA table_info("+table+")")).fetchall()}
+   for column in ("native_panel_instance_id","native_plan_code"):
+    if column not in columns:
+     await db.execute("ALTER TABLE "+table+" ADD COLUMN "+column+" TEXT")
   # Add independent manual display order to each sales catalog.
   for table in ('plans','dynamic_services','representative_plans'):
    cols={r['name'] for r in await (await db.execute('PRAGMA table_info('+table+')')).fetchall()}
@@ -739,7 +746,7 @@ async def add_order(path,uid,plan,username,inbound,promotion_code=None):
   if await cur.fetchone(): raise ValueError('این نام کاربری قبلاً استفاده شده است.')
   cur=await db.execute("SELECT 1 FROM orders WHERE username=? COLLATE NOCASE AND status IN ('awaiting_receipt','review','processing')",(username,))
   if await cur.fetchone(): raise ValueError('این نام کاربری در یک سفارش دیگر رزرو شده است.')
-  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,panel_id,volume_gb,months,amount,base_amount,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,(SELECT representative_id FROM users WHERE telegram_id=?))',(uid,plan,username,p['protocol'],inbound,p['panel_id'],p['volume_gb'],p['months'],amount,base_amount,p['transport'],uid))
+  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,volume_gb,months,amount,base_amount,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT representative_id FROM users WHERE telegram_id=?))',(uid,plan,username,p['protocol'],inbound,p['panel_id'],p['native_panel_instance_id'],p['native_plan_code'],p['volume_gb'],p['months'],amount,base_amount,p['transport'],uid))
   if promo: await db.execute('INSERT INTO promotion_redemptions(code,telegram_id,order_id,discount_amount) VALUES(?,?,?,?)',(promo[0],uid,cur.lastrowid,promo[1]))
   await _enqueue_payment_reminders(db,cur.lastrowid,uid)
   await db.commit(); plan_data=dict(p); plan_data['price']=amount; plan_data['discount_amount']=promo[1] if promo else 0; return cur.lastrowid,plan_data
@@ -1144,10 +1151,10 @@ async def add_renewal_order(path,uid,account_id,plan_code,encryption_key=None):
   )).fetchone()
   if native_link:
    import os
-   from .native_panels import resolve_native_plan
+   from .native_panels import resolve_catalog_native_plan
    key=encryption_key or os.getenv("APP_ENCRYPTION_KEY","").strip()
    if not key: raise ValueError('کلید رمزنگاری برای تمدید حساب Native تنظیم نشده است.')
-   native_plan=resolve_native_plan(path,key,plan_code,a['protocol'])
+   native_plan=resolve_catalog_native_plan(path,key,p)
    if not native_plan or native_plan['instance_id']!=native_link['panel_instance_id']:
     raise ValueError('پلن انتخابی متعلق به اتصال Native حساب نیست.')
   else:
@@ -1159,7 +1166,7 @@ async def add_renewal_order(path,uid,account_id,plan_code,encryption_key=None):
   base_amount=int(p['price'])
   amount=await _representative_price(db,uid,base_amount,plan_code=plan_code,protocol=a['protocol'],inbound_id=a['inbound_id'])
   await _validate_representative_sale(db,uid,a['protocol'],a['inbound_id'],renewal=True,amount=amount,volume_gb=p['volume_gb'])
-  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,panel_id,volume_gb,months,amount,base_amount,renewal_account_id,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(uid,plan_code,a['username'],a['protocol'],a['inbound_id'],a['panel_id'],p['volume_gb'],p['months'],amount,base_amount,account_id,a['transport'],a['representative_id']))
+  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,volume_gb,months,amount,base_amount,renewal_account_id,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(uid,plan_code,a['username'],a['protocol'],a['inbound_id'],a['panel_id'],p['native_panel_instance_id'],p['native_plan_code'],p['volume_gb'],p['months'],amount,base_amount,account_id,a['transport'],a['representative_id']))
   await _enqueue_payment_reminders(db,cur.lastrowid,uid)
   await db.commit()
   plan_data=dict(p); plan_data['price']=amount; return cur.lastrowid,plan_data
