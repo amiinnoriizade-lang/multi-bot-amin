@@ -5,7 +5,7 @@ import unittest
 from cryptography.fernet import Fernet
 
 from app.native_panels import (
-    get_native_panel_instance, list_native_panel_instances,
+    build_native_panel_adapter, get_native_panel_instance, list_native_panel_instances,
     resolve_native_plan, save_native_panel_instance,
     set_native_panel_instance_enabled,
 )
@@ -94,6 +94,27 @@ class TestNativePanelRegistry(unittest.TestCase):
         self.assertEqual(resolved["instance_id"], "marzban-east")
         self.assertEqual(resolved["panel_type"], "marzban")
         self.assertEqual(resolved["password"], "marzban-secret")
+
+    def test_marzban_factory_builds_native_adapter_for_exact_instance(self):
+        plan = {
+            "marz-vless": {
+                "protocol": "vless", "proxies": {"vless": {}},
+                "inbounds": {"vless": ["VLESS TCP REALITY"]},
+            }
+        }
+        save_native_panel_instance(
+            self.path, self.key, instance_id="marzban-factory",
+            name="Marzban Factory", panel_type="marzban",
+            base_url="https://marzban.example", username="api-user",
+            password="secret", plan_map=plan,
+        )
+        instance, client, adapter = build_native_panel_adapter(
+            self.path, self.key, "marzban-factory")
+        self.assertEqual(instance["panel_type"], "marzban")
+        self.assertEqual(type(client).__name__, "MarzbanClient")
+        self.assertEqual(type(adapter).__name__, "MarzbanSalesAdapter")
+        import asyncio
+        asyncio.run(client.close())
 
     def test_instance_id_is_immutable_on_update(self):
         row_id = self.save()
