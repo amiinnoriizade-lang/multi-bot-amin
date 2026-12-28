@@ -12,7 +12,7 @@ from .security import SecretBox
 from .vpnui import VPNUIClient
 
 
-def linked_vpnui_credentials(database_path: str, representative_id: int, encryption_key: str):
+def _linked_vpnui_link(database_path: str, representative_id: int, encryption_key: str):
     conn = sqlite3.connect(database_path, timeout=5)
     conn.row_factory = sqlite3.Row
     try:
@@ -24,32 +24,29 @@ def linked_vpnui_credentials(database_path: str, representative_id: int, encrypt
         ).fetchone()
         if not row:
             raise ValueError("این نماینده هنوز به حساب نمایندگی VPN-UI متصل نشده است.")
-        return str(row["vpnui_username"]), SecretBox(encryption_key).dec(row["password_enc"])
+        return (
+            str(row["vpnui_username"]),
+            SecretBox(encryption_key).dec(row["password_enc"]),
+            int(row["panel_id"] or 0),
+        )
     finally:
         conn.close()
+
+
+def linked_vpnui_credentials(database_path: str, representative_id: int, encryption_key: str):
+    """Backward-compatible credentials accessor; panel identity is resolved separately."""
+    username, password, _panel_id = _linked_vpnui_link(
+        database_path, representative_id, encryption_key
+    )
+    return username, password
 
 
 def panel_for_representative(cfg, representative_id: int) -> VPNUIClient:
-    username, password = linked_vpnui_credentials(
+    username, password, panel_id = _linked_vpnui_link(
         cfg.database_path, int(representative_id), cfg.encryption_key
     )
-    # Resolve the representative's selected connection independently from the
-    # manager's default credentials. The representative reseller credentials
-    # are used on that endpoint; registry admin credentials are never reused.
-    import sqlite3
-    conn = sqlite3.connect(cfg.database_path, timeout=5)
-    conn.row_factory = sqlite3.Row
-    try:
-        ensure_schema(conn)
-        row = conn.execute(
-            "SELECT panel_id FROM representative_vpnui_links WHERE representative_id=?",
-            (int(representative_id),),
-        ).fetchone()
-        if not row:
-            raise ValueError("این نماینده هنوز به حساب نمایندگی VPN-UI متصل نشده است.")
-        panel_id = int(row["panel_id"] or 0)
-    finally:
-        conn.close()
+    # The representative's reseller credentials are used on the selected
+    # endpoint; registered manager credentials are never reused.
     if panel_id == 0:
         from .panels.factory import create_vpnui_client
         return create_vpnui_client(
