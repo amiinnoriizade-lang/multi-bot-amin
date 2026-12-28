@@ -2948,9 +2948,9 @@ async def main():
   else:
    if inbound_id<=0 or (allowed_inbounds and inbound_id not in allowed_inbounds):
     await state.clear(); return await m.answer('سرور انتخابی در دسترسی نمایندگی شما نیست.')
-   try: live=await panel.list_inbounds()
+   try: live=await list_representative_inbounds(cfg,int(rep['id']))
    except Exception as exc:
-    await state.clear(); return await m.answer('بررسی سرور ناموفق بود: '+escape(str(exc)[:160]))
+    await state.clear(); return await m.answer('بررسی Inbound اتصال نماینده ناموفق بود: '+escape(str(exc)[:160]))
    if not any(int(x.get('id') or 0)==inbound_id and str(x.get('protocol') or '').lower()==protocol for x in (live or []) if str(x.get('id') or '').isdigit()):
     await state.clear(); return await m.answer('سرور انتخابی دیگر فعال یا معتبر نیست.')
   mode=data.get('rep_plan_mode','fixed'); volume=int(data.get('rep_plan_volume',0)); minimum=int(data.get('rep_plan_min_gb',max(1,volume))); maximum=int(data.get('rep_plan_max_gb',max(1,volume)))
