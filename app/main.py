@@ -508,11 +508,11 @@ async def main():
      quota_accounts=await (await db.execute("SELECT panel_id,panel_identity FROM accounts WHERE representative_id=? AND status='active'",(int(rep_context['id']),))).fetchall()
     actual_limit=quota_row['max_actual_usage_gb'] if quota_row else None
     if actual_limit is not None and int(actual_limit or 0)>0:
-     from .multi_vpnui import panel_client
+     from .representative_panel import panel_for_representative
      semaphore=asyncio.Semaphore(5)
      async def read_rep_usage(account):
       async with semaphore:
-       client=panel_client(cfg,panel_id=account['panel_id'])
+       client=panel_for_representative(cfg,int(rep_context['id']))
        try:
         traffic=await client.get_client_traffic(account['panel_identity'])
         return max(0,int(traffic.get('up') or 0))+max(0,int(traffic.get('down') or 0))
@@ -974,8 +974,8 @@ async def main():
       from .representative_panel import panel_for_representative
       account_panel=panel_for_representative(cfg,int(a['representative_id']))
      else:
-      from .multi_vpnui import panel_client
-      account_panel=panel_client(cfg,panel_id=a['panel_id'])
+      from .multi_vpnui import panel_client_for_account
+      account_panel=panel_client_for_account(cfg,a)
      tr=await account_panel.get_client_traffic(a['panel_identity'])
      up=int(tr.get('up') or 0); down=int(tr.get('down') or 0)
      used=up+down
@@ -1018,8 +1018,8 @@ async def main():
     from .representative_panel import panel_for_representative
     account_panel=panel_for_representative(cfg,int(a['representative_id']))
    else:
-    from .multi_vpnui import panel_client
-    account_panel=panel_client(cfg,panel_id=a['panel_id'])
+    from .multi_vpnui import panel_client_for_account
+    account_panel=panel_client_for_account(cfg,a)
    inbound_obj=await account_panel.get_inbound(a['inbound_id'])
    conn,filename,content=await get_connection_details(
     account_panel,cfg,a['protocol'],inbound_obj,a['username'],box.dec(a['credential_enc']),
@@ -1076,8 +1076,8 @@ async def main():
     from .representative_panel import panel_for_representative
     account_panel=panel_for_representative(cfg,int(account['representative_id']))
    else:
-    from .multi_vpnui import panel_client
-    account_panel=panel_client(cfg,panel_id=account['panel_id'])
+    from .multi_vpnui import panel_client_for_account
+    account_panel=panel_client_for_account(cfg,account)
    try:
     traffic=await account_panel.get_client_traffic(account['panel_identity'])
     used=int(traffic.get('up') or 0)+int(traffic.get('down') or 0)
@@ -1115,8 +1115,8 @@ async def main():
     from .representative_panel import panel_for_representative
     account_panel=panel_for_representative(cfg,int(pre['representative_id']))
    else:
-    from .multi_vpnui import panel_client
-    account_panel=panel_client(cfg,panel_id=pre['panel_id'])
+    from .multi_vpnui import panel_client_for_account
+    account_panel=panel_client_for_account(cfg,pre)
    try:
     traffic=await account_panel.get_client_traffic(pre['panel_identity'])
     used=int(traffic.get('up') or 0)+int(traffic.get('down') or 0)
@@ -3608,12 +3608,12 @@ async def main():
      value=value.strip()
      if value.isdigit() and 1<=int(value)<=100:
       thresholds.append(int(value))
-    from .multi_vpnui import panel_client
+    from .multi_vpnui import panel_client_for_account
     from .representative_panel import panel_for_representative
     def quota_panel(account):
      if account['representative_id'] is not None:
       return panel_for_representative(cfg,int(account['representative_id']))
-     return panel_client(cfg,panel_id=account['panel_id'])
+     return panel_client_for_account(cfg,account)
     async def send_quota_alert(uid,message,account_id,threshold):
      await bot.send_message(uid,escape(message),reply_markup=kb([[('🔄 تمدید',f'renew:{account_id}'),('➕ افزایش حجم',f'topup:{account_id}')]]))
     result=await run_quota_alert_cycle(
