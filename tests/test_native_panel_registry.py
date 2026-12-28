@@ -116,6 +116,20 @@ class TestNativePanelRegistry(unittest.TestCase):
         import asyncio
         asyncio.run(client.close())
 
+    def test_native_panel_url_rejects_query_and_invalid_port(self):
+        for url in ("https://panel.example/path?token=abc", "https://panel.example:bad"):
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    save_native_panel_instance(
+                        self.path, self.key, instance_id="invalid-url",
+                        name="Invalid URL", panel_type="marzban",
+                        base_url=url, username="api-user", password="secret",
+                        plan_map={"vless": {
+                            "protocol": "vless", "proxies": {"vless": {}},
+                            "inbounds": {"vless": ["tag"]},
+                        }},
+                    )
+
     def test_instance_id_is_immutable_on_update(self):
         row_id = self.save()
         with self.assertRaisesRegex(ValueError, "immutable"):
