@@ -6,7 +6,7 @@
 - Added an admin-only web page to register native panel instances, enable/disable them, and test API authentication without exposing stored passwords.
 ### Fixed
 - Routed native account traffic, top-ups, renewals and account actions through the persisted exact panel instance, not global PasarGuard credentials.
-- Normalized Marzban epoch expiry values and retained fail-closed behavior for missing/ambiguous mappings.
+- Normalized Marzban epoch expiry values; rejected unsupported periodic quota-reset plans and hardened native endpoint URL validation.
 ### Tests
 - Added mocked API contract and lifecycle tests for Marzban, registry routing and web administration.
 ### Limitations
