@@ -37,6 +37,55 @@ async def ensure_vpnui_routing_schema(db) -> None:
     """)
 
 
+async def resolve_vpnui_panel_id_async(db, inbound_id: int, panel_id: int | None = None) -> int:
+    """Resolve a route using an existing aiosqlite connection/transaction."""
+    try:
+        inbound = int(inbound_id)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Inbound ID must be an integer.") from exc
+    if inbound <= 0:
+        raise ValueError("Inbound ID must be positive.")
+    if panel_id is not None:
+        try:
+            selected = int(panel_id)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("VPN-UI panel ID must be an integer.") from exc
+        if selected < 0:
+            raise ValueError("VPN-UI panel ID cannot be negative.")
+        if selected == 0:
+            return 0
+        row = await (await db.execute(
+            "SELECT enabled,inbound_ids_json FROM vpnui_panels WHERE id=?", (selected,)
+        )).fetchone()
+        if row is None:
+            raise ValueError("Selected VPN-UI panel does not exist.")
+        if not row["enabled"]:
+            raise ValueError("Selected VPN-UI panel is disabled.")
+        try:
+            ids = {int(value) for value in json.loads(row["inbound_ids_json"] or "[]")}
+        except (TypeError, ValueError):
+            raise ValueError("Selected VPN-UI panel has an invalid Inbound mapping.")
+        if inbound not in ids:
+            raise ValueError("Inbound does not belong to the selected VPN-UI panel.")
+        return selected
+    matches = []
+    rows = await (await db.execute(
+        "SELECT id,enabled,inbound_ids_json FROM vpnui_panels ORDER BY id"
+    )).fetchall()
+    for row in rows:
+        try:
+            ids = {int(value) for value in json.loads(row["inbound_ids_json"] or "[]")}
+        except (TypeError, ValueError):
+            raise ValueError("A registered VPN-UI panel has an invalid Inbound mapping.")
+        if inbound in ids:
+            matches.append((int(row["id"]), bool(row["enabled"])))
+    if len(matches) > 1:
+        raise ValueError("Inbound is mapped to multiple VPN-UI panels; specify panel_id.")
+    if matches and not matches[0][1]:
+        raise ValueError("Inbound belongs to a disabled VPN-UI panel.")
+    return matches[0][0] if matches else 0
+
+
 def resolve_vpnui_panel_id(path: str, inbound_id: int, panel_id: int | None = None) -> int:
     """Resolve and validate a VPN-UI route; NULL is the legacy default connection.
 
