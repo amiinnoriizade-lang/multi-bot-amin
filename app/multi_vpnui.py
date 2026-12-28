@@ -114,6 +114,27 @@ def panel_client(cfg,panel_id=None,inbound_id=None):
     from .panels.factory import create_vpnui_client
     return create_vpnui_client(getattr(cfg,"panel_type","vpn_ui"),cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,cfg.dry_run)
 
+def panel_client_for_account(cfg, account):
+    """Open the exact stored or safely inferred VPN-UI connection for an account.
+
+    Legacy NULL routes are resolved once and persisted as a positive registry ID
+    or 0 for the explicit legacy default, so later registry changes cannot reroute
+    the account.
+    """
+    panel_id = account["panel_id"]
+    if panel_id is None:
+        from .panel_routing import resolve_vpnui_panel_id
+        panel_id = resolve_vpnui_panel_id(
+            cfg.database_path, int(account["inbound_id"]))
+        account_id = account["id"]
+        with sqlite3.connect(cfg.database_path, timeout=5) as conn:
+            conn.execute(
+                "UPDATE accounts SET panel_id=? WHERE id=? AND panel_id IS NULL",
+                (int(panel_id), int(account_id)))
+            conn.commit()
+    return panel_client(cfg, panel_id=int(panel_id))
+
+
 async def existing_usernames_for_route(cfg, inbound_id, panel_id=None, representative_id=None):
     """Check a username against the exact VPN-UI route that will provision the order."""
     if representative_id is not None:
