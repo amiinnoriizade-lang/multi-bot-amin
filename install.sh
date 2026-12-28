@@ -276,21 +276,31 @@ echo
 echo "نصب و تنظیمات تمام شد."
 echo "مسیر: $APP_DIR"
 echo "سرویس: $SERVICE"
-if [[ "$PANEL_NATIVE_ONLY" == true ]]; then
-  echo "حالت نصب: فقط پنل‌های Native"
-  .venv/bin/python - <<'PY'
+echo "نوع نصب: $([[ "$PANEL_NATIVE_ONLY" == true ]] && echo "Native-only" || echo "ترکیبی")"
+echo "درایور X-UI پیش‌فرض: ${PANEL_NATIVE_ONLY:+بدون اتصال X-UI}"
+if [[ "$PANEL_NATIVE_ONLY" != true ]]; then
+  echo "نوع پنل: $PANEL_TYPE"
+  echo "آدرس پنل: $PANEL_BASE_URL"
+  echo "نام کاربری API: $PANEL_USERNAME"
+fi
+echo "ربات تلگرام: ${TELEGRAM_BOT_USERNAME:+@$TELEGRAM_BOT_USERNAME}"
+echo "شناسه مدیران تلگرام: $ADMIN_IDS"
+.venv/bin/python - <<'PY'
 from app.native_panels import list_native_panel_instances
 from pathlib import Path
 import os
 p=Path(os.environ.get("DATABASE_PATH","./data/bot.sqlite3"))
 if not p.is_absolute(): p=Path.cwd()/p
-for row in list_native_panel_instances(str(p)):
-    print(f" - {row['name']} | {row['panel_type']} | {row['base_url']} | شناسه: {row['instance_id']}")
-print("نقشه پلن‌ها هنوز تنظیم نشده؛ از وب‌پنل > پنل‌های بومی تکمیل شود.")
+rows=list_native_panel_instances(str(p))
+if rows:
+    print("اتصال‌های Native ثبت‌شده:")
+    for row in rows:
+        print(f" - {row['name']} | {row['panel_type']} | {row['base_url']} | شناسه: {row['instance_id']}")
+    print("نقشه پلن‌ها را در وب‌پنل > پنل‌های بومی تکمیل کنید.")
 PY
-else
-  echo "درایور پیش‌فرض X-UI-compatible: $PANEL_TYPE"
-fi
+echo "مسیر نصب: $APP_DIR"
+echo "فایل تنظیمات محرمانه: $APP_DIR/.env"
+echo "سرویس ربات: $SERVICE"
 echo "برای اجرا: systemctl start $SERVICE"
 echo "برای گزارش: journalctl -u $SERVICE -f"
 echo
