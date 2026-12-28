@@ -1544,7 +1544,7 @@ async def main():
     await state.update_data(native_catalog_instance_id=instance_id)
     await state.set_state(Flow.native_catalog_plan)
     return await c.message.answer(
-     'مشخصات پلن فروشگاه را به‌صورت JSON بفرستید. کد پلن باید در تمام اتصال‌های Native یکتا باشد. نمونه:\\n<pre>{"code":"pg-east-vless-10g","protocol":"vless","volume_gb":10,"months":1,"price":100000,"description":"پلن تست","show_description":true}</pre>\\nبرای لغو /cancel')
+     'مشخصات پلن فروشگاه را به‌صورت JSON بفرستید. catalog_code کد یکتای فروشگاه و native_plan_code کلید واقعی نگاشت همین اتصال است؛ اگر فقط code بفرستید، برای سازگاری هر دو مقدار یکسان می‌شوند. نمونه:\\n<pre>{"catalog_code":"pg-east-vless-10g","native_plan_code":"vless-10g","protocol":"vless","volume_gb":10,"months":1,"price":100000,"description":"پلن تست","show_description":true}</pre>\\nبرای لغو /cancel')
    except Exception as exc:
     return await c.message.answer('ساخت پلن Native آغاز نشد: '+escape(str(exc)[:180]))
   if action.startswith('nativepanelmap:'):
