@@ -76,6 +76,15 @@ class TestWebAdmin(unittest.TestCase):
         except FileNotFoundError:
             pass
 
+    def test_native_panel_registry_page_is_admin_only_and_visible(self):
+        response = self.client.get("/native-panels")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("مدیریت اتصال‌های پنل بومی".encode(), response.data)
+        self.assertIn(b"Marzban", response.data)
+        self.assertIn(b"PasarGuard", response.data)
+        guest = self.app.test_client()
+        self.assertEqual(guest.get("/native-panels").status_code, 302)
+
     def test_theme_toggle_is_available_and_persists_preference_in_browser(self):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
