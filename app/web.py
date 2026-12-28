@@ -1071,7 +1071,7 @@ def native_panels_page():
                      '</button></form><form method="post" action="/native-panels/' + iid + '/test">'
                      '<input type="hidden" name="_csrf" value="' + token() + '"><button class="btn" type="submit">آزمایش ورود API</button></form></td></tr>')
         body += '</table>'
-    body += '</section><section class="glass panel"><h3>ساختار نمونهٔ Marzban</h3><pre style="white-space:pre-wrap;direction:ltr;text-align:left">{"vless-10g":{"protocol":"vless","proxies":{"vless":{}},"inbounds":{"vless":["VLESS TCP REALITY"]},"data_limit_reset_strategy":"no_reset"}}</pre><p class="muted">برای PasarGuard، هر پلن باید protocol، group_ids و proxy_settings داشته باشد. شناسه گروه و تگ‌های inbound باید از پنل مقصد برداشته شوند؛ نمونه‌ها را بدون تطبیق کپی نکنید.</p></section>'
+    body += '</section><section class="glass panel"><h3>ساختار نمونهٔ Marzban</h3><pre style="white-space:pre-wrap;direction:ltr;text-align:left">{"vless-10g":{"protocol":"vless","proxies":{"vless":{}},"inbounds":{"vless":["VLESS TCP REALITY"]},"data_limit_reset_strategy":"no_reset"}}</pre><h3>ساختار نمونهٔ Marzneshin</h3><pre style="white-space:pre-wrap;direction:ltr;text-align:left">{"vless-10g":{"protocol":"vless","service_ids":[2,5],"expire_strategy":"fixed_date","data_limit_reset_strategy":"no_reset"}}</pre><p class="muted">در Marzneshin از شناسه عددی Service استفاده کنید؛ Serviceها باید از قبل در پنل مقصد و متصل به inboundهای درست ساخته شده باشند. فقط no_reset برای افزایش حجم تجمعی پشتیبانی می‌شود. برای PasarGuard، هر پلن باید protocol، group_ids و proxy_settings داشته باشد. شناسه گروه و تگ‌های inbound را از پنل مقصد بردارید؛ نمونه‌ها را بدون تطبیق کپی نکنید.</p></section>'
     return page("مدیریت اتصال‌های پنل بومی", body)
 
 
