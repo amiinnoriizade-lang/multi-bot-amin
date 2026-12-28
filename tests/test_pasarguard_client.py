@@ -24,7 +24,7 @@ class TestPasarGuardClient(unittest.IsolatedAsyncioTestCase):
             if path == "/api/user/by-username/customer" and request.method == "GET":
                 return httpx.Response(200, json={"id": 42, "username": "customer", "subscription_url": "https://sub.example/token"})
             if path == "/api/user/by-id/42" and request.method == "GET":
-                return httpx.Response(200, json={"id": 42, "username": "customer", "data_limit": 1000, "used_traffic": 300, "expire": "2027-01-27T00:00:00+00:00"})
+                return httpx.Response(200, json={"id": 42, "username": "customer", "subscription_url": "https://sub.example/token", "data_limit": 1000, "used_traffic": 300, "expire": "2027-01-27T00:00:00+00:00"})
             if path == "/api/user/by-id/42" and request.method == "PUT":
                 import json
                 changes = json.loads(request.read() or b"{}")
