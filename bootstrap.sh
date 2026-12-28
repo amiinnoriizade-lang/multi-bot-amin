@@ -2,8 +2,8 @@
 # Public one-command installer/updater for Ubuntu/Debian.
 set -Eeuo pipefail
 
-APP_DIR="${APP_DIR:-/opt/aminui-sales-bot}"
-REPO="https://github.com/amiinnoriizade-lang/aminui-sales-bot.git"
+APP_DIR="${APP_DIR:-/opt/multi-bot}"
+REPO="https://github.com/amiinnoriizade-lang/multi-bot-amin.git"
 BRANCH="${BRANCH:-main}"
 
 if [[ "${EUID}" -ne 0 ]]; then
