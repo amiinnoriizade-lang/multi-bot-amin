@@ -13,7 +13,7 @@ Multi-Bot is a standalone fork of the AminUI sales-bot foundation. The existing 
 
 ## Planned, not yet enabled
 
-Pasarguard, Marzban, Marzneshin, Hiddify Manager, Remnawave, S-UI, Rebecca, WGDashboard, MikroTik RouterOS and IBSng are listed in the registry for roadmap tracking. Their API/data models differ from X-UI. The installer does not offer them as working integrations yet, and the factory fails closed if one is selected manually. This prevents accidental account creation, renewals or quota changes on an unsupported API.
+PasarGuard now has a native REST client for authentication, read-only compatibility checks, group/user listing, user creation, ID-based modification and deletion. It is deliberately **not selectable in the installer yet**: the sales engine still assumes X-UI-style Inbounds and client records, while PasarGuard manages users, groups and subscriptions. The next integration step must migrate account provisioning, renewals, quota top-ups, status, usage and subscription delivery to this native model, then pass end-to-end tests against a real PasarGuard version.\n\nMarzban, Marzneshin, Hiddify Manager, Remnawave, S-UI, Rebecca, WGDashboard, MikroTik RouterOS and IBSng remain roadmap-only. Their API/data models differ from X-UI. The installer does not offer them as working integrations, and the factory fails closed if one is selected manually.
 
 ## Driver contract and safety
 

@@ -17,3 +17,13 @@ All notable changes to Multi-Bot are documented here.
 - Preserved the existing sales, representative, payment, web-admin, database and VPN-UI modules as the initial foundation.
 - Retained the original MIT license notice.
 - X-UI fork compatibility remains subject to real-version API verification; no universal compatibility is claimed.
+
+## [0.2.0] - 2026-12-28
+
+### Added
+- Added a native asynchronous PasarGuard REST client for admin-token authentication, group/user reads, user creation, ID-based updates and deletion.
+- Added mocked API contract tests for read-only compatibility checks, user lifecycle operations, validation and API error handling.
+
+### Safety and compatibility
+- PasarGuard remains unavailable in the installer until the sales engine is migrated from X-UI Inbound/client assumptions to PasarGuard users/groups/subscriptions.
+- No live PasarGuard panel was available for end-to-end validation; the new client is not declared production-ready.

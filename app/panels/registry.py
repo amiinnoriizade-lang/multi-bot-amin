@@ -14,7 +14,7 @@ PANEL_REGISTRY = {
     "sanaei": PanelSpec("sanaei", "Sanaei (3x-ui fork)", "compatible", "xui", "Uses the X-UI API family; validate the exact panel build and enabled endpoints before production."),
     "3x_ui": PanelSpec("3x_ui", "3X-UI", "compatible", "xui", "Uses the X-UI API family; validate the exact panel build and enabled endpoints before production."),
     "alireza_xui": PanelSpec("alireza_xui", "Alireza X-UI", "compatible", "xui", "X-UI-compatible integration; endpoint compatibility must be confirmed against the installed release."),
-    "pasarguard": PanelSpec("pasarguard", "Pasarguard", "planned", None, "Separate API and account model; driver is not enabled in this release."),
+    "pasarguard": PanelSpec("pasarguard", "PasarGuard", "api_client", None, "Native REST client is implemented and unit-tested; sales workflow integration and real-panel validation are still pending."),
     "marzban": PanelSpec("marzban", "Marzban", "planned", None, "Separate user/subscription API; driver is not enabled in this release."),
     "marzneshin": PanelSpec("marzneshin", "Marzneshin", "planned", None, "Separate API and service model; driver is not enabled in this release."),
     "hiddify": PanelSpec("hiddify", "Hiddify Manager", "planned", None, "Separate API and subscription model; driver is not enabled in this release."),

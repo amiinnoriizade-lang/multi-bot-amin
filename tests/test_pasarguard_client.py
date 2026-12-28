@@ -1,0 +1,88 @@
+import unittest
+
+import httpx
+
+from app.panels.pasarguard import PasarGuardClient, PasarGuardError
+
+
+class TestPasarGuardClient(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.calls = []
+
+        def handler(request):
+            self.calls.append(request)
+            path = request.url.path
+            if path == "/api/admin/token":
+                return httpx.Response(200, json={"access_token": "test-token", "token_type": "bearer"})
+            if path == "/api/groups":
+                return httpx.Response(200, json={"groups": [{"id": 7, "name": "default"}]})
+            if path == "/api/users":
+                return httpx.Response(200, json={"users": [], "total": 0})
+            if path == "/api/user":
+                return httpx.Response(201, json={"id": 42, "username": "customer"})
+            if path == "/api/user/by-id/42" and request.method == "GET":
+                return httpx.Response(200, json={"id": 42, "username": "customer"})
+            if path == "/api/user/by-id/42" and request.method == "PUT":
+                return httpx.Response(200, json={"id": 42, "username": "customer", "status": "disabled"})
+            if path == "/api/user/by-id/42" and request.method == "DELETE":
+                return httpx.Response(204)
+            return httpx.Response(404, json={"detail": "not found"})
+
+        self.client = PasarGuardClient(
+            "https://pasar.example",
+            "admin",
+            "secret",
+            transport=httpx.MockTransport(handler),
+        )
+
+    async def asyncTearDown(self):
+        await self.client.close()
+
+    async def test_verify_compatibility_is_read_only(self):
+        result = await self.client.verify_compatibility()
+        self.assertEqual(result, {"ok": True, "panel": "PasarGuard", "groups": 1, "users_total": 0})
+        self.assertEqual([call.method for call in self.calls], ["POST", "GET", "GET"])
+        self.assertTrue(all(call.method != "POST" or call.url.path == "/api/admin/token" for call in self.calls))
+
+    async def test_native_user_lifecycle_uses_id_based_mutations(self):
+        created = await self.client.create_user(
+            username="customer",
+            group_ids=[7],
+            data_limit=1024**3,
+            expire="2027-01-27T00:00:00+00:00",
+        )
+        self.assertEqual(created["id"], 42)
+        updated = await self.client.modify_user(42, {"status": "disabled"})
+        self.assertEqual(updated["status"], "disabled")
+        await self.client.delete_user(42)
+        self.assertEqual(
+            [(call.method, call.url.path) for call in self.calls if call.url.path.startswith("/api/user")],
+            [
+                ("POST", "/api/user"),
+                ("PUT", "/api/user/by-id/42"),
+                ("DELETE", "/api/user/by-id/42"),
+            ],
+        )
+
+    async def test_invalid_group_selection_is_rejected_before_api_write(self):
+        with self.assertRaises(ValueError):
+            await self.client.create_user(
+                username="customer", group_ids=[], data_limit=1024, expire="2027-01-27T00:00:00+00:00"
+            )
+        self.assertEqual(self.calls, [])
+
+    async def test_api_errors_are_not_reported_as_success(self):
+        def handler(request):
+            if request.url.path == "/api/admin/token":
+                return httpx.Response(200, json={"access_token": "test-token"})
+            return httpx.Response(403, json={"detail": "permission denied"})
+        await self.client.close()
+        self.client = PasarGuardClient(
+            "https://pasar.example", "admin", "secret", transport=httpx.MockTransport(handler)
+        )
+        with self.assertRaisesRegex(PasarGuardError, "403"):
+            await self.client.list_groups()
+
+
+if __name__ == "__main__":
+    unittest.main()
