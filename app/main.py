@@ -921,9 +921,9 @@ async def main():
    if native_link:
     if native_link['panel_type']=='pasarguard':
      try:
-      _,pg,_=build_native_panel_adapter(cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
+      _,pg,pg_adapter=build_native_panel_adapter(cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
       try:
-       provider_user=await pg.get_user(int(native_link['provider_user_id']))
+       provider_user=await pg_adapter.get_user(native_link['provider_user_id'])
        used=int(provider_user.get('used_traffic') or 0)
        quota=int(provider_user.get('data_limit') or 0)
        usage=f"\\nمصرف: {used/1024**3:.2f} GB"
