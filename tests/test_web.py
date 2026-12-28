@@ -169,6 +169,44 @@ class TestWebAdmin(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         action.assert_called_once_with(1, "disable")
 
+    def test_native_mapped_plan_can_be_added_without_xui_inbound(self):
+        from cryptography.fernet import Fernet
+        from app.native_panels import save_native_panel_instance
+        env_keys = ("APP_ENCRYPTION_KEY", "BOT_TOKEN", "ADMIN_IDS")
+        old = {key: os.environ.get(key) for key in env_keys}
+        try:
+            os.environ["APP_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
+            os.environ["BOT_TOKEN"] = "123456:TEST_TOKEN"
+            os.environ["ADMIN_IDS"] = "12345"
+            save_native_panel_instance(
+                self.db_path, os.environ["APP_ENCRYPTION_KEY"],
+                instance_id="marzban-native", name="Marzban Native",
+                panel_type="marzban", base_url="https://marzban.example",
+                username="api-user", password="api-secret",
+                plan_map={"native-vless": {
+                    "protocol": "vless", "proxies": {"vless": {}},
+                    "inbounds": {"vless": ["VLESS TCP REALITY"]},
+                }},
+            )
+            response = self.client.post("/plans/add-native", data={
+                "_csrf": self.csrf, "plan_code": "native-vless", "protocol": "vless",
+                "volume_gb": "30", "months": "2", "price": "250000",
+                "description": "Native mapped plan", "show_description": "1",
+            })
+            self.assertEqual(response.status_code, 302)
+            with sqlite3.connect(self.db_path) as db:
+                row = db.execute(
+                    "SELECT protocol,inbound_id,volume_gb,months,price,description "
+                    "FROM plans WHERE code='native-vless'"
+                ).fetchone()
+            self.assertEqual(row, ("vless", 0, 30, 2, 250000, "Native mapped plan"))
+        finally:
+            for key, value in old.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
     def test_plan_update_is_persisted(self):
         response = self.client.post("/plans/basic", data={
             "_csrf": self.csrf, "price": "250000", "enabled": "0",
