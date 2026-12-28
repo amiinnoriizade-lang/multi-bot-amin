@@ -189,17 +189,17 @@ class TestWebAdmin(unittest.TestCase):
                 }},
             )
             response = self.client.post("/plans/add-native", data={
-                "_csrf": self.csrf, "plan_code": "native-vless", "protocol": "vless",
-                "volume_gb": "30", "months": "2", "price": "250000",
+                "_csrf": self.csrf, "code": "marzban-store-vless", "native_mapping": "marzban-native|native-vless",
+                "protocol": "vless", "volume_gb": "30", "months": "2", "price": "250000",
                 "description": "Native mapped plan", "show_description": "1",
             })
             self.assertEqual(response.status_code, 302)
             with sqlite3.connect(self.db_path) as db:
                 row = db.execute(
-                    "SELECT protocol,inbound_id,volume_gb,months,price,description "
-                    "FROM plans WHERE code='native-vless'"
+                    "SELECT protocol,inbound_id,volume_gb,months,price,description,native_panel_instance_id,native_plan_code "
+                    "FROM plans WHERE code='marzban-store-vless'"
                 ).fetchone()
-            self.assertEqual(row, ("vless", 0, 30, 2, 250000, "Native mapped plan"))
+            self.assertEqual(row, ("vless", 0, 30, 2, 250000, "Native mapped plan", "marzban-native", "native-vless"))
         finally:
             for key, value in old.items():
                 if value is None:
