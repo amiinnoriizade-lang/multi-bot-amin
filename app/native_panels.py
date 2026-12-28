@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 
 from .security import SecretBox
 
-SUPPORTED_NATIVE_PANEL_TYPES = frozenset({"pasarguard"})
+SUPPORTED_NATIVE_PANEL_TYPES = frozenset({"pasarguard", "marzban"})
 _INSTANCE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
 
@@ -61,6 +61,9 @@ def _validate_instance(instance_id: str, name: str, panel_type: str,
     if panel_type == "pasarguard":
         from .pasarguard_sales import load_pasarguard_plan_map
         load_pasarguard_plan_map(json.dumps(plan_map))
+    elif panel_type == "marzban":
+        from .marzban_sales import load_marzban_plan_map
+        load_marzban_plan_map(json.dumps(plan_map))
     return instance_id, name, panel_type, base_url, username
 
 
@@ -161,10 +164,17 @@ def resolve_native_plan(path: str, encryption_key: str, plan_code: str,
     for instance in list_native_panel_instances(path):
         if not instance["enabled"] or plan_code not in instance["plan_map"]:
             continue
-        from .pasarguard_sales import load_pasarguard_plan_map
-        parsed = load_pasarguard_plan_map(json.dumps(instance["plan_map"]))
-        plan = parsed[plan_code]
-        if plan.protocol != str(protocol).strip().lower():
+        if instance["panel_type"] == "pasarguard":
+            from .pasarguard_sales import load_pasarguard_plan_map
+            parsed = load_pasarguard_plan_map(json.dumps(instance["plan_map"]))
+            mapped_protocol = parsed[plan_code].protocol
+        elif instance["panel_type"] == "marzban":
+            from .marzban_sales import load_marzban_plan_map
+            parsed = load_marzban_plan_map(json.dumps(instance["plan_map"]))
+            mapped_protocol = parsed[plan_code]["protocol"]
+        else:
+            raise ValueError(f"Native panel driver {instance['panel_type']!r} is not implemented.")
+        if mapped_protocol != str(protocol).strip().lower():
             raise ValueError(f"Plan {plan_code} protocol does not match native panel instance {instance['instance_id']}.")
         matches.append(instance)
     if len(matches) > 1:
@@ -182,19 +192,30 @@ def build_native_panel_adapter(path: str, encryption_key: str, instance_id: str)
     )
     if instance is None:
         raise ValueError(f"Native panel instance {instance_id!r} was not found.")
-    if instance["panel_type"] != "pasarguard":
-        raise ValueError(
-            f"Native panel driver {instance['panel_type']!r} is not implemented."
+    if instance["panel_type"] == "pasarguard":
+        from .panels.pasarguard import PasarGuardClient
+        from .pasarguard_sales import PasarGuardSalesAdapter, load_pasarguard_plan_map
+        client = PasarGuardClient(
+            instance["base_url"], instance["username"], instance["password"],
+            verify_tls=True,
         )
-    from .panels.pasarguard import PasarGuardClient
-    from .pasarguard_sales import PasarGuardSalesAdapter, load_pasarguard_plan_map
-    client = PasarGuardClient(
-        instance["base_url"], instance["username"], instance["password"],
-        verify_tls=True,
-    )
-    adapter = PasarGuardSalesAdapter(
-        client, load_pasarguard_plan_map(
-            json.dumps(instance["plan_map"], ensure_ascii=False)
+        adapter = PasarGuardSalesAdapter(
+            client, load_pasarguard_plan_map(
+                json.dumps(instance["plan_map"], ensure_ascii=False)
+            )
         )
-    )
+    elif instance["panel_type"] == "marzban":
+        from .panels.marzban import MarzbanClient
+        from .marzban_sales import MarzbanSalesAdapter, load_marzban_plan_map
+        client = MarzbanClient(
+            instance["base_url"], instance["username"], instance["password"],
+            verify_tls=True,
+        )
+        adapter = MarzbanSalesAdapter(
+            client, load_marzban_plan_map(
+                json.dumps(instance["plan_map"], ensure_ascii=False)
+            )
+        )
+    else:
+        raise ValueError(f"Native panel driver {instance['panel_type']!r} is not implemented.")
     return instance, client, adapter
