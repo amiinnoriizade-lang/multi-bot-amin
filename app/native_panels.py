@@ -61,8 +61,12 @@ def _validate_instance(instance_id: str, name: str, panel_type: str,
         _ = parsed.port
     except ValueError as exc:
         raise ValueError("Native panel URL contains an invalid port.") from exc
-    if not isinstance(plan_map, dict) or not plan_map:
-        raise ValueError("Each native panel instance needs a non-empty plan map.")
+    if not isinstance(plan_map, dict):
+        raise ValueError("Native panel plan map must be a JSON object.")
+    # Empty maps are valid during installation; the panel can be connected first
+    # and its real protocol/group/inbound mapping configured later in the web admin.
+    if not plan_map:
+        return instance_id, name, panel_type, base_url, username
     if panel_type == "pasarguard":
         from .pasarguard_sales import load_pasarguard_plan_map
         load_pasarguard_plan_map(json.dumps(plan_map))
