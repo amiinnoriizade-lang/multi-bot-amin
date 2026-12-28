@@ -256,3 +256,33 @@ class TestNativePanelRegistry(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_native_order_snapshots_exact_instance_and_provider_plan_code(self):
+        import asyncio
+        from app.db import add_order, connect, init_db
+
+        async def go():
+            await init_db(self.path, [])
+            self.save("pg-east", "PasarGuard East")
+            self.save("pg-west", "PasarGuard West")
+            async with connect(self.path) as db:
+                await db.execute(
+                    """INSERT INTO plans
+                    (code,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,
+                     volume_gb,months,price,enabled,transport)
+                    VALUES('west-store','vless',0,NULL,'pg-west','native-vless',10,1,100,1,'udp')"""
+                )
+                await db.commit()
+            order_id, _ = await add_order(
+                self.path, 7001, "west-store", "native-west-user", 0
+            )
+            async with connect(self.path) as db:
+                row = await (await db.execute(
+                    "SELECT native_panel_instance_id,native_plan_code FROM orders WHERE id=?",
+                    (order_id,),
+                )).fetchone()
+            self.assertEqual(row["native_panel_instance_id"], "pg-west")
+            self.assertEqual(row["native_plan_code"], "native-vless")
+
+        asyncio.run(go())
+
