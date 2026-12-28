@@ -14,7 +14,7 @@
 - This is not real-server staging or production compatibility verification.
 
 ### Tests
-- Latest completed CI for the route foundation and plan reassignment passed 462 tests; subsequent fail-closed allowlist and API-outage handling changes are awaiting their own final CI result.
+- Final CI for the route foundation, plan reassignment, fail-closed allowlist handling and API-outage handling passed 462 tests on the current development branch.
 
 ## [0.13.1] - 2026-12-28
 
