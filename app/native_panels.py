@@ -1,0 +1,175 @@
+"""Encrypted registry for independently configured native panel instances.
+
+Only drivers with a real implementation may be registered. The initial native
+registry intentionally enables PasarGuard only; adding a new type requires its
+own tested client/adapter and must not silently fall back to another driver.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from typing import Any
+from urllib.parse import urlparse
+
+from .security import SecretBox
+
+SUPPORTED_NATIVE_PANEL_TYPES = frozenset({"pasarguard"})
+_INSTANCE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+
+def ensure_schema(conn) -> None:
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS native_panel_instances (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            instance_id TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            name TEXT NOT NULL,
+            panel_type TEXT NOT NULL,
+            base_url TEXT NOT NULL,
+            username TEXT NOT NULL,
+            password_enc TEXT NOT NULL,
+            verify_tls INTEGER NOT NULL DEFAULT 1 CHECK(verify_tls IN (0,1)),
+            enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+            plan_map_json TEXT NOT NULL DEFAULT '{}',
+            settings_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_native_panel_instances_type_enabled ON native_panel_instances(panel_type,enabled,id)")
+
+
+def _validate_instance(instance_id: str, name: str, panel_type: str,
+                       base_url: str, username: str, password: str,
+                       plan_map: dict[str, Any]) -> tuple[str, str, str, str, str]:
+    instance_id = str(instance_id).strip()
+    name = " ".join(str(name).split())[:80]
+    panel_type = str(panel_type).strip().lower()
+    base_url = str(base_url).strip().rstrip("/")
+    username = str(username).strip()
+    if not _INSTANCE_ID.fullmatch(instance_id):
+        raise ValueError("instance_id must be 1-64 safe letters, digits, dot, underscore or hyphen.")
+    if not name or not username or not password:
+        raise ValueError("Panel name, username and password are required.")
+    if panel_type not in SUPPORTED_NATIVE_PANEL_TYPES:
+        raise ValueError(f"Native panel driver {panel_type!r} is not implemented and cannot be registered.")
+    parsed = urlparse(base_url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("Native panel URL must be HTTPS and must not embed credentials.")
+    if not isinstance(plan_map, dict) or not plan_map:
+        raise ValueError("Each native panel instance needs a non-empty plan map.")
+    if panel_type == "pasarguard":
+        from .pasarguard_sales import load_pasarguard_plan_map
+        load_pasarguard_plan_map(json.dumps(plan_map))
+    return instance_id, name, panel_type, base_url, username
+
+
+def save_native_panel_instance(path: str, encryption_key: str, *,
+        instance_id: str, name: str, panel_type: str, base_url: str,
+        username: str, password: str, plan_map: dict[str, Any],
+        verify_tls: bool = True, enabled: bool = True,
+        panel_row_id: int | None = None) -> int:
+    values = _validate_instance(instance_id, name, panel_type, base_url,
+                                username, password, plan_map)
+    if not verify_tls:
+        raise ValueError("TLS verification cannot be disabled for native panel instances.")
+    import sqlite3
+    with sqlite3.connect(path) as conn:
+        conn.row_factory = sqlite3.Row
+        ensure_schema(conn)
+        if panel_row_id is not None:
+            current = conn.execute("SELECT instance_id FROM native_panel_instances WHERE id=?",
+                                   (int(panel_row_id),)).fetchone()
+            if current is None:
+                raise ValueError("Native panel instance not found.")
+            if current["instance_id"].casefold() != values[0].casefold():
+                raise ValueError("Instance IDs are immutable; create a new instance instead.")
+            conn.execute("""
+                UPDATE native_panel_instances SET name=?,panel_type=?,base_url=?,username=?,
+                    password_enc=?,verify_tls=1,enabled=?,plan_map_json=?,
+                    updated_at=CURRENT_TIMESTAMP WHERE id=?
+            """, (values[1], values[2], values[3], values[4],
+                  SecretBox(encryption_key).enc(password), int(bool(enabled)),
+                  json.dumps(plan_map, ensure_ascii=False, sort_keys=True), int(panel_row_id)))
+            row_id = int(panel_row_id)
+        else:
+            cur = conn.execute("""
+                INSERT INTO native_panel_instances
+                    (instance_id,name,panel_type,base_url,username,password_enc,
+                     verify_tls,enabled,plan_map_json)
+                VALUES(?,?,?,?,?,?,1,?,?)
+            """, (values[0], values[1], values[2], values[3], values[4],
+                  SecretBox(encryption_key).enc(password), int(bool(enabled)),
+                  json.dumps(plan_map, ensure_ascii=False, sort_keys=True)))
+            row_id = int(cur.lastrowid)
+        conn.commit()
+        return row_id
+
+
+def list_native_panel_instances(path: str) -> list[dict[str, Any]]:
+    with sqlite3.connect(path) as conn:
+        conn.row_factory = sqlite3.Row
+        ensure_schema(conn)
+        rows = conn.execute("""
+            SELECT id,instance_id,name,panel_type,base_url,username,verify_tls,
+                   enabled,plan_map_json,created_at,updated_at
+            FROM native_panel_instances ORDER BY id
+        """).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["plan_map"] = json.loads(item.pop("plan_map_json"))
+        result.append(item)
+    return result
+
+
+def get_native_panel_instance(path: str, encryption_key: str,
+                              instance_id: str, *, include_secret: bool = False) -> dict[str, Any] | None:
+    with sqlite3.connect(path) as conn:
+        conn.row_factory = sqlite3.Row
+        ensure_schema(conn)
+        row = conn.execute("SELECT * FROM native_panel_instances WHERE instance_id=?",
+                           (str(instance_id),)).fetchone()
+    if row is None:
+        return None
+    item = dict(row)
+    if not item["enabled"]:
+        raise ValueError("Native panel instance is disabled.")
+    item["plan_map"] = json.loads(item.pop("plan_map_json"))
+    item["settings"] = json.loads(item.pop("settings_json"))
+    encrypted = item.pop("password_enc")
+    if include_secret:
+        item["password"] = SecretBox(encryption_key).dec(encrypted)
+    return item
+
+
+def set_native_panel_instance_enabled(path: str, instance_id: str, enabled: bool) -> bool:
+    with sqlite3.connect(path) as conn:
+        ensure_schema(conn)
+        cur = conn.execute("""
+            UPDATE native_panel_instances SET enabled=?,updated_at=CURRENT_TIMESTAMP
+            WHERE instance_id=?
+        """, (int(bool(enabled)), str(instance_id)))
+        conn.commit()
+        return cur.rowcount == 1
+
+
+def resolve_native_plan(path: str, encryption_key: str, plan_code: str,
+                        protocol: str) -> dict[str, Any] | None:
+    """Return exactly one enabled instance mapping; ambiguity fails closed."""
+    matches = []
+    for instance in list_native_panel_instances(path):
+        if not instance["enabled"] or plan_code not in instance["plan_map"]:
+            continue
+        from .pasarguard_sales import load_pasarguard_plan_map
+        parsed = load_pasarguard_plan_map(json.dumps(instance["plan_map"]))
+        plan = parsed[plan_code]
+        if plan.protocol != str(protocol).strip().lower():
+            raise ValueError(f"Plan {plan_code} protocol does not match native panel instance {instance['instance_id']}.")
+        matches.append(instance)
+    if len(matches) > 1:
+        raise ValueError(f"Plan {plan_code} is mapped to more than one enabled native panel instance.")
+    if not matches:
+        return None
+    return get_native_panel_instance(path, encryption_key, matches[0]["instance_id"],
+                                     include_secret=True)

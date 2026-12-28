@@ -1,0 +1,90 @@
+import os
+import tempfile
+import unittest
+
+from cryptography.fernet import Fernet
+
+from app.native_panels import (
+    get_native_panel_instance, list_native_panel_instances,
+    resolve_native_plan, save_native_panel_instance,
+    set_native_panel_instance_enabled,
+)
+
+
+class TestNativePanelRegistry(unittest.TestCase):
+    def setUp(self):
+        fd, self.path = tempfile.mkstemp(suffix=".sqlite3")
+        os.close(fd)
+        self.key = Fernet.generate_key().decode()
+        self.plan = {
+            "native-vless": {
+                "protocol": "vless", "group_ids": [4],
+                "proxy_settings": {"vless": {}},
+            }
+        }
+
+    def tearDown(self):
+        os.unlink(self.path)
+
+    def save(self, instance_id="pg-east", name="PasarGuard East", plan=None):
+        return save_native_panel_instance(
+            self.path, self.key, instance_id=instance_id, name=name,
+            panel_type="pasarguard", base_url=f"https://{instance_id}.example",
+            username="api-user", password="do-not-store-plain",
+            plan_map=plan or self.plan,
+        )
+
+    def test_password_is_encrypted_and_not_returned_by_listing(self):
+        row_id = self.save()
+        row = list_native_panel_instances(self.path)[0]
+        self.assertEqual(row["id"], row_id)
+        self.assertNotIn("password", row)
+        self.assertNotIn("do-not-store-plain", str(row))
+        full = get_native_panel_instance(self.path, self.key, "pg-east", include_secret=True)
+        self.assertEqual(full["password"], "do-not-store-plain")
+
+    def test_plan_routes_to_exact_instance(self):
+        self.save()
+        row = resolve_native_plan(self.path, self.key, "native-vless", "vless")
+        self.assertEqual(row["instance_id"], "pg-east")
+        self.assertEqual(row["base_url"], "https://pg-east.example")
+
+    def test_duplicate_plan_mapping_fails_closed(self):
+        self.save()
+        self.save("pg-west", "PasarGuard West")
+        with self.assertRaisesRegex(ValueError, "more than one"):
+            resolve_native_plan(self.path, self.key, "native-vless", "vless")
+
+    def test_protocol_mismatch_fails_closed(self):
+        self.save()
+        with self.assertRaisesRegex(ValueError, "protocol"):
+            resolve_native_plan(self.path, self.key, "native-vless", "vmess")
+
+    def test_disable_removes_instance_from_routing(self):
+        self.save()
+        self.assertTrue(set_native_panel_instance_enabled(self.path, "pg-east", False))
+        self.assertIsNone(resolve_native_plan(self.path, self.key, "native-vless", "vless"))
+        with self.assertRaisesRegex(ValueError, "disabled"):
+            get_native_panel_instance(self.path, self.key, "pg-east", include_secret=True)
+
+    def test_unimplemented_driver_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "not implemented"):
+            save_native_panel_instance(
+                self.path, self.key, instance_id="marzban-a", name="Marzban",
+                panel_type="marzban", base_url="https://marzban.example",
+                username="api-user", password="secret", plan_map=self.plan,
+            )
+
+    def test_instance_id_is_immutable_on_update(self):
+        row_id = self.save()
+        with self.assertRaisesRegex(ValueError, "immutable"):
+            save_native_panel_instance(
+                self.path, self.key, panel_row_id=row_id, instance_id="pg-west",
+                name="Renamed", panel_type="pasarguard",
+                base_url="https://pg-west.example", username="api-user",
+                password="secret", plan_map=self.plan,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

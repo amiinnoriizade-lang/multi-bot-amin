@@ -1,3 +1,13 @@
+## [0.7.8] - 2026-12-28
+### Added
+- Added an encrypted native panel instance registry with independent credentials, immutable instance IDs, per-instance plan maps and enable/disable controls.
+- Added exact plan-to-instance resolution with fail-closed duplicate and protocol mismatch handling.
+### Safety
+- Only the implemented PasarGuard driver can be registered; unsupported panel types are rejected.
+- Registry is foundation-only in this release and is not yet wired into live order provisioning or existing-account mutations.
+### Tests
+- Added coverage for encrypted secrets, exact routing, ambiguous mappings, protocol mismatch, disabled instances and immutable instance IDs.
+
 ## [0.7.6] - 2026-12-28
 ### Tests
 - Added Flask route tests for the admin-only panel-operation inspection page, including safe rendering of unresolved summaries and unauthenticated access denial.
