@@ -71,9 +71,29 @@ class TestNativePanelRegistry(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not implemented"):
             save_native_panel_instance(
                 self.path, self.key, instance_id="marzban-a", name="Marzban",
-                panel_type="marzban", base_url="https://marzban.example",
+                panel_type="hiddify", base_url="https://hiddify.example",
                 username="api-user", password="secret", plan_map=self.plan,
             )
+
+    def test_marzban_instance_uses_its_own_plan_schema_and_resolves(self):
+        plan = {
+            "marz-vless": {
+                "protocol": "vless",
+                "proxies": {"vless": {}},
+                "inbounds": {"vless": ["VLESS TCP REALITY"]},
+                "data_limit_reset_strategy": "no_reset",
+            }
+        }
+        save_native_panel_instance(
+            self.path, self.key, instance_id="marzban-east",
+            name="Marzban East", panel_type="marzban",
+            base_url="https://marzban.example", username="api-user",
+            password="marzban-secret", plan_map=plan,
+        )
+        resolved = resolve_native_plan(self.path, self.key, "marz-vless", "vless")
+        self.assertEqual(resolved["instance_id"], "marzban-east")
+        self.assertEqual(resolved["panel_type"], "marzban")
+        self.assertEqual(resolved["password"], "marzban-secret")
 
     def test_instance_id_is_immutable_on_update(self):
         row_id = self.save()
