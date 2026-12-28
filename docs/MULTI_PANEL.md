@@ -12,7 +12,8 @@ Multi-Bot is a standalone fork of the AminUI sales-bot foundation. The existing 
 | Alireza X-UI | X-UI compatible | Compatibility must be checked against the exact release. |
 | PasarGuard | Native API driver (staging required) | Per-instance credentials, plan mapping, subscriptions, quota, renewal and account lifecycle. |
 | Marzban | Native API driver (staging required) | Per-instance credentials, explicit protocol/inbound mapping, subscriptions, quota, renewal and account lifecycle. |
-| Marzneshin | Native API driver (staging required) | Per-instance credentials, service-ID mapping, subscription URLs, quota, expiry and account lifecycle. |\n| Remnawave | Native API driver (staging required) | v3.4.11 JWT login, numeric user IDs, squad mapping, subscription URLs, traffic limits and expiry.
+| Marzneshin | Native API driver (staging required) | Per-instance credentials, service-ID mapping, subscription URLs, quota, expiry and account lifecycle. |
+| Remnawave | Native API driver (staging required) | v3.4.11 JWT login, numeric user IDs, squad mapping, subscription URLs, traffic limits and expiry.
 
 ## Planned, not yet enabled
 
