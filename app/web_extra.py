@@ -704,12 +704,13 @@ def dynamic_service_admin():
         except (TypeError,ValueError): port=0
         enabled=item.get("enable") in (True,1,"1")
         normalized.append({"id":iid,"protocol":proto,"port":port,
-                           "remark":str(item.get("remark") or "")[:100],"enable":enabled})
+                           "remark":str(item.get("remark") or "")[:100],"enable":enabled,
+                           "_panel_id":item.get("_panel_id"),"_panel_name":str(item.get("_panel_name") or "پیش‌فرض")})
     saleable=[x for x in normalized if x["enable"] and x["protocol"] in SUPPORTED_PLAN_PROTOCOLS]
     add_options=''.join(
-        f'<option value="{x["id"]}" data-protocol="{escape(x["protocol"],quote=True)}" '
+        f'<option value="{int(x.get("_panel_id") or 0)}:{x["id"]}" data-panel="{int(x.get("_panel_id") or 0)}" data-protocol="{escape(x["protocol"],quote=True)}" '
         f'{" " if x["enable"] and x["protocol"] in SUPPORTED_PLAN_PROTOCOLS else "disabled "}>'
-        f'#{x["id"]} · {escape(x["protocol"].upper())} · {x["port"]} · {escape(x["remark"] or "بدون توضیح")}'
+        f'{escape(x.get("_panel_name") or "پیش‌فرض")} · Inbound #{x["id"]} · {escape(x["protocol"].upper())} · {x["port"]} · {escape(x["remark"] or "بدون توضیح")}'
         f'{" · غیرفعال" if not x["enable"] else ""}'
         f'{" · هنوز قابل فروش نیست" if x["protocol"] not in SUPPORTED_PLAN_PROTOCOLS else ""}</option>'
         for x in normalized)
@@ -792,7 +793,14 @@ def dynamic_service_add():
     import re
     try:
         code=request.form.get("code","").strip()
-        inbound_id=int(request.form.get("inbound_id",""))
+        raw_inbound=request.form.get("inbound_id","").strip()
+        if ":" in raw_inbound:
+            raw_panel_id,raw_inbound_id=raw_inbound.split(":",1)
+            panel_id=int(raw_panel_id)
+            inbound_id=int(raw_inbound_id)
+        else:
+            panel_id=None
+            inbound_id=int(raw_inbound)
         rate=int(request.form.get("rate","")); months=int(request.form.get("months",""))
         minimum=int(request.form.get("min_gb","")); maximum=int(request.form.get("max_gb",""))
         discount_from=int(request.form.get("discount_from_gb",0) or 0); discount_rate=int(request.form.get("discount_rate",0) or 0)
@@ -803,13 +811,18 @@ def dynamic_service_add():
         if not (1<=rate<=10000000 and 1<=months<=36 and 1<=minimum<=1000 and (maximum==0 or minimum<=maximum<=1000) and 0<=discount_from<=10000 and ((discount_from==0 and discount_rate==0) or (discount_from>0 and 1<=discount_rate<rate))): raise ValueError("مقادیر قیمت، مدت، حجم یا تخفیف نامعتبر است.")
         if transport not in ("tcp","udp"): raise ValueError("نوع انتقال نامعتبر است.")
         from .web import live_plan_inbounds, saleable_inbounds
-        selected=next((x for x in saleable_inbounds(live_plan_inbounds()) if x["id"]==inbound_id),None)
-        if not selected: raise ValueError("Inbound انتخابی در پنل فعال نیست یا موتور فروش فعلی از آن پشتیبانی نمی‌کند.")
+        candidates=[x for x in saleable_inbounds(live_plan_inbounds()) if x["id"]==inbound_id and
+                    (panel_id is None or int(x.get("_panel_id") or 0)==panel_id)]
+        if panel_id is None and len(candidates)>1:
+            raise ValueError("این شماره Inbound در چند پنل وجود دارد؛ پنل دقیق را انتخاب کنید.")
+        selected=candidates[0] if candidates else None
+        if not selected: raise ValueError("Inbound انتخابی در پنل انتخابی فعال نیست یا موتور فروش فعلی از آن پشتیبانی نمی‌کند.")
+        panel_id=int(selected.get("_panel_id") or 0)
         if selected["protocol"]!="openvpn": transport="udp"
         with closing(db()) as c:
             _ensure_dynamic_service_description(c)
-            c.execute("INSERT INTO dynamic_services(code,protocol,inbound_id,months,rate,min_gb,max_gb,enabled,transport,description,discount_from_gb,discount_rate) VALUES(?,?,?,?,?,?,?,1,?,?,?,?)",
-                      (code,selected["protocol"],inbound_id,months,rate,minimum,maximum,transport,description,discount_from,discount_rate))
+            c.execute("INSERT INTO dynamic_services(code,protocol,inbound_id,panel_id,months,rate,min_gb,max_gb,enabled,transport,description,discount_from_gb,discount_rate) VALUES(?,?,?,?,?,?,?,?,1,?,?,?,?)",
+                      (code,selected["protocol"],inbound_id,panel_id,months,rate,minimum,maximum,transport,description,discount_from,discount_rate))
             c.commit()
         _audit("service.create",f"dynamic service {code} created")
         flash("سرویس حجمی جدید اضافه شد.")
@@ -830,7 +843,15 @@ def dynamic_service_update(code):
         rate=int(request.form["rate"]); months=int(request.form["months"])
         minimum=int(request.form["min_gb"]); maximum=int(request.form["max_gb"])
         discount_from=int(request.form.get("discount_from_gb",0) or 0); discount_rate=int(request.form.get("discount_rate",0) or 0)
-        enabled=int(request.form["enabled"]); inbound_id=int(request.form["inbound_id"])
+        enabled=int(request.form["enabled"])
+        raw_inbound=request.form["inbound_id"].strip()
+        if ":" in raw_inbound:
+            raw_panel_id,raw_inbound_id=raw_inbound.split(":",1)
+            panel_id=int(raw_panel_id)
+            inbound_id=int(raw_inbound_id)
+        else:
+            panel_id=None
+            inbound_id=int(raw_inbound)
         description=request.form.get("description","").strip()
         if len(description)>1000: raise ValueError()
         transport=request.form.get("transport","udp")
@@ -842,13 +863,18 @@ def dynamic_service_update(code):
             old=c.execute("SELECT protocol FROM dynamic_services WHERE code=?",(code,)).fetchone()
         if not old: abort(404)
         from .web import live_plan_inbounds, saleable_inbounds
-        selected=next((x for x in saleable_inbounds(live_plan_inbounds()) if x["id"]==inbound_id),None)
+        candidates=[x for x in saleable_inbounds(live_plan_inbounds()) if x["id"]==inbound_id and
+                    (panel_id is None or int(x.get("_panel_id") or 0)==panel_id)]
+        if panel_id is None and len(candidates)>1:
+            raise ValueError("این شماره Inbound در چند پنل وجود دارد؛ پنل دقیق را انتخاب کنید.")
+        selected=candidates[0] if candidates else None
         if not selected or selected["protocol"]!=old["protocol"]:
-            raise ValueError("Inbound باید فعال و هم‌پروتکل با سرویس باشد.")
+            raise ValueError("Inbound باید در پنل انتخابی فعال و هم‌پروتکل با سرویس باشد.")
+        panel_id=int(selected.get("_panel_id") or 0)
         if old["protocol"]!="openvpn": transport="udp"
         with closing(db()) as c:
-            cur=c.execute("UPDATE dynamic_services SET inbound_id=?,rate=?,months=?,min_gb=?,max_gb=?,enabled=?,transport=?,description=?,discount_from_gb=?,discount_rate=? WHERE code=?",
-                          (inbound_id,rate,months,minimum,maximum,enabled,transport,description,discount_from,discount_rate,code))
+            cur=c.execute("UPDATE dynamic_services SET inbound_id=?,panel_id=?,rate=?,months=?,min_gb=?,max_gb=?,enabled=?,transport=?,description=?,discount_from_gb=?,discount_rate=? WHERE code=?",
+                          (inbound_id,panel_id,rate,months,minimum,maximum,enabled,transport,description,discount_from,discount_rate,code))
             c.commit()
         if not cur.rowcount: abort(404)
         _audit("service.update",f"dynamic service {code} updated")
