@@ -104,3 +104,32 @@ class TestRepresentativePanelRouting(unittest.TestCase):
             conn.commit()
         with self.assertRaisesRegex(ValueError, "پیدا نشد"):
             panel_for_representative(self.cfg, self.rep_id)
+
+
+    def test_existing_representative_links_migrate_to_legacy_panel_zero(self):
+        fd, legacy_path = tempfile.mkstemp(suffix=".sqlite3")
+        os.close(fd)
+        try:
+            with sqlite3.connect(legacy_path) as conn:
+                conn.execute("""CREATE TABLE representative_vpnui_links (
+                    representative_id INTEGER PRIMARY KEY,
+                    vpnui_username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    password_enc TEXT NOT NULL,
+                    verified_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )""")
+                conn.execute(
+                    "INSERT INTO representative_vpnui_links(representative_id,vpnui_username,password_enc) VALUES(1,'old-reseller','encrypted')"
+                )
+                ensure_schema(conn)
+                columns = {row[1] for row in conn.execute(
+                    "PRAGMA table_info(representative_vpnui_links)"
+                )}
+                self.assertIn("panel_id", columns)
+                row = conn.execute(
+                    "SELECT vpnui_username,panel_id FROM representative_vpnui_links WHERE representative_id=1"
+                ).fetchone()
+                self.assertEqual(row, ("old-reseller", 0))
+        finally:
+            os.unlink(legacy_path)
