@@ -85,7 +85,7 @@ Mapped new orders now resolve their plan against the encrypted native instance r
 
 ### Native Marzban driver (0.8.0)
 
-The Marzban driver is a separate implementation and does not reuse X-UI or PasarGuard payloads. It uses OAuth2 password authentication at `POST /api/admin/token`, native user routes `POST /api/user`, `GET /api/user/{username}`, `PUT /api/user/{username}` and `DELETE /api/user/{username}`. Usernames are validated and URL-encoded. The plan map must explicitly define the protocol's proxy settings and at least one inbound tag; implicit "all inbounds" is intentionally rejected.
+The Marzban driver is a separate implementation and does not reuse X-UI or PasarGuard payloads. It uses OAuth2 password authentication at `POST /api/admin/token`, native user routes `POST /api/user`, `GET /api/user/{username}`, `PUT /api/user/{username}` and `DELETE /api/user/{username}`. Usernames are validated and URL-encoded. The plan map must explicitly define the protocol's proxy settings and at least one inbound tag; implicit "all inbounds" and periodic quota-reset strategies are intentionally rejected so top-ups have predictable cumulative-quota semantics.
 
 Quota is stored in bytes. Top-up reads the current user, increases the configured data limit, then verifies that used traffic and expiry did not change. Renewal uses calendar-month expiry and verifies quota and used traffic remain unchanged. The adapter rejects finite top-ups for unlimited-quota users and rejects renewal for unlimited-expiry users rather than guessing a new expiry. Subscription URLs are taken only from Marzban's response/readback.
 
