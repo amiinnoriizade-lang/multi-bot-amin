@@ -11,15 +11,15 @@ Multi-Bot is a standalone fork of the AminUI sales-bot foundation. The existing 
 | 3X-UI | X-UI compatible | Uses the shared X-UI API contract; verify endpoints and features on the target version. |
 | Alireza X-UI | X-UI compatible | Compatibility must be checked against the exact release. |
 | PasarGuard | Native API driver (staging required) | Per-instance credentials, plan mapping, subscriptions, quota, renewal and account lifecycle. |
-| Marzban | Native API driver (staging required) | Per-instance credentials, explicit protocol/inbound mapping, subscriptions, quota, renewal and account lifecycle. |
+| Marzban | Native API driver (staging required) | Per-instance credentials, explicit protocol/inbound mapping, subscriptions, quota, renewal and account lifecycle. |\n| Marzneshin | Native API driver (staging required) | Per-instance credentials, service-ID mapping, subscription URLs, quota, expiry and account lifecycle. |
 
 ## Planned, not yet enabled
 
-PasarGuard and Marzban now have separate native REST clients and sales adapters behind the encrypted native panel-instance registry. Each configured instance has its own credentials and plan map. Orders resolve to exactly one enabled instance; account links persist the exact instance ID, and the same approval/action workflows are shared by Telegram and web admin. The drivers support native user creation, panel-issued subscription URLs, usage reads, quota top-ups, same-quota renewals, enable/disable and delete.
+PasarGuard, Marzban and Marzneshin now have separate native REST clients and sales adapters behind the encrypted native panel-instance registry. Each configured instance has its own credentials and plan map. Orders resolve to exactly one enabled instance; account links persist the exact instance ID, and the same approval/action workflows are shared by Telegram and web admin. The drivers support native user creation, panel-issued subscription URLs, usage reads, quota top-ups, same-quota renewals, enable/disable and delete.
 
 Neither native driver is selectable in the installer or marked production-ready. No real PasarGuard or Marzban staging instance has yet verified the end-to-end API contract. Native instances can be registered/edited in the web admin; Telegram admin can list, enable/disable and test authentication. Real staging remains a release gate. Unmapped plans continue through the existing VPN-UI/X-UI route. Representative orders mapped to a manager-owned native instance are rejected. Renewal preserves the existing quota; quota changes must use the separate top-up order. Do not use either driver in production until the exact panel release, credentials, proxy/group or inbound mapping, and interrupted-request recovery have been tested on staging.
 
-Marzneshin, Hiddify Manager, Remnawave, S-UI, Rebecca, WGDashboard, MikroTik RouterOS and IBSng remain roadmap-only. Their API/data models differ from X-UI. The installer does not offer them as working integrations, and the factory fails closed if one is selected manually.
+Hiddify Manager, Remnawave, S-UI, Rebecca, WGDashboard, MikroTik RouterOS and IBSng remain roadmap-only. Their API/data models differ from X-UI. The installer does not offer them as working integrations, and the factory fails closed if one is selected manually.
 
 ## Driver contract and safety
 
@@ -75,7 +75,7 @@ When the optional PasarGuard integration is enabled, **only plan codes explicitl
 
 ### Native panel instance registry (0.7.8)
 
-A separate encrypted `native_panel_instances` registry is available for independently credentialed native providers. Each record has an immutable instance ID, panel type, HTTPS endpoint, username, Fernet-encrypted password, enabled state and its own plan mapping. The registry accepts only the separately implemented PasarGuard and Marzban drivers; unimplemented panel types are rejected rather than being treated as compatible. Plan resolution is exact and fails closed if a plan is mapped to multiple enabled instances or the order protocol does not match. Disabling an instance removes it from new-order resolution but does not delete historical records or account ownership. The registry is now wired into order creation, renewals, top-ups, usage reads and enable/disable/delete operations. Historical single-instance PasarGuard accounts retain a narrow compatibility fallback only when their stored instance ID matches the configured legacy ID and no registry record exists.
+A separate encrypted `native_panel_instances` registry is available for independently credentialed native providers. Each record has an immutable instance ID, panel type, HTTPS endpoint, username, Fernet-encrypted password, enabled state and its own plan mapping. The registry accepts only the separately implemented PasarGuard, Marzban and Marzneshin drivers; unimplemented panel types are rejected rather than being treated as compatible. Plan resolution is exact and fails closed if a plan is mapped to multiple enabled instances or the order protocol does not match. Disabling an instance removes it from new-order resolution but does not delete historical records or account ownership. The registry is now wired into order creation, renewals, top-ups, usage reads and enable/disable/delete operations. Historical single-instance PasarGuard accounts retain a narrow compatibility fallback only when their stored instance ID matches the configured legacy ID and no registry record exists.
 
 
 ### Native instance routing integration (0.7.9)
@@ -95,3 +95,12 @@ This driver has API-contract unit tests using mocked HTTP responses. **This is n
 ### Native panel administration surfaces
 
 The web admin route `/native-panels` supports creating and editing an instance, replacing its API password (the old password is never shown), viewing non-secret metadata, enabling/disabling and testing API authentication. Instance ID, driver type and endpoint are immutable after creation so existing accounts cannot silently be redirected to another provider; create a new instance to connect another endpoint. The Telegram admin menu supports listing instances, opening details, toggling enabled state and testing API authentication. Telegram does not collect API passwords or raw plan-map JSON; those sensitive setup tasks remain in the authenticated web admin.
+
+
+### Native Marzneshin driver (0.9.0)
+
+Marzneshin has a separate native adapter; it does not reuse Marzban endpoints or payloads. The current upstream API uses admin username/password authentication at `POST /api/admins/token`, then user operations under `/api/users`. Its user model is service-oriented: each plan mapping must explicitly list numeric `service_ids` already configured in Marzneshin. A service determines the inbounds available to that user; Multi-Bot does not guess inbound tags or create services automatically.
+
+Plan maps require `protocol`, unique positive `service_ids`, `expire_strategy` (`fixed_date` or `never`) and `data_limit_reset_strategy=no_reset`. User creation uses the panel's native expiry model (`expire_date` for fixed-date users) and reads the real `subscription_url` from the API response. Top-up increases `data_limit` while checking used traffic and expiry are unchanged. Renewal extends fixed-date expiry by calendar months while checking quota and usage are unchanged. Unlimited-expiry accounts are not renewed; unlimited-quota accounts cannot receive a finite top-up through this operation.
+
+The web admin can register Marzneshin instances in the same encrypted registry as the other native drivers. This adapter currently has mocked API/lifecycle tests only. It is not production-ready until staging against the exact Marzneshin release verifies token auth, service permissions, user create/read/modify/enable/disable/delete, returned subscription URL, usage, quota, expiry, and interrupted-request recovery. Marzneshin is AGPL-3.0; Multi-Bot does not copy its implementation code, and any future code reuse must preserve license obligations.
