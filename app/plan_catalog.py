@@ -13,6 +13,10 @@ def ensure_plan_catalog_schema(conn):
         ("accounts", "representative_id", "INTEGER"),
         ("plans", "catalog_owner_representative_id", "INTEGER"),
         ("plans", "show_description", "INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1))"),
+        ("plans", "native_panel_instance_id", "TEXT"),
+        ("plans", "native_plan_code", "TEXT"),
+        ("orders", "native_panel_instance_id", "TEXT"),
+        ("orders", "native_plan_code", "TEXT"),
     )
     for table, column, definition in migrations:
         columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
