@@ -1,8 +1,8 @@
 """Encrypted registry for independently configured native panel instances.
 
-Only drivers with a real implementation may be registered. The initial native
-registry intentionally enables PasarGuard only; adding a new type requires its
-own tested client/adapter and must not silently fall back to another driver.
+Only drivers with a real implementation may be registered. PasarGuard and
+Marzban currently have separate native clients/adapters; adding another type
+requires its own tested client/adapter and must never fall back to another driver.
 """
 from __future__ import annotations
 
