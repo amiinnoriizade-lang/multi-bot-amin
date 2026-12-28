@@ -550,12 +550,20 @@ async def main():
    else:
     ps=await plans(cfg.database_path); p=next((x for x in ps if x['code']==data.get('plan')),None)
     if not p: await state.clear(); return await m.answer('پلن منقضی شده؛ دوباره از فروشگاه انتخاب کنید.')
-    iid=int(p['inbound_id'] or inbound(p['protocol']))
-    from .multi_vpnui import existing_usernames_for_route
+    from .native_panels import resolve_native_plan
+    native_route=resolve_native_plan(
+     cfg.database_path,cfg.encryption_key,p['code'],p['protocol'])
     sale_rep_id=(int(rep_context['id']) if rep_context else representative_for_bot(cfg.database_path,m.bot.id))
-    remote=await existing_usernames_for_route(
-     cfg,iid,panel_id=p.get('panel_id'),representative_id=sale_rep_id)
-    if name.casefold() in remote: return await m.answer('این نام در پنل استفاده شده؛ نام دیگری انتخاب کنید.')
+    if native_route:
+     if sale_rep_id is not None:
+      raise ValueError('فروش پلن Native از کاتالوگ نماینده هنوز به اتصال اختصاصی نماینده نگاشت نشده است؛ این پلن را از فروشگاه مدیر خریداری کنید.')
+     iid=0
+    else:
+     iid=int(p['inbound_id'] or inbound(p['protocol']))
+     from .multi_vpnui import existing_usernames_for_route
+     remote=await existing_usernames_for_route(
+      cfg,iid,panel_id=p.get('panel_id'),representative_id=sale_rep_id)
+     if name.casefold() in remote: return await m.answer('این نام در پنل استفاده شده؛ نام دیگری انتخاب کنید.')
     oid,plan=await add_order(cfg.database_path,m.from_user.id,p['code'],name,iid,code or None)
   except Exception as e:
    return await m.answer('ثبت سفارش انجام نشد: '+escape(str(e)[:250])+'\nاگر کد تخفیف اشتباه است، کد صحیح یا «بدون کد» را وارد کنید.')
