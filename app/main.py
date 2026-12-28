@@ -1344,9 +1344,9 @@ async def main():
    if a['status']!='deleted':
     buttons.append([('⛔ غیرفعال‌سازی' if a['status']=='active' else '🟢 فعال‌سازی',f"admin:acctoggle:{aid}")])
     buttons.append([('🗑 حذف از پنل VPN',f"admin:accdelete:{aid}")])
-    native_link=await get_panel_account_link(cfg.database_path,aid)
-    account_location=(f"اشتراک: <code>{escape(native_link['subscription_url'])}</code>" if native_link and native_link.get('subscription_url') else f"Inbound: {a['inbound_id']}")
-    return await c.message.answer(f"حساب {a['username']} | {protocol_display_label(a['protocol'])}\\nکاربر: {a['telegram_id']}\\nوضعیت: {a['status']}\\n{account_location}",reply_markup=kb(buttons+[[('⬅️ بازگشت','admin:accounts')]]))
+   native_link=await get_panel_account_link(cfg.database_path,aid)
+   account_location=(f"اشتراک: <code>{escape(native_link['subscription_url'])}</code>" if native_link and native_link.get('subscription_url') else f"Inbound: {a['inbound_id']}")
+   return await c.message.answer(f"حساب {a['username']} | {protocol_display_label(a['protocol'])}\\nکاربر: {a['telegram_id']}\\nوضعیت: {a['status']}\\n{account_location}",reply_markup=kb(buttons+[[('⬅️ بازگشت','admin:accounts')]]))
   if action.startswith('accdelete:'):
    try: aid=int(action.split(':',1)[1])
    except Exception: return await c.message.answer('شناسه حساب نامعتبر است.')
@@ -1357,10 +1357,10 @@ async def main():
    async with connect(cfg.database_path) as db:
     a=await (await db.execute('SELECT * FROM accounts WHERE id=?',(aid,))).fetchone()
    if not a: return await c.message.answer('حساب پیدا نشد.')
-    try:
-     target_action='delete' if action.startswith('accdeleteconfirm:') else ('enable' if a['status']!='active' else 'disable')
-     result=await _account_action_async(aid,target_action)
-     return await c.message.answer(result,reply_markup=kb([[('بازگشت به حساب','admin:acc:'+str(aid))],[('مدیریت حساب‌ها','admin:accounts')]]))
+   try:
+    target_action='delete' if action.startswith('accdeleteconfirm:') else ('enable' if a['status']!='active' else 'disable')
+    result=await _account_action_async(aid,target_action)
+    return await c.message.answer(result,reply_markup=kb([[('بازگشت به حساب','admin:acc:'+str(aid))],[('مدیریت حساب‌ها','admin:accounts')]]))
    except Exception as e:
     logging.exception('account management operation failed')
     return await c.message.answer('عملیات حساب ناموفق بود: '+escape(str(e)[:300]))

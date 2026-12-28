@@ -1,3 +1,6 @@
+## [0.6.6] - 2026-12-28
+### Fixed
+- Corrected indentation in the Telegram admin account detail and shared account-action callback after consolidating account management.
 ## [0.6.4] - 2026-12-28
 ### Added
 - Routed Telegram and web account enable/disable/delete actions through one shared service.
