@@ -926,17 +926,17 @@ async def main():
      provider_user=await pg_adapter.get_user(native_link['provider_user_id'])
      from .panel_status import normalize_native_account_status, native_status_label_fa, native_online_label_fa
      native_status=normalize_native_account_status(native_link['panel_type'],provider_user)
-     provider_state=f"\\nوضعیت واقعی پنل: {native_status_label_fa(native_status['status'])} | {native_online_label_fa(native_status['online'])}"
+     provider_state=f"\nوضعیت واقعی پنل: {native_status_label_fa(native_status['status'])} | {native_online_label_fa(native_status['online'])}"
      used=native_status['used_bytes']
      quota=native_status['limit_bytes']
      if used is not None:
-      usage=f"\\nمصرف: {used/1024**3:.2f} GB"
+      usage=f"\nمصرف: {used/1024**3:.2f} GB"
       if quota not in (None,0):
        left=max(0,quota-used)
        usage+=f" از {quota/1024**3:.2f} GB | باقی‌مانده: {left/1024**3:.2f} GB"
        topup_eligible=(int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000) and used>=quota)
     except Exception as e:
-     provider_state='\\nوضعیت واقعی پنل: نامشخص'
+     provider_state='\nوضعیت واقعی پنل: نامشخص'
      logging.warning('Native panel traffic lookup failed for account %s: %s',a['id'],e)
     finally:
      if pg_client is not None:
