@@ -1,0 +1,102 @@
+import asyncio
+import os
+import tempfile
+import unittest
+
+from app.db import connect, init_db
+from app.panel_accounts import (
+    begin_panel_operation,
+    bind_panel_account,
+    finish_panel_operation,
+    get_panel_account_link,
+)
+
+
+class TestPanelAccountJournal(unittest.TestCase):
+    def test_provider_mapping_is_persistent_and_scoped_to_panel_instance(self):
+        async def go():
+            path = tempfile.mktemp()
+            await init_db(path, [])
+            async with connect(path) as db:
+                cur = await db.execute("""
+                    INSERT INTO accounts
+                    (telegram_id,username,protocol,inbound_id,panel_identity,
+                     credential_enc,email,volume_gb,expiry_ms)
+                    VALUES(1,'nativeuser','vless',0,'pasarguard','enc',
+                           'nativeuser@example.invalid',5,0)
+                """)
+                account_id = cur.lastrowid
+                await db.commit()
+            await bind_panel_account(
+                path, account_id=account_id, panel_type="pasarguard",
+                panel_instance_id="primary", provider_user_id=42,
+                provider_username="nativeuser",
+                subscription_url="https://sub.example/s/abc",
+                group_ids=[7, 9], metadata={"hwid_limit": 2},
+            )
+            link = await get_panel_account_link(path, account_id)
+            self.assertEqual(link["provider_user_id"], "42")
+            self.assertEqual(link["group_ids"], [7, 9])
+            self.assertEqual(link["metadata"], {"hwid_limit": 2})
+            with self.assertRaises(ValueError):
+                await bind_panel_account(
+                    path, account_id=account_id, panel_type="pasarguard",
+                    panel_instance_id="primary", provider_user_id=43,
+                    provider_username="otheruser",
+                )
+            os.unlink(path)
+        asyncio.run(go())
+
+    def test_operation_journal_is_idempotent_and_serializes_mutations(self):
+        async def go():
+            path = tempfile.mktemp()
+            await init_db(path, [])
+            async with connect(path) as db:
+                cur = await db.execute("""
+                    INSERT INTO accounts
+                    (telegram_id,username,protocol,inbound_id,panel_identity,
+                     credential_enc,email,volume_gb,expiry_ms)
+                    VALUES(1,'journaluser','vless',0,'pasarguard','enc',
+                           'journaluser@example.invalid',5,0)
+                """)
+                account_id = cur.lastrowid
+                await db.commit()
+            first, created = await begin_panel_operation(
+                path, account_id=account_id, operation_type="topup",
+                idempotency_key="order:100:topup", request={"bytes": 1024},
+            )
+            self.assertTrue(created)
+            replay, created = await begin_panel_operation(
+                path, account_id=account_id, operation_type="topup",
+                idempotency_key="order:100:topup", request={"bytes": 1024},
+            )
+            self.assertFalse(created)
+            self.assertEqual(replay["id"], first["id"])
+            with self.assertRaises(RuntimeError):
+                await begin_panel_operation(
+                    path, account_id=account_id, operation_type="renewal",
+                    idempotency_key="order:101:renewal", request={"seconds": 86400},
+                )
+            self.assertTrue(await finish_panel_operation(
+                path, first["id"], status="unknown", error="timeout after write",
+            ))
+            with self.assertRaises(RuntimeError):
+                await begin_panel_operation(
+                    path, account_id=account_id, operation_type="topup",
+                    idempotency_key="order:102:topup", request={"bytes": 2048},
+                )
+            self.assertTrue(await finish_panel_operation(
+                path, first["id"], status="succeeded", result={"confirmed": True},
+            ))
+            next_op, created = await begin_panel_operation(
+                path, account_id=account_id, operation_type="renewal",
+                idempotency_key="order:103:renewal", request={"seconds": 86400},
+            )
+            self.assertTrue(created)
+            self.assertGreater(next_op["id"], first["id"])
+            os.unlink(path)
+        asyncio.run(go())
+
+
+if __name__ == "__main__":
+    unittest.main()

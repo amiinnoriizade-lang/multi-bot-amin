@@ -53,3 +53,15 @@ All notable changes to Multi-Bot are documented here.
 ### Safety
 - Subscription tokens are never fabricated by Multi-Bot; the URL must be returned by PasarGuard.
 - Quota changes remain read-then-write operations; external concurrent updates must be serialized by the sales/order layer before production use.
+
+## [0.3.0] - 2026-12-28
+
+### Added
+- Added durable provider-account mappings so native panel user IDs, usernames, subscription URLs, group assignments and provider metadata are stored separately from legacy X-UI account fields.
+- Added an idempotent panel-operation journal with per-account serialization for create, renewal, quota top-up and account-state mutations.
+- Added tests for provider identity uniqueness, panel-instance isolation, idempotent retries and unresolved-operation blocking.
+
+### Safety
+- These persistence primitives do not yet connect PasarGuard to payment/order provisioning or customer delivery.
+- A panel operation left in an unknown state blocks further mutations until reconciliation; this avoids blindly repeating a possibly successful remote write.
+- PasarGuard remains unavailable in the installer pending sales-flow integration and real-panel staging validation.

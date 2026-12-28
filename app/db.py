@@ -188,6 +188,8 @@ async def init_db(path,plans,inbounds=None):
  Path(path).parent.mkdir(parents=True,exist_ok=True)
  async with connect(path) as db:
   await db.executescript(SCHEMA)
+  from .panel_accounts import ensure_panel_account_schema
+  await ensure_panel_account_schema(db)
   # Add independent manual display order to each sales catalog.
   for table in ('plans','dynamic_services','representative_plans'):
    cols={r['name'] for r in await (await db.execute('PRAGMA table_info('+table+')')).fetchall()}
