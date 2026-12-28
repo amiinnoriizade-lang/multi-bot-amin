@@ -218,6 +218,20 @@ class TestWebAdmin(unittest.TestCase):
         self.assertEqual(row, (250000, 0, 25, 3))
 
     @patch("app.web.live_plan_inbounds", return_value=[
+        {"id": 4, "_panel_id": 11, "_panel_name": "East", "protocol": "vless", "port": 443, "enable": True},
+        {"id": 4, "_panel_id": 12, "_panel_name": "West", "protocol": "vless", "port": 443, "enable": True},
+    ])
+    def test_existing_plan_can_be_reassigned_to_exact_panel(self, _inbounds):
+        response = self.client.post("/plans/basic", data={
+            "_csrf": self.csrf, "inbound_id": "12:4", "price": "250000",
+            "enabled": "1", "volume_gb": "20", "months": "1"
+        })
+        self.assertEqual(response.status_code, 302)
+        with sqlite3.connect(self.db_path) as db:
+            row = db.execute("SELECT inbound_id,panel_id FROM plans WHERE code='basic'").fetchone()
+        self.assertEqual(row, (4, 12))
+
+    @patch("app.web.live_plan_inbounds", return_value=[
         {"id": 4, "protocol": "vless", "port": 443, "remark": "test inbound", "enable": True}
     ])
     def test_plan_creation_is_persisted(self, _inbounds):
