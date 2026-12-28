@@ -959,7 +959,11 @@ def plan_update(code):
      requested_panel_id=int(raw_panel_id);inbound_id=int(raw_inbound_id)
     else:
      requested_panel_id=None;inbound_id=int(raw_inbound)
-    live=saleable_inbounds(live_plan_inbounds())
+    try:
+     live=saleable_inbounds(live_plan_inbounds())
+    except Exception as exc:
+     app.logger.exception("could not validate manager plan Inbound reassignment")
+     raise ValueError("ارتباط با پنل برقرار نشد؛ مسیر پلن تغییر نکرد.") from exc
     matches=[x for x in live if x["id"]==inbound_id and
      (requested_panel_id is None or int(x.get("_panel_id") or 0)==requested_panel_id)]
     if requested_panel_id is None and len(matches)>1:
