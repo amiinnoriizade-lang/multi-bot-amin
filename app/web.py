@@ -1183,11 +1183,11 @@ def panel_operations_reconciliation():
               "enable": "فعال‌سازی", "disable": "غیرفعال‌سازی", "delete": "حذف"}
     body = ('<section class="glass panel"><h3>عملیات نیازمند تطبیق دستی</h3>'
             '<p class="muted">این صفحه فقط وضعیت عملیات‌های pending و unknown را نمایش می‌دهد. '
-            'هیچ درخواست تغییری به پنل ارسال نمی‌شود و هیچ عملیات خودکاری تکرار نخواهد شد.</p>')
+            'هیچ درخواست تغییری به پنل ارسال نمی‌شود و هیچ عملیات خودکاری تکرار نخواهد شد. شناسه پنل و کاربر فقط برای پیدا کردن رکورد متناظر در پنل مقصد نمایش داده می‌شود؛ payload خام و لینک اشتراک افشا نمی‌شوند.</p>')
     if not rows:
         body += '<div class="empty">عملیات نامشخص یا درحال‌انتظار ثبت نشده است.</div>'
     else:
-        body += '<table><tr><th>شناسه</th><th>نوع عملیات</th><th>حساب / سفارش</th><th>نام کاربری</th><th>وضعیت</th><th>خطا</th><th>آخرین تغییر</th></tr>'
+        body += '<table><tr><th>شناسه</th><th>نوع عملیات</th><th>حساب / سفارش</th><th>نام کاربری</th><th>پنل مقصد</th><th>شناسه کاربر پنل</th><th>وضعیت</th><th>خطا</th><th>آخرین تغییر</th></tr>'
         for row in rows:
             op_id = int(row["id"])
             account_id = row.get("account_id")
@@ -1196,8 +1196,13 @@ def panel_operations_reconciliation():
             username = row.get("account_username") or row.get("order_username") or "—"
             status = "در انتظار" if row["status"] == "pending" else "نامشخص"
             error = str(row.get("error") or "—")[:240]
+            panel_target = "—"
+            if row.get("panel_type") or row.get("panel_instance_id"):
+                panel_target = str(row.get("panel_type") or "پنل") + " / " + str(row.get("panel_instance_id") or "—")
+            provider_user = str(row.get("provider_user_id") or "—")
             body += ('<tr><td>' + str(op_id) + '</td><td>' + escape(labels.get(row["operation_type"], row["operation_type"])) +
                      '</td><td>' + escape(owner) + '</td><td>' + escape(str(username)) +
+                     '</td><td>' + escape(panel_target) + '</td><td>' + escape(provider_user) +
                      '</td><td><span class="pill" style="color:#ffb36b">' + escape(status) +
                      '</span></td><td style="white-space:normal;max-width:320px">' + escape(error) +
                      '</td><td>' + escape(str(row.get("updated_at") or "—")) + '</td></tr>')
