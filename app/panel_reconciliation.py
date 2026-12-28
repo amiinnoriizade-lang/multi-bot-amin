@@ -23,13 +23,13 @@ def _load_operation(path: str, operation_id: int) -> dict[str, Any]:
         row = conn.execute(
             """
             SELECT op.id, op.account_id, op.order_id, op.operation_type,
-                   op.status, op.request_json, op.panel_operations_dummy,
+                   op.status, op.request_json,
                    a.username AS account_username, o.username AS order_username
             FROM panel_operations op
             LEFT JOIN accounts a ON a.id=op.account_id
             LEFT JOIN orders o ON o.id=op.order_id
             WHERE op.id=?
-            """.replace(", op.panel_operations_dummy", ""),
+            """,
             (int(operation_id),),
         ).fetchone()
     if row is None:
