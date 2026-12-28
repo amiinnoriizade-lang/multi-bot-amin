@@ -931,8 +931,8 @@ async def main():
         left=max(0,quota-used)
         usage+=f" از {quota/1024**3:.2f} GB | باقی‌مانده: {left/1024**3:.2f} GB"
         topup_eligible=(int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000) and used>=quota)
-     finally:
-      await pg.close()
+      finally:
+       await pg.close()
      except Exception as e:
       logging.warning('PasarGuard traffic lookup failed for account %s: %s',a['id'],e)
    else:

@@ -1,3 +1,6 @@
+## [0.6.9] - 2026-12-28
+### Fixed
+- Corrected nested PasarGuard client cleanup indentation in the customer account usage handler.
 ## [0.6.8] - 2026-12-28
 ### Fixed
 - Rebuilt the customer account and connection-delivery Telegram handlers to cleanly separate native provider subscriptions from X-UI Inbound handling.
