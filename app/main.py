@@ -847,35 +847,51 @@ async def main():
  @dp.callback_query(F.data=='trial')
  async def trial(c:CallbackQuery):
   await c.answer()
-  iid=int(await get_setting(cfg.database_path,'trial_vless_inbound',str(cfg.vless_inbound)) or 0)
+  trial_client=None
   try:
-   if iid <= 0:
-    candidates=[x for x in await panel.list_inbounds() if str(x.get('protocol') or '').lower()=='vless' and x.get('enable')]
-    if len(candidates)==1: iid=int(candidates[0]['id'])
-    else: raise VPNUIError('مدیر باید Inbound اکانت تست را از منوی مدیریت ربات انتخاب کند.')
-   inbound_obj=await panel.get_inbound(iid)
+   from .multi_vpnui import list_all_inbounds,panel_client
+   from .panel_routing import resolve_vpnui_panel_id
+   iid=int(await get_setting(cfg.database_path,'trial_vless_inbound',str(cfg.vless_inbound)) or 0)
+   configured_panel=(await get_setting(cfg.database_path,'trial_vless_panel_id','')).strip()
+   if iid<=0:
+    candidates=[x for x in await list_all_inbounds(cfg) if str(x.get('protocol') or '').lower()=='vless' and x.get('enable')]
+    if len(candidates)!=1:
+     raise VPNUIError('مدیر باید اتصال و Inbound اکانت تست را از منوی مدیریت ربات انتخاب کند.')
+    iid=int(candidates[0]['id'])
+    panel_id=int(candidates[0].get('_panel_id') or 0)
+   else:
+    panel_id=(int(configured_panel) if configured_panel else
+              resolve_vpnui_panel_id(cfg.database_path,iid))
+   trial_client=panel_client(cfg,panel_id=panel_id)
+   inbound_obj=await trial_client.get_inbound(iid)
    if not inbound_obj.get('enable') or str(inbound_obj.get('protocol','')).lower()!='vless':
     raise VPNUIError('Inbound تست فعال یا از نوع VLESS نیست.')
    name=f'test{c.from_user.id}'
    render_connection(cfg,'vless',inbound_obj,name,'PREFLIGHT')
-   remote=await panel.existing_usernames([iid])
+   remote=await trial_client.existing_usernames([iid])
    if name.casefold() in remote: raise ValueError('شناسه تست از قبل در پنل وجود دارد.')
   except Exception as e:
+   if trial_client:
+    try: await trial_client.close()
+    except Exception: pass
    return await c.message.answer('آماده‌سازی اکانت تست ناموفق بود: '+escape(str(e)[:300]))
   if not await claim_test(cfg.database_path,c.from_user.id):
+   await trial_client.close()
    return await c.message.answer('شما قبلاً یک بار حساب تست دریافت کرده‌اید؛ تست مجدد امکان‌پذیر نیست.')
   try:
-   made=await create_panel_account(panel,cfg,'vless',iid,name,c.from_user.id,1,0,True,inbound_obj=inbound_obj)
+   made=await create_panel_account(trial_client,cfg,'vless',iid,name,c.from_user.id,1,0,True,inbound_obj=inbound_obj)
    conn=render_connection(cfg,'vless',inbound_obj,name,made['credential'])
-   vals=(c.from_user.id,name,'vless',iid,made['identity'],box.enc(made['credential']),made['email'],1,made['expiry_ms'],'active',None)
+   vals=(c.from_user.id,name,'vless',iid,made['identity'],box.enc(made['credential']),made['email'],1,made['expiry_ms'],'active',None,panel_id)
    async with connect(cfg.database_path) as db:
-    cur=await db.execute('INSERT INTO accounts(telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,volume_gb,expiry_ms,status,order_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',vals)
+    cur=await db.execute('INSERT INTO accounts(telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,volume_gb,expiry_ms,status,order_id,panel_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',vals)
     await db.commit(); aid=cur.lastrowid
    await set_test_account(cfg.database_path,c.from_user.id,aid)
-   await c.message.answer('اکانت تست ۱ گیگابایت / ۲۴ ساعت:\n'+escape(conn))
+   await c.message.answer('اکانت تست ۱ گیگابایت / ۲۴ ساعت:\\n'+escape(conn))
   except Exception as e:
    logging.exception('trial provisioning failed for telegram user %s',c.from_user.id)
    await c.message.answer('سهمیه تست رزرو شد اما ساخت یا ثبت حساب کامل نشد. مدیر باید پنل و وضعیت حساب را بررسی کند: '+escape(str(e)[:250]))
+  finally:
+   await trial_client.close()
  @dp.callback_query(F.data=='referral')
  async def referral_center(c:CallbackQuery):
   await c.answer()
