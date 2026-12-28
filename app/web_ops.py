@@ -56,6 +56,17 @@ def _adapter_for_native_link(cfg, link):
         "refusing to use credentials for a different panel."
     )
 
+def _reject_duplicate_legacy_native_mapping(order, cfg, legacy_adapter, native_route):
+    """Fail closed if a plan is assigned to both a registry instance and legacy PasarGuard."""
+    if (native_route is not None and cfg.pasarguard_enabled
+            and legacy_adapter is not None
+            and str(order["plan_code"]) in legacy_adapter.plan_map):
+        raise ValueError(
+            f"Plan {order['plan_code']} is mapped to both a native registry instance "
+            "and the legacy PasarGuard connection; remove one mapping before approval."
+        )
+
+
 def _uses_legacy_pasarguard_order(order, cfg, adapter):
     """Only explicitly mapped legacy PasarGuard plans may use global credentials."""
     return bool(cfg.pasarguard_enabled and order_uses_pasarguard_route(order, adapter))
@@ -85,6 +96,7 @@ async def _approve_order_async(order_id):
             native_route = resolve_native_plan(
                 cfg.database_path, cfg.encryption_key,
                 str(order["plan_code"]), str(order["protocol"]))
+            _reject_duplicate_legacy_native_mapping(order, cfg, pg_adapter, native_route)
             if native_route is not None:
                 native_instance_id = native_route["instance_id"]
                 native_panel_type = native_route["panel_type"]
