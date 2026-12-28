@@ -15,7 +15,7 @@ Currently enabled drivers:
 - 3X-UI (X-UI-compatible API driver)
 - Alireza X-UI (X-UI-compatible API driver)
 
-Pasarguard, Marzban, Marzneshin, Hiddify Manager, Remnawave, S-UI, Rebecca, WGDashboard, MikroTik and IBSng are tracked in the driver registry but are **not operational integrations yet**. They are intentionally excluded from the installer until their distinct API contracts and lifecycle operations are implemented and tested. See [Multi-panel architecture](docs/MULTI_PANEL.md).
+PasarGuard has a separate native REST integration for direct sales, subscription delivery, usage, top-up, same-quota renewal and account status/delete operations. It is **opt-in via advanced .env settings only**, not selectable in the installer, and not production-ready until tested against a real PasarGuard release. Representative orders and renewal quota changes are not yet supported on that path. Marzban, Marzneshin, Hiddify Manager, Remnawave, S-UI, Rebecca, WGDashboard, MikroTik and IBSng remain planned. See [Multi-panel architecture](docs/MULTI_PANEL.md) for exact limits and configuration.
 
 > X-UI forks can differ by version and configuration. A shared API driver is a compatibility starting point, not a guarantee that every fork/version supports every operation. Test on a staging panel before production.
 

@@ -1,3 +1,6 @@
+## [0.7.1] - 2026-12-28
+### Docs
+- Documented the opt-in PasarGuard sales integration, its required plan mapping, and the limitations that keep it out of the installer pending real-panel staging validation.
 ## [0.7.0] - 2026-12-28
 ### Added
 - Web account management now shows the stored native subscription link for provider-managed accounts and does not mislabel their native user as an X-UI Inbound.

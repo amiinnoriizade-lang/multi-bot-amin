@@ -13,7 +13,9 @@ Multi-Bot is a standalone fork of the AminUI sales-bot foundation. The existing 
 
 ## Planned, not yet enabled
 
-PasarGuard now has a native REST client for authentication, read-only compatibility checks, group/user listing, user creation, ID-based modification and deletion. It is deliberately **not selectable in the installer yet**: the sales engine still assumes X-UI-style Inbounds and client records, while PasarGuard manages users, groups and subscriptions. The next integration step must migrate account provisioning, renewals, quota top-ups, status, usage and subscription delivery to this native model, then pass end-to-end tests against a real PasarGuard version.\n\nMarzban, Marzneshin, Hiddify Manager, Remnawave, S-UI, Rebecca, WGDashboard, MikroTik RouterOS and IBSng remain roadmap-only. Their API/data models differ from X-UI. The installer does not offer them as working integrations, and the factory fails closed if one is selected manually.
+PasarGuard now has a native REST client and an **opt-in sales integration** behind `PASARGUARD_ENABLED=false`. When explicitly enabled, direct manager orders use native PasarGuard user creation; the panel-issued subscription URL is persisted and delivered, and native account usage, top-ups, same-quota renewals, enable/disable and delete operations are routed through the PasarGuard API. These features share the same order approval service for Telegram and the web admin panel.
+
+PasarGuard is still **not selectable in the installer and is not marked production-ready**. No real PasarGuard staging instance has yet been used to verify this repository's API contract end-to-end. The optional integration is currently single-instance and applies to all new direct manager orders while enabled. Representative orders are rejected while it is enabled, and a renewal that changes the existing quota is rejected; quota changes must use the separate top-up order. Do not enable it until the credentials, exact panel release, group IDs and per-plan proxy settings have been verified on a staging server.\n\nMarzban, Marzneshin, Hiddify Manager, Remnawave, S-UI, Rebecca, WGDashboard, MikroTik RouterOS and IBSng remain roadmap-only. Their API/data models differ from X-UI. The installer does not offer them as working integrations, and the factory fails closed if one is selected manually.
 
 ## Driver contract and safety
 
@@ -30,8 +32,28 @@ Run `bash bootstrap.sh` as root on Ubuntu/Debian. The installer asks for one of 
 
 ## PasarGuard API contract refinement
 
-The native client now follows the current PasarGuard user schema: `proxy_settings`, required `group_ids`, UTC `expire`, byte-based `data_limit` (where `0` means unlimited), and the documented ID-based read/update/delete routes. It also includes guarded quota top-up and expiry extension helpers that read the existing record and verify that unrelated used-traffic, quota or expiry values remain unchanged. This remains a client-layer milestone only; it is not yet a sales-engine adapter and is not installer-selectable.
+The native client now follows the current PasarGuard user schema: `proxy_settings`, required `group_ids`, UTC `expire`, byte-based `data_limit` (where `0` means unlimited), and the documented ID-based read/update/delete routes. It also includes guarded quota top-up and expiry extension helpers that read the existing record and verify that unrelated used-traffic, quota or expiry values remain unchanged. The native client is now used by the opt-in approval and account-management paths described above, but this does not replace real-version staging validation.
 
 ### User lookup and subscription delivery
 
-The client supports the documented `GET /api/user/by-username/{username}` route and reads `subscription_url` from the panel's user response. It never constructs a subscription token locally. The current quota helper is a read-then-write operation and is not an atomic increment across multiple Multi-Bot workers; production order processing must serialize quota mutations per PasarGuard user before enabling sales.
+The client supports the documented `GET /api/user/by-username/{username}` route and reads `subscription_url` from the panel's user response. It never constructs a subscription token locally. The quota helper remains read-then-write rather than a provider-side atomic increment. Multi-Bot serializes native mutations per local account with its operation journal; this does not protect against writes made concurrently outside this Multi-Bot instance.
+
+
+## Optional PasarGuard sales configuration (advanced / staging only)
+
+Keep the normal VPN-UI/X-UI connection settings configured. Then set these additional variables in the local `.env` file:
+
+```dotenv
+PASARGUARD_ENABLED=true
+PASARGUARD_BASE_URL=https://your-pasarguard-domain
+PASARGUARD_USERNAME=admin
+PASARGUARD_PASSWORD=...
+PASARGUARD_INSTANCE_ID=primary
+PASARGUARD_PLAN_MAP_JSON={"vless-10g-1m":{"protocol":"vless","group_ids":[3],"proxy_settings":{"vless":{}}}}
+```
+
+Replace the example group ID and proxy settings with the exact IDs and structure from the target PasarGuard installation. Every plan code that may be sold must have an explicit entry, and the protocol must exactly match the order. Missing or mismatched mappings fail before a remote write. Do not reuse the illustrative JSON unchanged.
+
+When enabled, all new non-representative direct orders are sent to this PasarGuard instance; this is not yet a per-plan multi-panel router. Representative sales are deliberately blocked. Existing X-UI accounts continue to use their original panel mapping. Disable the feature by setting `PASARGUARD_ENABLED=false`.
+
+Before production use, test create, subscription URL retrieval, traffic read, top-up, same-quota renewal, enable/disable and delete on the exact PasarGuard version, including interrupted requests and recovery of `unknown` journal entries. The installer intentionally does not offer PasarGuard until this staging gate is passed.
