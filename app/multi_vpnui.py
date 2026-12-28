@@ -2,7 +2,6 @@
 from __future__ import annotations
 import asyncio, json, sqlite3
 from .security import SecretBox
-from .vpnui import VPNUIClient
 
 def ensure_schema(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS vpnui_panels(
@@ -17,7 +16,7 @@ def ensure_schema(conn):
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )""")
-    columns={row["name"] for row in conn.execute("PRAGMA table_info(vpnui_panels)")}
+    columns={row[1] for row in conn.execute("PRAGMA table_info(vpnui_panels)")}
     if "panel_type" not in columns:
         conn.execute("ALTER TABLE vpnui_panels ADD COLUMN panel_type TEXT NOT NULL DEFAULT 'vpn_ui'")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_vpnui_panels_enabled ON vpnui_panels(enabled,id)")
@@ -83,7 +82,8 @@ def panel_client(cfg,panel_id=None,inbound_id=None):
         if selected<0:
             raise ValueError("شناسه پنل VPN-UI نمی‌تواند منفی باشد.")
         if selected==0:
-            return VPNUIClient(cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,cfg.dry_run)
+            from .panels.factory import create_vpnui_client
+            return create_vpnui_client(getattr(cfg,"panel_type","vpn_ui"),cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,cfg.dry_run)
     if panel_id is not None or inbound_id is not None:
         conn=sqlite3.connect(cfg.database_path,timeout=5); conn.row_factory=sqlite3.Row
         try:
@@ -111,7 +111,8 @@ def panel_client(cfg,panel_id=None,inbound_id=None):
                 from .panels.factory import create_vpnui_client
                 return create_vpnui_client(row["panel_type"],row["base_url"],row["username"],SecretBox(cfg.encryption_key).dec(row["password_enc"]),bool(row["verify_tls"]),cfg.dry_run)
         finally: conn.close()
-    return VPNUIClient(cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,cfg.dry_run)
+    from .panels.factory import create_vpnui_client
+    return create_vpnui_client(getattr(cfg,"panel_type","vpn_ui"),cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,cfg.dry_run)
 
 async def test_panel(cfg,panel_id):
     client=panel_client(cfg,panel_id=panel_id)
@@ -133,7 +134,8 @@ async def list_all_inbounds(cfg):
     # Native-only installations intentionally have no legacy X-UI endpoint.
     # Do not attempt a request against an empty URL.
     if cfg.panel_base_url and cfg.panel_username and cfg.panel_password:
-        legacy = VPNUIClient(cfg.panel_base_url, cfg.panel_username, cfg.panel_password, cfg.verify_tls, False)
+        from .panels.factory import create_vpnui_client
+        legacy = create_vpnui_client(getattr(cfg,"panel_type","vpn_ui"),cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,False)
         clients.append((legacy, None, None, "پیش‌فرض", getattr(cfg,"panel_type","vpn_ui")))
     for panel in list_panels(cfg.database_path):
         if not panel["enabled"]:
