@@ -10,11 +10,11 @@ import json
 import sqlite3
 
 
-ROUTED_TABLES = ("plans", "dynamic_services", "representative_plans")
+ROUTED_TABLES = ("plans", "dynamic_services", "representative_plans", "orders", "accounts")
 
 
 async def ensure_vpnui_routing_schema(db) -> None:
-    """Add provider scope to catalog rows without guessing legacy ownership."""
+    """Ensure provider scope exists on catalogs, orders and accounts without guessing ownership."""
     for table in ROUTED_TABLES:
         columns = {
             row["name"]
