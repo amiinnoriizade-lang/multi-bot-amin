@@ -1827,25 +1827,32 @@ async def main():
    return await c.message.answer('مدیریت پلن‌ها (برای ویرایش هر پلن انتخاب کنید):',reply_markup=kb(buttons))
   if action=='staticadd':
    await state.clear()
-   try: entries=await panel.list_inbounds()
+   try:
+    from .multi_vpnui import list_all_inbounds
+    entries=await list_all_inbounds(cfg)
    except Exception as e: return await c.message.answer('دریافت Inboundها ناموفق بود: '+escape(str(e)[:250]))
    buttons=[]
    for entry in entries:
     proto=str(entry.get('protocol') or '').lower()
     if proto in SUPPORTED_PROTOCOLS and entry.get('enable'):
-     buttons.append([(f"#{entry.get('id')} {proto.upper()}:{entry.get('port','-')}",f"admin:staticproto:{entry.get('id')}:{proto}")])
+     pid=int(entry.get('_panel_id') or 0)
+     pname=str(entry.get('_panel_name') or 'پیش‌فرض')
+     buttons.append([(f"{pname} · #{entry.get('id')} {proto.upper()}:{entry.get('port','-')}",f"admin:staticproto:{pid}:{entry.get('id')}:{proto}")])
    buttons.append([('لغو','admin:plans')])
-   return await c.message.answer('Inbound پلن ثابت را انتخاب کنید:',reply_markup=kb(buttons))
+   return await c.message.answer('اتصال و Inbound پلن ثابت را انتخاب کنید:',reply_markup=kb(buttons))
   if action.startswith('staticproto:'):
    parts=action.split(':')
-   if len(parts)!=3: return await c.message.answer('Inbound پلن نامعتبر است.')
-   iid=int(parts[1]); proto=parts[2]
+   if len(parts)!=4: return await c.message.answer('Inbound پلن نامعتبر است.')
+   panel_id=int(parts[1]); iid=int(parts[2]); proto=parts[3]
    try:
-    obj=await panel.get_inbound(iid)
+    from .multi_vpnui import panel_client
+    client=panel_client(cfg,panel_id=panel_id)
+    try: obj=await client.get_inbound(iid)
+    finally: await client.close()
     if not obj.get('enable') or str(obj.get('protocol','')).lower()!=proto: raise ValueError('Inbound غیرفعال یا نامعتبر است.')
    except Exception as e: return await c.message.answer('Inbound پلن معتبر نیست: '+escape(str(e)[:250]))
    await state.clear()
-   static_plan={'protocol':proto,'inbound_id':iid,'transport':'udp'}
+   static_plan={'protocol':proto,'inbound_id':iid,'panel_id':panel_id,'transport':'udp'}
    await state.update_data(static_plan=static_plan)
    if proto=='openvpn':
     return await c.message.answer('نوع اتصال این پلن را مدیر انتخاب می‌کند:',reply_markup=kb([[('OpenVPN UDP','admin:statictransport:udp'),('OpenVPN TCP','admin:statictransport:tcp')],[('لغو','admin:plans')]]))
@@ -1860,26 +1867,34 @@ async def main():
    return await c.message.answer(f'OpenVPN {transport.upper()} انتخاب شد. حجم پلن را به گیگابایت وارد کنید؛ برای نامحدود عدد ۰ را بفرستید:')
   if action.startswith('planinbound:'):
    code=action.split(':',1)[1]
-   try: entries=await panel.list_inbounds()
+   try:
+    from .multi_vpnui import list_all_inbounds
+    entries=await list_all_inbounds(cfg)
    except Exception as e: return await c.message.answer('دریافت Inboundها ناموفق بود: '+escape(str(e)[:250]))
    buttons=[]
    for entry in entries:
     proto=str(entry.get('protocol') or '').lower()
     if proto in SUPPORTED_PROTOCOLS and entry.get('enable'):
-     buttons.append([(f"#{entry.get('id')} {proto.upper()}:{entry.get('port','-')}",f"admin:plansetinbound:{code}:{entry.get('id')}:{proto}")])
+     pid=int(entry.get('_panel_id') or 0)
+     pname=str(entry.get('_panel_name') or 'پیش‌فرض')
+     buttons.append([(f"{pname} · #{entry.get('id')} {proto.upper()}:{entry.get('port','-')}",f"admin:plansetinbound:{code}:{pid}:{entry.get('id')}:{proto}")])
    buttons.append([('لغو','admin:plan:'+code)])
-   return await c.message.answer('Inbound جدید پلن را انتخاب کنید:',reply_markup=kb(buttons))
+   return await c.message.answer('اتصال و Inbound جدید پلن را انتخاب کنید:',reply_markup=kb(buttons))
   if action.startswith('plansetinbound:'):
    parts=action.split(':')
-   if len(parts)!=4: return await c.message.answer('درخواست تغییر Inbound نامعتبر است.')
-   code,iid_raw,proto=parts[1],parts[2],parts[3]
+   if len(parts)!=5: return await c.message.answer('درخواست تغییر Inbound نامعتبر است.')
+   code,pid_raw,iid_raw,proto=parts[1],parts[2],parts[3],parts[4]
    try:
-    iid=int(iid_raw); obj=await panel.get_inbound(iid)
+    from .multi_vpnui import panel_client
+    panel_id=int(pid_raw); iid=int(iid_raw)
+    client=panel_client(cfg,panel_id=panel_id)
+    try: obj=await client.get_inbound(iid)
+    finally: await client.close()
     if not obj.get('enable') or str(obj.get('protocol','')).lower()!=proto: raise ValueError('Inbound انتخابی فعال یا معتبر نیست.')
     async with connect(cfg.database_path) as db:
-     cur=await db.execute('UPDATE plans SET protocol=?,inbound_id=? WHERE code=?',(proto,iid,code)); await db.commit()
+     cur=await db.execute('UPDATE plans SET protocol=?,inbound_id=?,panel_id=? WHERE code=?',(proto,iid,panel_id,code)); await db.commit()
     if not cur.rowcount: raise ValueError('پلن پیدا نشد.')
-    return await c.message.answer(f'Inbound پلن به #{iid} تغییر کرد.',reply_markup=kb([[('بازگشت به پلن','admin:plan:'+code)],[('مدیریت پلن‌ها','admin:plans')]]))
+    return await c.message.answer(f'اتصال و Inbound پلن به {panel_id}:{iid} تغییر کرد.',reply_markup=kb([[('بازگشت به پلن','admin:plan:'+code)],[('مدیریت پلن‌ها','admin:plans')]]))
    except Exception as e: return await c.message.answer('تغییر Inbound انجام نشد: '+escape(str(e)[:250]))
   if action.startswith('plantransport:'):
    code=action.split(':',1)[1]; rows=await all_plans(cfg.database_path); p=next((z for z in rows if z['code']==code),None)
@@ -2071,7 +2086,7 @@ async def main():
   import secrets
   code='plan'+secrets.token_hex(4)
   async with connect(cfg.database_path) as db:
-   await db.execute('INSERT INTO plans(code,protocol,inbound_id,volume_gb,months,price,enabled,transport,description) VALUES(?,?,?,?,?,?,1,?,?)',(code,x['protocol'],x['inbound_id'],x['volume_gb'],x['months'],x['price'],x.get('transport','udp'),description))
+   await db.execute('INSERT INTO plans(code,protocol,inbound_id,panel_id,volume_gb,months,price,enabled,transport,description) VALUES(?,?,?,?,?,?,?,1,?,?)',(code,x['protocol'],x['inbound_id'],x.get('panel_id'),x['volume_gb'],x['months'],x['price'],x.get('transport','udp'),description))
    await db.commit()
   await state.clear()
   volume='نامحدود' if x['volume_gb']==0 else f"{volume_display_label(x['volume_gb'])}"
