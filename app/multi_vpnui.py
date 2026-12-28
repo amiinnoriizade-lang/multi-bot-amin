@@ -68,17 +68,36 @@ def delete_panel(path,panel_id):
         return cur.rowcount==1
 
 def panel_client(cfg,panel_id=None,inbound_id=None):
+    if panel_id is not None:
+        try:
+            selected=int(panel_id)
+        except (TypeError,ValueError) as exc:
+            raise ValueError("شناسه پنل VPN-UI معتبر نیست.") from exc
+        if selected<0:
+            raise ValueError("شناسه پنل VPN-UI نمی‌تواند منفی باشد.")
+        if selected==0:
+            return VPNUIClient(cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,cfg.dry_run)
     if panel_id is not None or inbound_id is not None:
         conn=sqlite3.connect(cfg.database_path,timeout=5); conn.row_factory=sqlite3.Row
         try:
             ensure_schema(conn)
             if panel_id is not None:
-                row=conn.execute("SELECT * FROM vpnui_panels WHERE id=?",(int(panel_id),)).fetchone()
+                row=conn.execute("SELECT * FROM vpnui_panels WHERE id=?",(selected,)).fetchone()
+                if row is None:
+                    raise ValueError("پنل VPN-UI انتخاب‌شده پیدا نشد؛ از اتصال پیش‌فرض استفاده نمی‌شود.")
             else:
+                try:
+                    wanted=int(inbound_id)
+                except (TypeError,ValueError) as exc:
+                    raise ValueError("شناسه Inbound معتبر نیست.") from exc
                 matches=[]
                 for candidate in conn.execute("SELECT * FROM vpnui_panels"):
-                    if int(inbound_id) in set(json.loads(candidate["inbound_ids_json"] or "[]")): matches.append(candidate)
-                if len(matches)>1: raise ValueError("Inbound به بیش از یک پنل متصل است؛ نگاشت را اصلاح کنید.")
+                    try:
+                        ids={int(value) for value in json.loads(candidate["inbound_ids_json"] or "[]")}
+                    except (TypeError,ValueError):
+                        raise ValueError("نگاشت Inbound یکی از پنل‌ها خراب است.")
+                    if wanted in ids: matches.append(candidate)
+                if len(matches)>1: raise ValueError("Inbound به بیش از یک پنل متصل است؛ شناسه پنل را مشخص کنید.")
                 row=matches[0] if matches else None
             if row:
                 if not row["enabled"]: raise ValueError("پنل مبدأ این سرویس غیرفعال است؛ ابتدا آن را فعال کنید.")
