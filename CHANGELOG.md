@@ -7,6 +7,7 @@
 ### Fixed
 - Routed native account traffic, top-ups, renewals and account actions through the persisted exact panel instance, not global PasarGuard credentials.
 - Normalized Marzban epoch expiry values; rejected unsupported periodic quota-reset plans and hardened native endpoint URL validation.
+- Prevented native panel driver/endpoint rebinding and rejected plans duplicated between the registry and legacy PasarGuard configuration.
 ### Tests
 - Added mocked API contract and lifecycle tests for Marzban, registry routing and web administration.
 ### Limitations
