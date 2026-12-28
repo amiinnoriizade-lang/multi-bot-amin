@@ -235,6 +235,36 @@ class TestWebAdmin(unittest.TestCase):
         self.assertEqual(row, ("vless", 4, 50, 2, 300000, 1, "udp"))
 
     @patch("app.web.live_plan_inbounds", return_value=[
+        {"id": 4, "_panel_id": 11, "_panel_name": "East", "protocol": "vless", "port": 443, "remark": "east", "enable": True},
+        {"id": 4, "_panel_id": 12, "_panel_name": "West", "protocol": "vless", "port": 443, "remark": "west", "enable": True},
+    ])
+    def test_plan_creation_binds_duplicate_inbound_to_selected_panel(self, _inbounds):
+        response = self.client.post("/plans/add", data={
+            "_csrf": self.csrf, "code": "vless-west", "protocol": "vless",
+            "inbound_id": "12:4", "volume_gb": "10", "months": "1",
+            "price": "1000", "transport": "udp"
+        })
+        self.assertEqual(response.status_code, 302)
+        with sqlite3.connect(self.db_path) as db:
+            row = db.execute("SELECT inbound_id,panel_id FROM plans WHERE code='vless-west'").fetchone()
+        self.assertEqual(row, (4, 12))
+
+    @patch("app.web.live_plan_inbounds", return_value=[
+        {"id": 4, "_panel_id": 11, "protocol": "vless", "port": 443, "enable": True},
+        {"id": 4, "_panel_id": 12, "protocol": "vless", "port": 443, "enable": True},
+    ])
+    def test_plan_creation_rejects_ambiguous_legacy_inbound_value(self, _inbounds):
+        response = self.client.post("/plans/add", data={
+            "_csrf": self.csrf, "code": "ambiguous-plan", "protocol": "vless",
+            "inbound_id": "4", "volume_gb": "10", "months": "1",
+            "price": "1000", "transport": "udp"
+        })
+        self.assertEqual(response.status_code, 302)
+        with sqlite3.connect(self.db_path) as db:
+            count = db.execute("SELECT count(*) FROM plans WHERE code='ambiguous-plan'").fetchone()[0]
+        self.assertEqual(count, 0)
+
+    @patch("app.web.live_plan_inbounds", return_value=[
         {"id": 4, "protocol": "vless", "port": 443, "remark": "test inbound", "enable": True}
     ])
     def test_plan_creation_rejects_protocol_mismatch(self, _inbounds):
@@ -292,7 +322,7 @@ class TestWebAdmin(unittest.TestCase):
         self.assertIn(b"#4", response.data)
         self.assertIn(b"#5", response.data)
         self.assertIn(b"#7", response.data)
-        self.assertIn(b'value="5"', response.data)
+        self.assertIn(b'value="0:5"', response.data)
         self.assertIn(b'data-protocol="wg-c"', response.data)
         self.assertIn('WireGuard'.encode(), response.data)
         self.assertIn("تمام Inboundهای دریافت‌شده".encode(), response.data)
@@ -312,6 +342,20 @@ class TestWebAdmin(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"WIREGUARD", response.data)
         self.assertIn(b"#5", response.data)
+
+    @patch("app.web.live_plan_inbounds", return_value=[
+        {"id": 4, "_panel_id": 12, "_panel_name": "West", "protocol": "vless", "port": 443, "remark": "west", "enable": True}
+    ])
+    def test_dynamic_service_can_be_added_to_exact_panel(self, _inbounds):
+        response = self.client.post("/services/add", data={
+            "_csrf": self.csrf, "code": "volume-west", "inbound_id": "12:4",
+            "rate": "8000", "months": "3", "min_gb": "2", "max_gb": "60",
+            "transport": "udp", "description": "west panel"
+        })
+        self.assertEqual(response.status_code, 302)
+        with sqlite3.connect(self.db_path) as db:
+            row = db.execute("SELECT inbound_id,panel_id FROM dynamic_services WHERE code='volume-west'").fetchone()
+        self.assertEqual(row, (4, 12))
 
     @patch("app.web.live_plan_inbounds", return_value=[
         {"id": 4, "protocol": "vless", "port": 443, "remark": "test", "enable": True}
