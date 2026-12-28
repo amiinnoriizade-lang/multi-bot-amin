@@ -131,16 +131,29 @@ class PasarGuardSalesAdapter:
             "user": user,
         }
 
+    @staticmethod
+    def _whole_number(value: Any, field: str, minimum: int, maximum: int | None = None) -> int:
+        if isinstance(value, bool):
+            raise ValueError(f"{field} must be a whole number.")
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"{field} must be a whole number.") from exc
+        if isinstance(value, float) and not value.is_integer():
+            raise ValueError(f"{field} must be a whole number.")
+        if isinstance(value, str) and str(parsed) != value.strip():
+            raise ValueError(f"{field} must be a whole number.")
+        if parsed < minimum or (maximum is not None and parsed > maximum):
+            bound = f" between {minimum} and {maximum}" if maximum is not None else f" at least {minimum}"
+            raise ValueError(f"{field} must be{bound}.")
+        return parsed
+
     async def add_quota(self, provider_user_id: str | int, gigabytes: int) -> dict[str, Any]:
-        amount = int(gigabytes)
-        if amount < 1:
-            raise ValueError("Top-up must be at least 1 GB.")
+        amount = self._whole_number(gigabytes, "Top-up GB", 1)
         return await self.client.add_user_quota(int(provider_user_id), amount * 1024**3)
 
     async def renew(self, provider_user_id: str | int, months: int) -> dict[str, Any]:
-        months = int(months)
-        if months < 1:
-            raise ValueError("Renewal must be at least 1 month.")
+        months = self._whole_number(months, "Renewal months", 1, 120)
         # Calendar months are not fixed 30-day intervals. Read current expiry,
         # calculate a calendar target, and preserve quota/usage with a single PUT.
         current = await self.client.get_user(int(provider_user_id))

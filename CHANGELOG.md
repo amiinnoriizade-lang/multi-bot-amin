@@ -1,3 +1,10 @@
+## [0.7.3] - 2026-12-28
+### Fixed
+- Reject boolean, fractional, zero and out-of-range values for PasarGuard quota top-ups and renewals before any remote mutation.
+- Bound renewal duration to the same supported 1–120 calendar-month range used by new account expiry calculation.
+### Tests
+- Added regression tests proving invalid top-up and renewal quantities fail before panel writes.
+
 ## [0.7.2] - 2026-12-28
 ### Fixed
 - Imported the native panel-account journal helpers explicitly in the shared web/Telegram approval module; previously, PasarGuard approval and account actions could raise NameError at runtime despite passing compile checks.

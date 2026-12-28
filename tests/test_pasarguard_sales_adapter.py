@@ -79,6 +79,21 @@ class TestPasarGuardSalesAdapter(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.updated[0][0], 73)
         self.assertIn("expire", self.client.updated[0][1])
 
+
+    async def test_topup_rejects_boolean_and_fractional_amounts_before_write(self):
+        for invalid in (True, 1.5, 0, "1.5"):
+            with self.subTest(value=invalid):
+                with self.assertRaises(ValueError):
+                    await self.adapter.add_quota("73", invalid)
+        self.assertEqual(self.client.topups, [])
+
+    async def test_renewal_rejects_boolean_fractional_and_over_limit_months(self):
+        for invalid in (True, 1.5, 0, 121, "1.5"):
+            with self.subTest(value=invalid):
+                with self.assertRaises(ValueError):
+                    await self.adapter.renew("73", invalid)
+        self.assertEqual(self.client.updated, [])
+
     def test_expiry_calculation_clamps_end_of_month(self):
         # 2027-01-31 + one calendar month -> 2027-02-28.
         stamp = int(datetime(2027, 1, 31, tzinfo=timezone.utc).timestamp() * 1000)
