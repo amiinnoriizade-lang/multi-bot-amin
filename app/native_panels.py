@@ -87,12 +87,14 @@ def save_native_panel_instance(path: str, encryption_key: str, *,
         conn.row_factory = sqlite3.Row
         ensure_schema(conn)
         if panel_row_id is not None:
-            current = conn.execute("SELECT instance_id FROM native_panel_instances WHERE id=?",
+            current = conn.execute("SELECT instance_id,panel_type,base_url FROM native_panel_instances WHERE id=?",
                                    (int(panel_row_id),)).fetchone()
             if current is None:
                 raise ValueError("Native panel instance not found.")
             if current["instance_id"].casefold() != values[0].casefold():
                 raise ValueError("Instance IDs are immutable; create a new instance instead.")
+            if current["panel_type"] != values[2] or current["base_url"].rstrip("/") != values[3]:
+                raise ValueError("Panel type and endpoint are immutable; create a new instance to connect another panel.")
             conn.execute("""
                 UPDATE native_panel_instances SET name=?,panel_type=?,base_url=?,username=?,
                     password_enc=?,verify_tls=1,enabled=?,plan_map_json=?,
