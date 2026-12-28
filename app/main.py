@@ -1653,13 +1653,15 @@ async def main():
   if action=='home': return await c.message.answer('⚙️ پنل مدیریت ربات',reply_markup=admin_home_kb())
   if action=='inbounds':
    try:
-    entries=await panel.list_inbounds()
+    from .multi_vpnui import list_all_inbounds
+    entries=await list_all_inbounds(cfg)
     if not entries: return await c.message.answer('در پنل هیچ Inboundای پیدا نشد.')
     lines=[]
     for x in entries:
      proto=str(x.get('protocol') or 'نامشخص').lower(); iid=x.get('id'); port=x.get('port','-'); name=x.get('remark') or x.get('tag') or 'بدون نام'; enabled='فعال' if x.get('enable') else 'غیرفعال'
      support='قابل فروش خودکار' if proto in SUPPORTED_PROTOCOLS else 'فقط نمایش؛ ساخت حساب هنوز پیاده‌سازی نشده'
-     lines.append(f"#{iid} | {escape(str(name))} | {proto.upper()} | پورت {port} | {enabled}\n{support}")
+     panel_label=str(x.get('_panel_name') or 'پیش‌فرض')
+     lines.append(f"{panel_label} · #{iid} | {escape(str(name))} | {proto.upper()} | پورت {port} | {enabled}\n{support}")
     chunks=[]; current='Inboundهای موجود در پنل:\n\n'
     for line in lines:
      addition=line+'\n\n'
@@ -1672,21 +1674,31 @@ async def main():
     return await c.message.answer(chunks[-1],reply_markup=kb([[('➕ ساخت سرویس برای Inbound','admin:svcadd')],[('⬅️ بازگشت','admin:home')]]))
    except Exception as e: return await c.message.answer('دریافت Inboundها ناموفق بود: '+escape(str(e)[:300]))
   if action=='trialinbound':
-   try: entries=await panel.list_inbounds()
+   try:
+    from .multi_vpnui import list_all_inbounds
+    entries=await list_all_inbounds(cfg)
    except Exception as e: return await c.message.answer('دریافت Inboundها ناموفق بود: '+escape(str(e)[:250]))
    buttons=[]
    for entry in entries:
     if str(entry.get('protocol') or '').lower()=='vless' and entry.get('enable'):
-     buttons.append([(f"#{entry.get('id')} VLESS:{entry.get('port','-')}",f"admin:trialinboundset:{entry.get('id')}")])
+     pid=int(entry.get('_panel_id') or 0); pname=str(entry.get('_panel_name') or 'پیش‌فرض')
+     buttons.append([(f"{pname} · #{entry.get('id')} VLESS:{entry.get('port','-')}",f"admin:trialinboundset:{pid}:{entry.get('id')}")])
    buttons.append([('⬅️ بازگشت','admin:home')])
    if len(buttons)==1: return await c.message.answer('Inbound فعال VLESS پیدا نشد.',reply_markup=kb(buttons))
-   return await c.message.answer('Inbound مخصوص اکانت تست را انتخاب کنید:',reply_markup=kb(buttons))
+   return await c.message.answer('اتصال و Inbound مخصوص اکانت تست را انتخاب کنید:',reply_markup=kb(buttons))
   if action.startswith('trialinboundset:'):
    try:
-    iid=int(action.split(':',1)[1]); obj=await panel.get_inbound(iid)
+    parts=action.split(':')
+    if len(parts)!=3: raise ValueError('درخواست انتخاب Inbound نامعتبر است.')
+    panel_id=int(parts[1]); iid=int(parts[2])
+    from .multi_vpnui import panel_client
+    client=panel_client(cfg,panel_id=panel_id)
+    try: obj=await client.get_inbound(iid)
+    finally: await client.close()
     if not obj.get('enable') or str(obj.get('protocol','')).lower()!='vless': raise ValueError('Inbound انتخابی فعال یا VLESS نیست.')
     await set_setting(cfg.database_path,'trial_vless_inbound',str(iid))
-    return await c.message.answer(f'Inbound تست روی #{iid} ذخیره شد.',reply_markup=kb([[('⚙️ منوی مدیریت','admin:home')]]))
+    await set_setting(cfg.database_path,'trial_vless_panel_id',str(panel_id))
+    return await c.message.answer(f'Inbound تست روی اتصال {panel_id} و Inbound #{iid} ذخیره شد.',reply_markup=kb([[('⚙️ منوی مدیریت','admin:home')]]))
    except Exception as e: return await c.message.answer('ذخیره Inbound تست ناموفق بود: '+escape(str(e)[:250]))
   if action=='welcome':
    current=await get_setting(cfg.database_path,'welcome_message','سلام به فروشگاه ما خوش آمدید 🌹\n\nلطفاً پلن و حجم مورد نظر خود را انتخاب کنید.\n\nحداکثر ۱۰ دقیقه بعد از ارسال رسید، اکانت شما تحویل داده می‌شود. ✅')
