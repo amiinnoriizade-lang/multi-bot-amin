@@ -56,6 +56,12 @@ def _validate_instance(instance_id: str, name: str, panel_type: str,
     parsed = urlparse(base_url)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError("Native panel URL must be HTTPS and must not embed credentials.")
+    if parsed.query or parsed.fragment:
+        raise ValueError("Native panel URL must not contain a query string or fragment.")
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError("Native panel URL contains an invalid port.") from exc
     if not isinstance(plan_map, dict) or not plan_map:
         raise ValueError("Each native panel instance needs a non-empty plan map.")
     if panel_type == "pasarguard":
