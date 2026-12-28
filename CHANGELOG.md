@@ -81,6 +81,12 @@
 ### Safety
 - Native-panel finalization fails closed if provider identity fields or the matching create-operation journal are missing or no longer pending.
 
+## [0.7.5] - 2026-12-28
+### Added
+- Added an admin-only, read-only web page for pending/unknown remote panel operations, showing bounded status summaries without request payloads, result payloads, or idempotency keys.
+### Safety
+- The reconciliation page performs no provider API calls and exposes no retry/resolve action; uncertain writes must be checked against the real provider before any manual resolution.
+
 # Changelog
 
 All notable changes to Multi-Bot are documented here.

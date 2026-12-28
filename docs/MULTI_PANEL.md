@@ -59,3 +59,8 @@ Replace the example group ID and proxy settings with the exact IDs and structure
 When enabled, all new non-representative direct orders are sent to this PasarGuard instance; this is not yet a per-plan multi-panel router. Representative sales are deliberately blocked. Existing X-UI accounts continue to use their original panel mapping. Disable the feature by setting `PASARGUARD_ENABLED=false`.
 
 Before production use, test create, subscription URL retrieval, traffic read, top-up, same-quota renewal, enable/disable and delete on the exact PasarGuard version, including interrupted requests and recovery of `unknown` journal entries. The installer intentionally does not offer PasarGuard until this staging gate is passed.
+
+
+### Unresolved operation inspection (0.7.5)
+
+Administrators can open `/panel-operations` in the web admin panel to inspect pending and unknown provider operations. The page is read-only, bounded to 200 rows, and deliberately omits request/result payloads and idempotency keys. It does not call provider APIs, retry writes, or change journal state. Before resolving an uncertain operation, verify the actual provider-side user/account and order state. Automated reconciliation and safe resolution actions are not implemented yet.

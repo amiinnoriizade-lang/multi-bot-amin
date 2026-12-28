@@ -3,6 +3,7 @@ from pathlib import Path
 from contextlib import closing
 from html import escape
 from .order_labels import protocol_display_label, volume_display_label
+from .panel_accounts import list_unresolved_panel_operations
 from .plan_catalog import ensure_plan_catalog_schema, manager_plan_catalog_filter
 from .catalog_order import move_catalog_item, set_catalog_item_order, ensure_catalog_order_schema
 from io import BytesIO
@@ -149,7 +150,7 @@ STAFF_PERMISSION_PREFIXES = {
  "/promotions": "promotions.manage", "/support": "support.manage",
  "/representatives": "representatives.manage", "/representative-applications": "representatives.manage", "/representative-contract-plans": "representatives.manage", "/backup": "system.backup",
  "/restore": "system.restore", "/activity": "audit.view", "/system": "system.view",
- "/monitoring": "monitoring.view", "/api/host-stats": "monitoring.view", "/api/system-health": "system.view",
+ "/monitoring": "monitoring.view", "/panel-operations": "admin.manage", "/api/host-stats": "monitoring.view", "/api/system-health": "system.view",
  "/api/inbound-health": "monitoring.view"
 }
 def _staff_permission(path,method='GET'):
@@ -1027,3 +1028,39 @@ def traffic_topups_settings_save():
         flash(str(exc))
     return redirect("/traffic-topups")
 
+
+
+@app.get("/panel-operations")
+@auth
+def panel_operations_reconciliation():
+    """Read-only view of unresolved remote panel writes; never retries or resolves them."""
+    try:
+        rows = asyncio.run(list_unresolved_panel_operations(str(dbpath()), limit=200))
+    except Exception:
+        app.logger.exception("could not load unresolved panel operations")
+        abort(503)
+    labels = {"create": "ساخت حساب", "renewal": "تمدید", "topup": "افزایش حجم",
+              "enable": "فعال‌سازی", "disable": "غیرفعال‌سازی", "delete": "حذف"}
+    body = ('<section class="glass panel"><h3>عملیات نیازمند تطبیق دستی</h3>'
+            '<p class="muted">این صفحه فقط وضعیت عملیات‌های pending و unknown را نمایش می‌دهد. '
+            'هیچ درخواست تغییری به پنل ارسال نمی‌شود و هیچ عملیات خودکاری تکرار نخواهد شد.</p>')
+    if not rows:
+        body += '<div class="empty">عملیات نامشخص یا درحال‌انتظار ثبت نشده است.</div>'
+    else:
+        body += '<table><tr><th>شناسه</th><th>نوع عملیات</th><th>حساب / سفارش</th><th>نام کاربری</th><th>وضعیت</th><th>خطا</th><th>آخرین تغییر</th></tr>'
+        for row in rows:
+            op_id = int(row["id"])
+            account_id = row.get("account_id")
+            order_id = row.get("order_id")
+            owner = (f'حساب #{int(account_id)}' if account_id is not None else f'سفارش #{int(order_id)}' if order_id is not None else '—')
+            username = row.get("account_username") or row.get("order_username") or "—"
+            status = "در انتظار" if row["status"] == "pending" else "نامشخص"
+            error = str(row.get("error") or "—")[:240]
+            body += ('<tr><td>' + str(op_id) + '</td><td>' + escape(labels.get(row["operation_type"], row["operation_type"])) +
+                     '</td><td>' + escape(owner) + '</td><td>' + escape(str(username)) +
+                     '</td><td><span class="pill" style="color:#ffb36b">' + escape(status) +
+                     '</span></td><td style="white-space:normal;max-width:320px">' + escape(error) +
+                     '</td><td>' + escape(str(row.get("updated_at") or "—")) + '</td></tr>')
+        body += '</table><p class="muted">نمایش حداکثر ۲۰۰ مورد؛ برای تطبیق، ابتدا وضعیت واقعی کاربر/سفارش را در پنل مقصد بررسی کنید.</p>'
+    body += '</section>'
+    return page("تطبیق عملیات پنل", body)
