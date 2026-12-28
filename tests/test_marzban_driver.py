@@ -94,10 +94,10 @@ class TestMarzbanSalesLifecycle(unittest.TestCase):
 
     def test_unlimited_quota_topup_fails_closed(self):
         async def run():
-            fake = FakeMarzban(FakeMarzban({
+            fake = FakeMarzban({
                 "username": "amin_user", "expire": 2_000_000_000,
                 "data_limit": 0, "used_traffic": 0,
-            }).user)
+            })
             adapter = MarzbanSalesAdapter(fake, load_marzban_plan_map(PLAN_JSON))
             with self.assertRaisesRegex(ValueError, "unlimited quota"):
                 await adapter.add_quota("amin_user", 1)
