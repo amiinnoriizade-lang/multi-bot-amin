@@ -83,35 +83,68 @@ ask_secret 'توکن ربات تلگرام' "$(old_value BOT_TOKEN)" yes; BOT_TO
 ask_value 'نام کاربری ربات تلگرام بدون @ (برای لینک ارجاع نماینده)' "$(old_value TELEGRAM_BOT_USERNAME)" no; TELEGRAM_BOT_USERNAME="$REPLY"
 ask_value 'شناسه عددی مدیر (چند مدیر با کاما)' "$(old_value ADMIN_IDS)" yes; ADMIN_IDS="$REPLY"
 
-PANEL_TYPE="$(old_value PANEL_TYPE)"
-PANEL_TYPE="${PANEL_TYPE:-vpn_ui}"
 echo
-echo "انتخاب پنل (درایورهای عملیاتی این نسخه):"
+echo "انتخاب پنل‌ها (چند انتخاب با کاما؛ all برای همه گزینه‌های این فهرست):"
 echo "  1) VPN-UI"
 echo "  2) سنایی (Sanaei / X-UI compatible)"
 echo "  3) 3X-UI"
 echo "  4) علیرضا X-UI"
-echo "پنل‌های پاسارگاد، مرزبان، مرزنشین، هدیفای، Remnawave، S-UI، Rebecca، WGDashboard، MikroTik و IBSng در نقشه راه هستند و هنوز درایور عملیاتی ندارند."
-case "$PANEL_TYPE" in vpn_ui) default_choice=1;; sanaei) default_choice=2;; 3x_ui) default_choice=3;; alireza_xui) default_choice=4;; *) default_choice=1;; esac
-read -r -u 3 -p "شماره پنل [${default_choice}]: " panel_choice
-panel_choice="${panel_choice:-$default_choice}"
-case "$panel_choice" in
-  1) PANEL_TYPE=vpn_ui;;
-  2) PANEL_TYPE=sanaei;;
-  3) PANEL_TYPE=3x_ui;;
-  4) PANEL_TYPE=alireza_xui;;
-  *) echo "انتخاب نامعتبر است؛ نصب متوقف شد." >&2; exit 1;;
-esac
-
-PANEL_BASE_URL="$(old_value PANEL_BASE_URL)"
-PANEL_BASE_URL="${PANEL_BASE_URL:-$(old_value VPNUI_BASE_URL)}"
-ask_value 'آدرس پنل همراه پورت و Base Path' "$PANEL_BASE_URL" yes; PANEL_BASE_URL="$REPLY"
-PANEL_USERNAME="$(old_value PANEL_USERNAME)"
-PANEL_USERNAME="${PANEL_USERNAME:-$(old_value VPNUI_USERNAME)}"
-ask_value 'نام کاربری پنل' "$PANEL_USERNAME" yes; PANEL_USERNAME="$REPLY"
-PANEL_PASSWORD="$(old_value PANEL_PASSWORD)"
-PANEL_PASSWORD="${PANEL_PASSWORD:-$(old_value VPNUI_PASSWORD)}"
-ask_secret 'رمز عبور پنل' "$PANEL_PASSWORD" yes; PANEL_PASSWORD="$REPLY"
+echo "  5) PasarGuard (Native API)"
+echo "  6) Marzban (Native API)"
+echo "  7) Marzneshin (Native API)"
+echo "  8) Remnawave (Native API)"
+echo "پنل‌های Hiddify، S-UI، Rebecca، WGDashboard، MikroTik و IBSng هنوز درایور فعال این نسخه نیستند."
+read -r -u 3 -p "شماره پنل‌ها [1]: " selected_panel_ids
+selected_panel_ids="${selected_panel_ids:-1}"
+if [[ "$selected_panel_ids" == "all" || "$selected_panel_ids" == "ALL" ]]; then
+  selected_panel_ids="1,2,3,4,5,6,7,8"
+fi
+selected_panel_ids="${selected_panel_ids//[[:space:]]/}"
+IFS=',' read -r -a selected_panels <<< "$selected_panel_ids"
+declare -A seen_panel=()
+legacy_count=0
+native_count=0
+legacy_choice=""
+for choice in "${selected_panels[@]}"; do
+  [[ "$choice" =~ ^[1-8]$ ]] || { echo "انتخاب نامعتبر: $choice" >&2; exit 1; }
+  [[ -z "${seen_panel[$choice]:-}" ]] || { echo "گزینه تکراری: $choice" >&2; exit 1; }
+  seen_panel[$choice]=1
+  if (( choice <= 4 )); then legacy_count=$((legacy_count+1)); legacy_choice="${legacy_choice:-$choice}"; else native_count=$((native_count+1)); fi
+done
+if (( legacy_count > 1 )); then
+  echo "فعلاً فقط یک اتصال X-UI-compatible می‌تواند Inbound پیش‌فرض باشد؛ چند اتصال native را می‌توانید هم‌زمان انتخاب کنید." >&2
+  echo "برای چند پنل X-UI هم‌زمان باید ابتدا مسیریابی Inboundهای هم‌شماره به شناسه‌های مستقل ارتقا یابد." >&2
+  exit 1
+fi
+PANEL_NATIVE_ONLY=false
+PANEL_TYPE="vpn_ui"
+PANEL_BASE_URL=""
+PANEL_USERNAME=""
+PANEL_PASSWORD=""
+VPNUI_BASE_URL=""
+VPNUI_USERNAME=""
+VPNUI_PASSWORD=""
+if (( legacy_count == 1 )); then
+  case "$legacy_choice" in
+    1) PANEL_TYPE=vpn_ui;;
+    2) PANEL_TYPE=sanaei;;
+    3) PANEL_TYPE=3x_ui;;
+    4) PANEL_TYPE=alireza_xui;;
+  esac
+  PANEL_BASE_URL="$(old_value PANEL_BASE_URL)"
+  PANEL_BASE_URL="${PANEL_BASE_URL:-$(old_value VPNUI_BASE_URL)}"
+  PANEL_USERNAME="$(old_value PANEL_USERNAME)"
+  PANEL_USERNAME="${PANEL_USERNAME:-$(old_value VPNUI_USERNAME)}"
+  PANEL_PASSWORD="$(old_value PANEL_PASSWORD)"
+  PANEL_PASSWORD="${PANEL_PASSWORD:-$(old_value VPNUI_PASSWORD)}"
+  ask_value 'آدرس پنل همراه پورت و Base Path' "$PANEL_BASE_URL" yes; PANEL_BASE_URL="$REPLY"
+  ask_value 'نام کاربری پنل' "$PANEL_USERNAME" yes; PANEL_USERNAME="$REPLY"
+  ask_secret 'رمز عبور پنل' "$PANEL_PASSWORD" yes; PANEL_PASSWORD="$REPLY"
+  VPNUI_BASE_URL="$PANEL_BASE_URL"; VPNUI_USERNAME="$PANEL_USERNAME"; VPNUI_PASSWORD="$PANEL_PASSWORD"
+else
+  PANEL_NATIVE_ONLY=true
+  echo "نصب native-only انتخاب شد؛ اتصال X-UI اجباری نیست."
+fi
 ask_value 'IP یا دامنه عمومی اتصال VPN (اختیاری)' "$(old_value VPN_PUBLIC_HOST)" no; VPN_PUBLIC_HOST="$REPLY"
 
 [[ "$PANEL_BASE_URL" =~ ^https?:// ]] || { echo "آدرس پنل باید با http:// یا https:// شروع شود." >&2; exit 1; }
@@ -126,25 +159,71 @@ DATABASE_PATH="$(old_value DATABASE_PATH)"
 DATABASE_PATH="${DATABASE_PATH:-./data/bot.sqlite3}"
 DEFAULT_PLANS_JSON="$(old_value DEFAULT_PLANS_JSON)"
 DEFAULT_PLANS_JSON="${DEFAULT_PLANS_JSON:-[]}"
-export BOT_TOKEN TELEGRAM_BOT_USERNAME ADMIN_IDS PANEL_TYPE PANEL_BASE_URL PANEL_USERNAME PANEL_PASSWORD VPNUI_BASE_URL VPNUI_USERNAME VPNUI_PASSWORD VPNUI_VERIFY_TLS VPN_PUBLIC_HOST APP_ENCRYPTION_KEY DATABASE_PATH DEFAULT_PLANS_JSON
+export BOT_TOKEN TELEGRAM_BOT_USERNAME ADMIN_IDS PANEL_TYPE PANEL_NATIVE_ONLY PANEL_BASE_URL PANEL_USERNAME PANEL_PASSWORD VPNUI_BASE_URL VPNUI_USERNAME VPNUI_PASSWORD VPNUI_VERIFY_TLS VPN_PUBLIC_HOST APP_ENCRYPTION_KEY DATABASE_PATH DEFAULT_PLANS_JSON
 .venv/bin/python - <<'PY'
 import os
 from dotenv import set_key
-keys = ['BOT_TOKEN','TELEGRAM_BOT_USERNAME','ADMIN_IDS','PANEL_TYPE','PANEL_BASE_URL','PANEL_USERNAME','PANEL_PASSWORD','VPNUI_BASE_URL','VPNUI_USERNAME','VPNUI_PASSWORD','VPNUI_VERIFY_TLS','VPN_PUBLIC_HOST','APP_ENCRYPTION_KEY','DATABASE_PATH','DEFAULT_PLANS_JSON']
+keys = ['BOT_TOKEN','TELEGRAM_BOT_USERNAME','ADMIN_IDS','PANEL_TYPE','PANEL_NATIVE_ONLY','PANEL_BASE_URL','PANEL_USERNAME','PANEL_PASSWORD','VPNUI_BASE_URL','VPNUI_USERNAME','VPNUI_PASSWORD','VPNUI_VERIFY_TLS','VPN_PUBLIC_HOST','APP_ENCRYPTION_KEY','DATABASE_PATH','DEFAULT_PLANS_JSON']
 for key in keys:
     set_key('.env', key, os.environ.get(key, ''), quote_mode='always')
 PY
 chmod 600 .env
 
+# Register each selected native panel with independently encrypted credentials.
+for choice in "${selected_panels[@]}"; do
+  case "$choice" in
+    5) native_type=pasarguard; native_name="PasarGuard";;
+    6) native_type=marzban; native_name="Marzban";;
+    7) native_type=marzneshin; native_name="Marzneshin";;
+    8) native_type=remnawave; native_name="Remnawave";;
+    *) continue;;
+  esac
+  echo
+  echo "=== تنظیم اتصال $native_name ==="
+  default_id="${native_type}-primary"
+  ask_value "شناسه یکتای اتصال $native_name" "$default_id" yes; native_id="$REPLY"
+  ask_value "آدرس HTTPS پنل $native_name" "" yes; native_url="$REPLY"
+  ask_value "نام کاربری/API user پنل $native_name" "" yes; native_user="$REPLY"
+  ask_secret "رمز/API password پنل $native_name" "" yes; native_password="$REPLY"
+  NATIVE_PANEL_ID="$native_id" NATIVE_PANEL_NAME="$native_name" NATIVE_PANEL_TYPE="$native_type" \
+  NATIVE_PANEL_URL="$native_url" NATIVE_PANEL_USER="$native_user" NATIVE_PANEL_PASSWORD="$native_password" \
+  .venv/bin/python - <<'PY'
+import os
+from pathlib import Path
+from app.native_panels import save_native_panel_instance
+db_path = Path(os.environ.get("DATABASE_PATH", "./data/bot.sqlite3"))
+if not db_path.is_absolute():
+    db_path = Path.cwd() / db_path
+save_native_panel_instance(
+    str(db_path), os.environ["APP_ENCRYPTION_KEY"],
+    instance_id=os.environ["NATIVE_PANEL_ID"],
+    name=os.environ["NATIVE_PANEL_NAME"],
+    panel_type=os.environ["NATIVE_PANEL_TYPE"],
+    base_url=os.environ["NATIVE_PANEL_URL"],
+    username=os.environ["NATIVE_PANEL_USER"],
+    password=os.environ["NATIVE_PANEL_PASSWORD"],
+    plan_map={}, verify_tls=True, enabled=True,
+)
+print("اتصال ثبت شد؛ رمز به‌صورت رمزنگاری‌شده ذخیره شد.")
+PY
+done
+
 echo
-echo "در حال آزمایش ورود و API پنل انتخاب‌شده..."
+echo "در حال بررسی تنظیمات پنل..."
 .venv/bin/python - <<'PY'
-import asyncio
+import asyncio, os
 from app.config import load_config
 from app.panels import create_panel_client
 
 async def check():
     cfg = load_config()
+    if os.getenv("PANEL_NATIVE_ONLY", "false").lower() in ("1", "true", "yes", "on"):
+        from app.native_panels import list_native_panel_instances
+        rows = list_native_panel_instances(cfg.database_path)
+        if not rows:
+            raise RuntimeError("هیچ اتصال native ثبت نشده است.")
+        print(f"تنظیم native-only معتبر است؛ {len(rows)} اتصال native ثبت شده. ورود واقعی در وب‌پنل قابل آزمایش است.")
+        return
     panel = create_panel_client(cfg)
     try:
         await panel.login()
