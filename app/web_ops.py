@@ -41,7 +41,8 @@ def _adapter_for_native_link(cfg, link):
         return build_native_panel_adapter(
             cfg.database_path, cfg.encryption_key, instance_id
         )
-    if cfg.pasarguard_enabled and instance_id == cfg.pasarguard_instance_id:
+    if (str(link.get("panel_type", "")).lower() == "pasarguard"
+            and cfg.pasarguard_enabled and instance_id == cfg.pasarguard_instance_id):
         client = PasarGuardClient(
             cfg.pasarguard_base_url, cfg.pasarguard_username,
             cfg.pasarguard_password, verify_tls=True
@@ -91,7 +92,10 @@ async def _approve_order_async(order_id):
                     await pg_client.close()
                 _, pg_client, pg_adapter = build_native_panel_adapter(
                     cfg.database_path, cfg.encryption_key, native_instance_id)
-        legacy_pasarguard_route = _uses_legacy_pasarguard_order(order, cfg, pg_adapter)
+        legacy_pasarguard_route = bool(
+            native_instance_id is None
+            and _uses_legacy_pasarguard_order(order, cfg, pg_adapter)
+        )
         if (native_instance_id or legacy_pasarguard_route) and order["representative_id"] is not None:
             raise ValueError("فروش PasarGuard برای سفارش نماینده تا زمان اتصال پنل اختصاصی نماینده فعال نیست؛ این سفارش تغییر داده نشد.")
         if order["representative_id"] is not None:
