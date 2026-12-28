@@ -463,11 +463,15 @@ def representatives_admin():
             int(row["representative_id"]): {
                 "username": row["vpnui_username"],
                 "verified_at": row["verified_at"],
+                "panel_id": int(row["panel_id"] or 0),
             }
             for row in conn.execute(
-                "SELECT representative_id,vpnui_username,verified_at FROM representative_vpnui_links"
+                "SELECT representative_id,vpnui_username,verified_at,panel_id FROM representative_vpnui_links"
             ).fetchall()
         }
+    from .multi_vpnui import list_panels
+    registered_rep_panels = list_panels(dbpath())
+    rep_panel_names = {int(item["id"]): item["name"] for item in registered_rep_panels}
     reseller_balances = {}
     try:
         # The representatives list must remain available even when optional
@@ -586,7 +590,12 @@ def representatives_admin():
             f'<div style="margin-bottom:16px">{status_html}</div>'
             f'<form method="post" action="/representatives/{rid}/vpnui-link" style="display:grid;grid-template-columns:1fr;gap:12px">'
             f'<input type="hidden" name="_csrf" value="{token()}">'
-            '<label style="display:block;color:#aebbd3;font-size:13px;font-weight:700">نام کاربری Reseller در VPN-UI</label>'
+            '<label style="display:block;color:#aebbd3;font-size:13px;font-weight:700">اتصال سرور برای این نماینده</label>'
+            '<select class="field" name="panel_id" required style="width:100%;max-width:none;min-height:50px;padding:13px 15px;font-size:15px">'
+            + f'<option value="0" {"selected" if not linked or int(linked.get("panel_id",0))==0 else ""}>اتصال پیش‌فرض نصب (Legacy)</option>'
+            + "".join(f'<option value="{int(item["id"])}" {"selected" if linked and int(linked.get("panel_id",0))==int(item["id"]) else ""}>{escape(item["name"])} · {escape(item["panel_type"])}</option>' for item in registered_rep_panels if item["enabled"])
+            + '</select>'
+            '<label style="display:block;color:#aebbd3;font-size:13px;font-weight:700">نام کاربری Reseller در پنل انتخاب‌شده</label>'
             f'<input class="field" name="vpnui_username" value="{escape(linked_user, quote=True)}" autocomplete="username" placeholder="نام کاربری پنل نماینده" required style="width:100%;max-width:none;min-height:50px;padding:13px 15px;font-size:15px">'
             '<label style="display:block;color:#aebbd3;font-size:13px;font-weight:700">رمز عبور Reseller</label>'
             '<input class="field" type="password" name="vpnui_password" autocomplete="new-password" placeholder="رمز حساب نماینده در VPN-UI" required style="width:100%;max-width:none;min-height:50px;padding:13px 15px;font-size:15px">'
@@ -759,13 +768,37 @@ def representative_vpnui_link(rep_id):
     check()
     username = request.form.get("vpnui_username", "").strip()
     password = request.form.get("vpnui_password", "")
+    try:
+        panel_id = int(request.form.get("panel_id", "0"))
+        if panel_id < 0:
+            raise ValueError("شناسه اتصال پنل نامعتبر است.")
+    except (TypeError, ValueError):
+        flash("اتصال پنل انتخاب‌شده معتبر نیست.")
+        return redirect("/representatives")
     if not username or not password:
-        flash("نام کاربری و رمز VPN-UI را وارد کنید.")
+        flash("نام کاربری و رمز پنل را وارد کنید.")
         return redirect("/representatives")
     panel = None
     try:
         cfg = load_config()
-        panel = VPNUIClient(cfg.panel_base_url, username, password, cfg.verify_tls, True)
+        if panel_id == 0:
+            from .panels.factory import create_vpnui_client
+            panel = create_vpnui_client(
+                getattr(cfg, "panel_type", "vpn_ui"), cfg.panel_base_url,
+                username, password, cfg.verify_tls, True,
+            )
+        else:
+            from .multi_vpnui import list_panels
+            selected = next((item for item in list_panels(dbpath()) if int(item["id"]) == panel_id), None)
+            if not selected:
+                raise ValueError("اتصال پنل انتخاب‌شده پیدا نشد.")
+            if not selected["enabled"]:
+                raise ValueError("اتصال پنل انتخاب‌شده غیرفعال است.")
+            from .panels.factory import create_vpnui_client
+            panel = create_vpnui_client(
+                selected["panel_type"], selected["base_url"], username, password,
+                bool(selected["verify_tls"]), True,
+            )
 
         async def verify_link():
             try:
@@ -783,14 +816,15 @@ def representative_vpnui_link(rep_id):
                 abort(404)
             conn.execute(
                 """INSERT INTO representative_vpnui_links
-                (representative_id,vpnui_username,password_enc,verified_at,updated_at)
-                VALUES(?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                (representative_id,vpnui_username,password_enc,panel_id,verified_at,updated_at)
+                VALUES(?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
                 ON CONFLICT(representative_id) DO UPDATE SET
                   vpnui_username=excluded.vpnui_username,
                   password_enc=excluded.password_enc,
+                  panel_id=excluded.panel_id,
                   verified_at=CURRENT_TIMESTAMP,
                   updated_at=CURRENT_TIMESTAMP""",
-                (rep_id, username, encrypted),
+                (rep_id, username, encrypted, panel_id),
             )
             conn.commit()
         flash("حساب نمایندگی VPN-UI با موفقیت اعتبارسنجی و متصل شد.")
