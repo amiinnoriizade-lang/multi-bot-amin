@@ -13,7 +13,6 @@ from .db import (
 )
 from .security import SecretBox
 from .panels.pasarguard import PasarGuardClient
-from .pasarguard import PasarGuardClient
 from .pasarguard_sales import PasarGuardSalesAdapter, load_pasarguard_plan_map
 from .representative_bots import representative_bot_for
 from .service import (
@@ -166,88 +165,8 @@ async def _approve_order_async(order_id):
                     filename = None
                     file_content = None
                 else:
-                    inbound = await panel.get_inbound(existing["inbound_id"])
-                    if existing["protocol"] != "openvpn":
-                        render_connection(cfg, existing["protocol"], inbound,
-                                          existing["username"], "PREFLIGHT")
-                    else:
-                        validate_openvpn_transport(inbound, existing["transport"])
-                        profile = await panel.download_openvpn_profile(
-                            existing["inbound_id"], existing["transport"])
-                    if order["order_type"] == "topup":
-                        # Resolve delivery details before the remote quota write so a
-                        # formatting/download error cannot happen after the order is paid.
-                        connection, filename, file_content = await get_connection_details(
-                            panel, cfg, existing["protocol"], inbound, existing["username"],
-                            box.dec(existing["credential_enc"]), existing["panel_identity"],
-                            existing["transport"])
-                        write_started = True
-                        new_volume = await topup_panel_account(
-                            panel, existing, order["topup_gb"])
-                        await finish_topup(
-                            cfg.database_path, order_id, existing["id"], order["topup_gb"])
-                        expiry = int(existing["expiry_ms"] or 0)
-                        delivery_note = f"\nحجم جدید: {new_volume} GB"
-                    else:
-                        write_started = True
-                        expiry = await renew_panel_account(
-                            panel, existing, order["months"], order["volume_gb"])
-                        connection, filename, file_content = await get_connection_details(
-                            panel, cfg, existing["protocol"], inbound, existing["username"],
-                            box.dec(existing["credential_enc"]), existing["panel_identity"],
-                            existing["transport"])
-                        await finish_renewal(cfg.database_path, order_id, existing["id"],
-                                             expiry, order["volume_gb"])
-                        delivery_note = ""
-                    credential = box.dec(existing["credential_enc"])
-                    transport = existing["transport"]
-                    username = existing["username"]
-            else:
-                if cfg.pasarguard_enabled:
-                    if pg_adapter is None:
-                        raise RuntimeError("PasarGuard adapter is not configured.")
-                    pg_adapter.plan_for_order(order)
-                    op, created = await begin_panel_operation(
-                        cfg.database_path, order_id=int(order_id), operation_type="create",
-                        idempotency_key=f"order:{order_id}:create",
-                        request={"plan_code": str(order["plan_code"]), "username": str(order["username"]),
-                                 "protocol": str(order["protocol"]), "volume_gb": int(order["volume_gb"]),
-                                 "months": int(order["months"])})
-                    if not created:
-                        raise RuntimeError("برای این سفارش عملیات ساخت قبلی وجود دارد؛ ساخت مجدد مجاز نیست و باید ابتدا در PasarGuard تطبیق شود.")
-                    native_operation_id = int(op["id"])
-                    write_started = True
-                    made = await pg_adapter.create_from_order(order)
-                    from datetime import datetime
-                    raw_expiry = made["user"].get("expire")
-                    expiry_ms = 0 if raw_expiry in (None, 0, "0", "") else int(datetime.fromisoformat(str(raw_expiry).replace("Z","+00:00")).timestamp() * 1000)
-                    values = (
-                        order["telegram_id"], order["username"], order["protocol"], 0,
-                        made["provider_user_id"], box.enc(""),
-                        f'{order["username"]}@pasarguard.invalid', order["volume_gb"],
-                        expiry_ms, "active", order_id, order["transport"])
-                    connection = made["subscription_url"]
-                    await finish_order(
-                        cfg.database_path, order_id, made["provider_user_id"], values,
-                        provider_link={
-                            "panel_type": "pasarguard", "panel_instance_id": cfg.pasarguard_instance_id,
-                            "provider_user_id": made["provider_user_id"],
-                            "provider_username": made["provider_username"],
-                            "subscription_url": made["subscription_url"],
-                            "group_ids": made["group_ids"], "metadata": made["metadata"],
-                            "operation_result": {"provider_user_id": made["provider_user_id"],
-                                                 "provider_username": made["provider_username"]},
-                        },
-                        panel_operation_id=native_operation_id)
-                    credential = ""
-                    transport = order["transport"]
-                    username = order["username"]
-                    inbound = None
-                    filename = None
-                    file_content = None
-                else:
-                        inbound = await panel.get_inbound(order["inbound_id"])
-                        if order["protocol"] != "openvpn":
+                    inbound = await panel.get_inbound(order["inbound_id"])
+                    if order["protocol"] != "openvpn":
                         render_connection(cfg, order["protocol"], inbound,
                                           order["username"], "PREFLIGHT")
                     else:
@@ -268,9 +187,9 @@ async def _approve_order_async(order_id):
                         made["email"], order["volume_gb"], made["expiry_ms"], "active",
                         order_id, order["transport"])
                     await finish_order(cfg.database_path, order_id, made["identity"], values)
-                credential = made["credential"]
-                transport = order["transport"]
-                username = order["username"]
+                    credential = made["credential"]
+                    transport = order["transport"]
+                    username = order["username"]
         except Exception as exc:
             if native_operation_id is not None:
                 try:

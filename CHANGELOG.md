@@ -1,3 +1,7 @@
+## [0.6.2] - 2026-12-28
+### Fixed
+- Restored the legacy X-UI account-creation branch indentation after adding the optional PasarGuard branch.
+- Removed the stale PasarGuard import so the native client resolves from its actual panels package.
 ## [0.6.1] - 2026-12-28
 ### Fixed
 - Corrected the PasarGuard client import path and indentation in the shared approval branches before enabling the workflow in any installation.
