@@ -1064,7 +1064,7 @@ def native_panels_page():
                      '</td><td>' + escape(str(row["panel_type"])) +
                      '</td><td>' + escape(str(row["base_url"])) +
                      '</td><td>' + status + '</td><td>' + str(len(row["plan_map"])) +
-                     '</td><td><form method="post" action="/native-panels/' + iid + '/toggle">'
+                     '</td><td><a class="btn" href="/native-panels/' + iid + '/edit">ویرایش</a><form method="post" action="/native-panels/' + iid + '/toggle">'
                      '<input type="hidden" name="_csrf" value="' + token() + '">'
                      '<input type="hidden" name="enabled" value="' + ('0' if row["enabled"] else '1') + '">'
                      '<button class="btn" type="submit">' + ('غیرفعال‌سازی' if row["enabled"] else 'فعال‌سازی') +
