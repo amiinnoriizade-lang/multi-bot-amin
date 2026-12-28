@@ -619,7 +619,9 @@ def customers():
 @app.get("/accounts")
 @auth
 def accounts():
- with db() as c: rows=c.execute("select * from accounts order by id desc limit 300").fetchall()
+ with db() as c:
+  rows=c.execute("select * from accounts order by id desc limit 300").fetchall()
+  native_links={int(x["account_id"]):x for x in c.execute("select account_id,panel_type,subscription_url from panel_account_links").fetchall()}
  import_form=('<section class="glass panel"><h3>واردکردن حساب قدیمی از VPN-UI</h3>'
   '<p class="muted">تمام اکانت‌های سرویس‌های قابل‌دسترسی به‌صورت خودکار نمایش داده می‌شوند. مشتری باید قبلاً ربات را Start کرده باشد.</p>'
   '<form method="post" action="/accounts/import" class="form-grid">'
@@ -632,7 +634,7 @@ def accounts():
   '<div><button class="btn">بررسی و واردکردن حساب</button></div></form>'
   '<p class="muted">برای پیدا کردن سریع‌تر، بخشی از ایمیل یا نام کاربر را در کادر جستجو بنویسید.</p></section>')
  import_form += """<script>(function(){const f=document.querySelector('form[action="/accounts/import"]');if(!f)return;const q=f.querySelector("#legacy-client-search"),sel=f.querySelector("#legacy-client-email"),ib=f.querySelector("#legacy-client-inbound"),st=f.querySelector("#legacy-client-status");let all=[];function filter(){const term=q.value.trim().toLowerCase();for(const o of sel.options)if(o.value)o.hidden=!!term&&!o.dataset.search.includes(term);const shown=Array.from(sel.options).filter(o=>o.value&&!o.hidden).length;st.textContent=all.length+" اکانت بارگذاری شد · "+shown+" نتیجه";}async function load(){sel.disabled=true;q.disabled=true;sel.innerHTML='<option value="">در حال دریافت همه اکانت‌ها...</option>';st.textContent="در حال دریافت کاربران از پنل VPN-UI...";try{const r=await fetch("/accounts/import/clients",{credentials:"same-origin"});const d=await r.json();if(!r.ok||!d.success)throw Error(d.error||"دریافت ناموفق بود");all=d.clients||[];sel.innerHTML='<option value="">انتخاب اکانت موردنظر</option>';for(const c of all){const o=document.createElement("option");o.value=c.email;o.textContent=c.label;o.dataset.search=(c.email+" "+c.label).toLowerCase();o.dataset.inbound=c.inbound_id;sel.appendChild(o);}sel.disabled=!all.length;q.disabled=!all.length;st.textContent=all.length?all.length+" اکانت از همه سرویس‌های قابل‌دسترسی دریافت شد.":"اکانتی برای نمایش پیدا نشد.";}catch(e){sel.innerHTML='<option value="">خطا در دریافت فهرست</option>';st.textContent=e.message;}}sel.addEventListener("change",()=>{const o=sel.selectedOptions[0];ib.value=o?o.dataset.inbound||"":"";});q.addEventListener("input",filter);load();})();</script>"""
- html=import_form+'<section class="glass panel"><table><tr><th>#</th><th>مشتری</th><th>نام کاربری</th><th>پروتکل</th><th>Inbound</th><th>حجم</th><th>وضعیت</th><th>انقضا</th><th>عملیات</th></tr>'
+ html=import_form+'<section class="glass panel"><table><tr><th>#</th><th>مشتری</th><th>نام کاربری</th><th>پروتکل</th><th>Inbound</th><th>اشتراک</th><th>حجم</th><th>وضعیت</th><th>انقضا</th><th>عملیات</th></tr>'
  for r in rows:
   aid=int(r["id"]); status=escape(str(r["status"])); expiry='بدون انقضا' if not r["expiry_ms"] else __import__("datetime").datetime.fromtimestamp(r["expiry_ms"]/1000).strftime("%Y-%m-%d %H:%M")
   actions='—'
@@ -642,7 +644,10 @@ def accounts():
    actions=(f'<form method="post" action="/accounts/{aid}/{toggle}" style="display:inline"><input type="hidden" name="_csrf" value="{token()}"><button class="btn">{label}</button></form> '
             f'<form method="post" action="/accounts/{aid}/delete" style="display:inline" onsubmit="return confirm(\'حذف دائمی از پنل VPN؟\')"><input type="hidden" name="_csrf" value="{token()}"><button class="btn" style="border-color:#ff6588">حذف از VPN</button></form>')
   link_form=(f'<form method="post" action="/accounts/{aid}/link" style="display:flex;gap:4px;min-width:190px"><input type="hidden" name="_csrf" value="{token()}"><input class="field" name="telegram_id" type="text" placeholder="ID یا @username" required><button class="btn">اتصال</button></form>')
-  html+=f'<tr><td>{aid}</td><td>{r["telegram_id"]}</td><td>{escape(str(r["username"]))}</td><td>{escape(protocol_display_label(r["protocol"]))}</td><td>{r["inbound_id"]}</td><td>{escape(volume_display_label(r["volume_gb"]))}</td><td>{status}</td><td>{expiry}</td><td>{actions}<br>{link_form}</td></tr>'
+  native_link=native_links.get(aid)
+  inbound_display='—' if native_link else str(r["inbound_id"])
+  subscription_display=(f'<a href="{escape(str(native_link["subscription_url"]),quote=True)}" target="_blank" rel="noopener">بازکردن لینک اشتراک</a>' if native_link and native_link["subscription_url"] else '—')
+  html+=f'<tr><td>{aid}</td><td>{r["telegram_id"]}</td><td>{escape(str(r["username"]))}</td><td>{escape(protocol_display_label(r["protocol"]))}</td><td>{inbound_display}</td><td>{subscription_display}</td><td>{escape(volume_display_label(r["volume_gb"]))}</td><td>{status}</td><td>{expiry}</td><td>{actions}<br>{link_form}</td></tr>'
  return page("اشتراک‌های VPN",html+'</table></section>')
 @app.get("/accounts/import/clients")
 @auth

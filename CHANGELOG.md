@@ -1,3 +1,6 @@
+## [0.7.0] - 2026-12-28
+### Added
+- Web account management now shows the stored native subscription link for provider-managed accounts and does not mislabel their native user as an X-UI Inbound.
 ## [0.6.9] - 2026-12-28
 ### Fixed
 - Corrected nested PasarGuard client cleanup indentation in the customer account usage handler.
