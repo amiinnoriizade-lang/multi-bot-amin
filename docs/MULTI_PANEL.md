@@ -37,7 +37,7 @@ Hiddify Manager, S-UI, Rebecca, WGDashboard, MikroTik RouterOS and IBSng remain 
 Run `bash bootstrap.sh` as root on Ubuntu/Debian. The installer accepts a comma-separated selection:
 - Choose one X-UI-compatible driver (VPN-UI, Sanaei, 3X-UI or Alireza X-UI), optionally together with any combination of native drivers.
 - Or choose only native drivers (PasarGuard, Marzban, Marzneshin and/or Remnawave); a legacy X-UI URL is not required in this mode.
-- `all` selects VPN-UI plus all four native drivers. The X-UI forks are alternatives and cannot currently be selected together because the legacy router uses provider Inbound IDs as global route keys.
+- `all` selects all four native drivers and asks which single X-UI-compatible variant to add (or `0` for native-only). The X-UI forks are alternatives and cannot currently be selected together because the legacy router uses provider Inbound IDs as global route keys.
 - Hiddify, S-UI, Rebecca, WGDashboard, MikroTik and IBSng are not offered until their drivers are implemented.
 
 For every selected native panel, the installer asks for a unique instance ID, HTTPS URL and API credentials. Credentials are encrypted in the local registry. Plan maps start empty and must be completed in **Web Admin → Native Panels** before selling through that panel. The sales catalog now has a separate **Add Native Plan** form that creates a local plan using an exact mapped provider plan code (with no X-UI Inbound ID). The Telegram catalog can display/sell such plans, while creating/editing the native plan map remains a web-admin action. The Telegram admin menu can list, enable/disable and test native connections; adding/editing connection credentials remains a web-admin action.
