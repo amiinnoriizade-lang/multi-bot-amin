@@ -32,7 +32,7 @@ class TestPanelAccountJournal(unittest.TestCase):
             op, created = await begin_panel_operation(
                 path, account_id=account_id, operation_type="topup",
                 idempotency_key="secret-idempotency-key",
-                request={"gigabytes": 3, "private_marker": "must-not-leak"},
+                request={"gigabytes": 3, "panel_type": "marzban", "panel_instance_id": "west-1", "provider_user_id": "amin", "private_marker": "must-not-leak"},
             )
             self.assertTrue(created)
             rows = await list_unresolved_panel_operations(path)
@@ -40,6 +40,9 @@ class TestPanelAccountJournal(unittest.TestCase):
             self.assertEqual(rows[0]["id"], op["id"])
             self.assertEqual(rows[0]["status"], "pending")
             self.assertEqual(rows[0]["account_username"], "audit_user")
+            self.assertEqual(rows[0]["panel_type"], "marzban")
+            self.assertEqual(rows[0]["panel_instance_id"], "west-1")
+            self.assertEqual(rows[0]["provider_user_id"], "amin")
             self.assertNotIn("request_json", rows[0])
             self.assertNotIn("result_json", rows[0])
             self.assertNotIn("idempotency_key", rows[0])
