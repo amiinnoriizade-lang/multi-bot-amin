@@ -19,12 +19,17 @@ u="$(getv WEB_ADMIN_USER)"; p="$(getv WEB_ADMIN_PASSWORD)"; s="$(getv WEB_SESSIO
 public_url="$(getv WEB_PUBLIC_URL)"
 cookie_secure="$(getv WEB_COOKIE_SECURE)"
 if [[ -z "$p" ]]; then
- read -r -u 3 -p "Web admin username [admin]: " v; u="${v:-admin}"
- while true; do
-  read -r -s -u 3 -p "Web admin password (min 14 chars): " p; echo >&2
-  [[ ${#p} -ge 14 ]] && break
-  echo "Password too short; enter at least 14 characters." >&2
- done
+ read -r -u 3 -p "نام کاربری مدیر وب‌پنل (خالی = تصادفی): " u
+ if [[ -z "$u" ]]; then
+  u="admin-$(.venv/bin/python -c 'import secrets;print(secrets.token_hex(4))')"
+ fi
+ read -r -s -u 3 -p "رمز مدیر وب‌پنل (خالی = رمز تصادفی امن): " p; echo >&2
+ if [[ -z "$p" ]]; then
+  p="$(.venv/bin/python -c 'import secrets;print(secrets.token_urlsafe(32))')"
+ fi
+fi
+if [[ -z "$u" ]]; then
+ u="admin-$(.venv/bin/python -c 'import secrets;print(secrets.token_hex(4))')"
 fi
 domain=""
 read -r -u 3 -p "Web-panel domain (optional; DNS A must point to this server): " domain
@@ -134,3 +139,16 @@ else
 fi
 echo "Web admin service: active (127.0.0.1:8091)"
 echo "Nginx service: $(systemctl is-active nginx)"
+echo
+echo "================ اطلاعات ورود وب‌پنل ================"
+echo "نام کاربری مدیر: $u"
+echo "رمز عبور مدیر: $p"
+if [[ -n "$domain" ]]; then
+ echo "آدرس وب‌پنل: https://$domain"
+else
+ echo "آدرس وب‌پنل: http://SERVER-IP:8092"
+fi
+echo "آدرس داخلی برنامه: http://127.0.0.1:8091"
+echo "فایل تنظیمات محرمانه: $APP_DIR/.env (دسترسی محدود)"
+echo "======================================================"
+echo "این اطلاعات را در محل امن نگهداری کنید؛ رمز در خروجی ترمینال نمایش داده شد."
