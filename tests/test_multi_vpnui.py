@@ -25,14 +25,15 @@ class TestMultiVPNUIRegistry(unittest.TestCase):
     def test_credentials_are_encrypted_and_duplicate_inbounds_are_allowed_across_panels(self):
         first = save_panel(
             self.path, self.key, name="Node A", base_url="https://vpn-a.example.com",
-            username="api-user", password="super-secret", verify_tls=True, inbound_ids=[4, 5],
+            username="api-user", password="super-secret", verify_tls=True, inbound_ids=[4, 5], panel_type="sanaei",
         )
         second = save_panel(
             self.path, self.key, name="Node B", base_url="https://vpn-b.example.com",
-            username="api-user", password="another-secret", verify_tls=True, inbound_ids=[5, 8],
+            username="api-user", password="another-secret", verify_tls=True, inbound_ids=[5, 8], panel_type="3x_ui",
         )
         rows = list_panels(self.path)
         self.assertEqual([row["id"] for row in rows], [first, second])
+        self.assertEqual([row["panel_type"] for row in rows], ["sanaei", "3x_ui"])
         self.assertNotIn("super-secret", str(rows))
         self.assertNotIn("another-secret", str(rows))
 
@@ -52,6 +53,22 @@ class TestMultiVPNUIRegistry(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "بیش از یک پنل"):
             panel_client(cfg, inbound_id=4)
+
+    def test_panel_client_uses_the_registered_driver_type(self):
+        pid = save_panel(
+            self.path, self.key, name="Sanaei", base_url="https://sanaei.example",
+            username="api", password="secret", verify_tls=True, inbound_ids=[4],
+            panel_type="sanaei",
+        )
+        cfg = SimpleNamespace(
+            database_path=self.path, encryption_key=self.key,
+            panel_base_url="https://legacy.example", panel_username="legacy-user",
+            panel_password="legacy-secret", verify_tls=True, dry_run=False,
+        )
+        fake = object()
+        with patch("app.panels.factory.create_vpnui_client", return_value=fake) as factory:
+            self.assertIs(panel_client(cfg, panel_id=pid), fake)
+        factory.assert_called_once_with("sanaei", "https://sanaei.example", "api", "secret", True, False)
 
     def test_explicit_missing_panel_never_falls_back_to_legacy_credentials(self):
         cfg = SimpleNamespace(
