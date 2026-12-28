@@ -30,7 +30,22 @@ from .order_labels import protocol_display_label, order_display_label
 from .catalog_order import set_catalog_item_order, ensure_catalog_order_schema
 from .representative_panel import list_representative_inbounds, representative_reseller_balance
 from .security import SecretBox
-from .representative_bots import save_bot as save_representative_bot, remove_bot as remove_representative_bot, ensure_schema as ensure_representative_bot_schema, referral_link as representative_referral_link, referral_bot_username
+from .representative_bots import save_bot as save_representative_bo
+ 
+def _live_inbounds_for_representative(rep_id):
+    """Use the representative's selected reseller endpoint when one is linked."""
+    with closing(db()) as conn:
+        ensure_schema(conn)
+        linked = conn.execute(
+            "SELECT 1 FROM representative_vpnui_links WHERE representative_id=?",
+            (int(rep_id),),
+        ).fetchone()
+    if not linked:
+        # Preserve onboarding: managers may configure an initial allow-list before
+        # the representative's reseller login is linked.
+        return fetch_live_inbounds() or []
+    return asyncio.run(list_representative_inbounds(load_config(), int(rep_id)))
+t, remove_bot as remove_representative_bot, ensure_schema as ensure_representative_bot_schema, referral_link as representative_referral_link, referral_bot_username
 from .vpnui import VPNUIClient
 
 
@@ -2027,11 +2042,11 @@ def representative_settings(rep_id):
         selected_inbounds = set()
     inbound_error = None
     try:
-        live_inbounds = fetch_live_inbounds() or []
+        live_inbounds = _live_inbounds_for_representative(rep_id)
     except Exception:
         app.logger.exception("could not load live Inbounds for representative settings")
         live_inbounds = []
-        inbound_error = "دریافت فهرست Inboundها از VPN-UI ناموفق بود؛ اتصال پنل را بررسی کنید."
+        inbound_error = "دریافت فهرست Inboundهای اتصال نماینده ناموفق بود؛ اتصال و دسترسی Reseller را بررسی کنید."
     inbound_choices = []
     seen_inbound_ids = set()
     for inbound in live_inbounds:
@@ -2137,7 +2152,7 @@ def representative_settings_save(rep_id):
         if any(x <= 0 for x in inbounds):
             raise ValueError("شناسه Inbound باید عدد مثبت باشد.")
         if inbounds:
-            live_rows = fetch_live_inbounds() or []
+            live_rows = _live_inbounds_for_representative(rep_id)
             live_ids = set()
             for item in live_rows:
                 try:
@@ -2149,7 +2164,7 @@ def representative_settings_save(rep_id):
             missing_ids = sorted(set(inbounds) - live_ids)
             if missing_ids:
                 raise ValueError(
-                    "این Inboundها دیگر در VPN-UI وجود ندارند؛ تیک آن‌ها را بردارید: "
+                    "این Inboundها در اتصال انتخاب‌شدهٔ نماینده وجود ندارند؛ تیک آن‌ها را بردارید: "
                     + ", ".join(str(x) for x in missing_ids)
                 )
         permissions = {key: request.form.get("perm_" + key) == "1" for key in (
@@ -2481,7 +2496,7 @@ def representative_price_book_save(rep_id):
             else:
                 if not scope_key.isdigit() or int(scope_key) <= 0:
                     raise ValueError("شناسه Inbound باید عدد مثبت باشد.")
-                live = fetch_live_inbounds() or []
+                live = _live_inbounds_for_representative(rep_id)
                 live_ids = {int(x["id"]) for x in live if str(x.get("id", "")).isdigit()}
                 if int(scope_key) not in live_ids:
                     raise ValueError("Inbound انتخاب‌شده در VPN-UI فعلی پیدا نشد.")
