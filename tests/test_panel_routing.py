@@ -67,6 +67,8 @@ class TestProviderQualifiedVPNUIRouting(unittest.TestCase):
             self.assertTrue(set_panel_enabled(self.path, panel_id, False))
             with self.assertRaisesRegex(ValueError, "disabled"):
                 resolve_vpnui_panel_id(self.path, 4, panel_id)
+            with self.assertRaisesRegex(ValueError, "disabled"):
+                resolve_vpnui_panel_id(self.path, 4)
         asyncio.run(go())
 
     def test_sales_orders_inherit_panel_identity_from_their_catalog_or_account(self):
