@@ -107,8 +107,11 @@ async def list_all_inbounds(cfg):
     rows = []
     seen = {}
     clients = []
-    legacy = VPNUIClient(cfg.panel_base_url, cfg.panel_username, cfg.panel_password, cfg.verify_tls, False)
-    clients.append((legacy, None, None))
+    # Native-only installations intentionally have no legacy X-UI endpoint.
+    # Do not attempt a request against an empty URL.
+    if cfg.panel_base_url and cfg.panel_username and cfg.panel_password:
+        legacy = VPNUIClient(cfg.panel_base_url, cfg.panel_username, cfg.panel_password, cfg.verify_tls, False)
+        clients.append((legacy, None, None))
     for panel in list_panels(cfg.database_path):
         if not panel["enabled"]:
             continue
