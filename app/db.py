@@ -190,8 +190,6 @@ async def init_db(path,plans,inbounds=None):
   await db.executescript(SCHEMA)
   from .panel_accounts import ensure_panel_account_schema
   await ensure_panel_account_schema(db)
-  from .panel_routing import ensure_vpnui_routing_schema
-  await ensure_vpnui_routing_schema(db)
   # Add independent manual display order to each sales catalog.
   for table in ('plans','dynamic_services','representative_plans'):
    cols={r['name'] for r in await (await db.execute('PRAGMA table_info('+table+')')).fetchall()}
@@ -506,6 +504,8 @@ async def init_db(path,plans,inbounds=None):
    for p in plans:
     if p.get('protocol') in SUPPORTED_PROTOCOLS and int(p.get('months',0))>0 and int(p.get('volume_gb',-1))>=0:
      await db.execute('INSERT OR IGNORE INTO plans(code,protocol,inbound_id,volume_gb,months,price) VALUES(?,?,?,?,?,?)',(p['code'],p['protocol'],int((inbounds or {}).get(p['protocol'],0)),int(p['volume_gb']),int(p['months']),int(p['price'])))
+  from .panel_routing import ensure_vpnui_routing_schema
+  await ensure_vpnui_routing_schema(db)
   await db.commit()
 async def save_user(path,user,referral_code=None,customer_referral_code=None):
  async with connect(path) as db:
