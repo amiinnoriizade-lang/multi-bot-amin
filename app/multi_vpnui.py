@@ -149,7 +149,7 @@ async def list_all_inbounds(cfg):
                     continue
                 if inbound_id <= 0:
                     continue
-                if mapped_ids and inbound_id not in mapped_ids:
+                if mapped_ids is not None and inbound_id not in mapped_ids:
                     continue
                 route_key = (panel_id, inbound_id)
                 if route_key in seen:
