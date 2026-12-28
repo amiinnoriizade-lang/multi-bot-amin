@@ -103,9 +103,15 @@ case "$panel_choice" in
   *) echo "انتخاب نامعتبر است؛ نصب متوقف شد." >&2; exit 1;;
 esac
 
-ask_value 'آدرس پنل همراه پورت و Base Path' "$(old_value PANEL_BASE_URL)" yes; PANEL_BASE_URL="$REPLY"
-ask_value 'نام کاربری پنل' "$(old_value PANEL_USERNAME)" yes; PANEL_USERNAME="$REPLY"
-ask_secret 'رمز عبور پنل' "$(old_value PANEL_PASSWORD)" yes; PANEL_PASSWORD="$REPLY"
+PANEL_BASE_URL="$(old_value PANEL_BASE_URL)"
+PANEL_BASE_URL="${PANEL_BASE_URL:-$(old_value VPNUI_BASE_URL)}"
+ask_value 'آدرس پنل همراه پورت و Base Path' "$PANEL_BASE_URL" yes; PANEL_BASE_URL="$REPLY"
+PANEL_USERNAME="$(old_value PANEL_USERNAME)"
+PANEL_USERNAME="${PANEL_USERNAME:-$(old_value VPNUI_USERNAME)}"
+ask_value 'نام کاربری پنل' "$PANEL_USERNAME" yes; PANEL_USERNAME="$REPLY"
+PANEL_PASSWORD="$(old_value PANEL_PASSWORD)"
+PANEL_PASSWORD="${PANEL_PASSWORD:-$(old_value VPNUI_PASSWORD)}"
+ask_secret 'رمز عبور پنل' "$PANEL_PASSWORD" yes; PANEL_PASSWORD="$REPLY"
 ask_value 'IP یا دامنه عمومی اتصال VPN (اختیاری)' "$(old_value VPN_PUBLIC_HOST)" no; VPN_PUBLIC_HOST="$REPLY"
 
 [[ "$PANEL_BASE_URL" =~ ^https?:// ]] || { echo "آدرس پنل باید با http:// یا https:// شروع شود." >&2; exit 1; }
@@ -133,11 +139,6 @@ chmod 600 .env
 if systemctl is-active --quiet "$SERVICE"; then
   systemctl stop "$SERVICE"
 fi
-if systemctl is-active --quiet vpnui-sales-bot.service; then
-  systemctl stop vpnui-sales-bot.service
-fi
-systemctl disable vpnui-sales-bot.service >/dev/null 2>&1 || true
-
 cat > "/etc/systemd/system/${SERVICE}.service" <<UNIT
 [Unit]
 Description=Multi-Bot Telegram Sales and VPN Panel Manager
