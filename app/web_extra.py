@@ -1038,18 +1038,33 @@ def customer_portal(token_value):
             for account in accounts[:100]:
                 client=None
                 try:
-                    if account["representative_id"] is not None:
-                        from .config import load_config
+                    from .config import load_config
+                    cfg=load_config()
+                    from .panel_accounts import get_panel_account_link
+                    native_link=get_panel_account_link(str(dbpath()),int(account["id"]))
+                    if native_link:
+                        from .native_panels import build_native_panel_adapter
+                        from .panel_status import normalize_native_account_status
+                        _,client,adapter=build_native_panel_adapter(
+                            str(dbpath()),cfg.encryption_key,str(native_link["panel_instance_id"]))
+                        provider_user=await adapter.get_user(native_link["provider_user_id"])
+                        used=normalize_native_account_status(native_link["panel_type"],provider_user)["used_bytes"]
+                        if used is not None:
+                            result[int(account["id"])]=max(0,int(used))
+                    elif account["representative_id"] is not None:
                         from .representative_panel import panel_for_representative
-                        client=panel_for_representative(load_config(),int(account["representative_id"]))
+                        client=panel_for_representative(cfg,int(account["representative_id"]))
+                        traffic=await client.get_client_traffic(account["panel_identity"])
+                        up=max(0,int(traffic.get("up") or 0))
+                        down=max(0,int(traffic.get("down") or 0))
+                        result[int(account["id"])]=up+down
                     else:
-                        from .config import load_config
                         from .multi_vpnui import panel_client_for_account
-                        client=panel_client_for_account(load_config(),account)
-                    traffic=await client.get_client_traffic(account["panel_identity"])
-                    up=max(0,int(traffic.get("up") or 0))
-                    down=max(0,int(traffic.get("down") or 0))
-                    result[int(account["id"])]=up+down
+                        client=panel_client_for_account(cfg,account)
+                        traffic=await client.get_client_traffic(account["panel_identity"])
+                        up=max(0,int(traffic.get("up") or 0))
+                        down=max(0,int(traffic.get("down") or 0))
+                        result[int(account["id"])]=up+down
                 except Exception:
                     app.logger.warning("customer portal traffic unavailable for account %s",account["id"])
                 finally:
@@ -1116,6 +1131,21 @@ def customer_portal_config(token_value,account_id):
         account=c.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status='active'",(int(account_id),int(grant["telegram_id"]))).fetchone()
     if not account: abort(404)
     try:
+        from .panel_accounts import get_panel_account_link
+        native_link=get_panel_account_link(str(dbpath()),int(account["id"]))
+        if native_link:
+            from urllib.parse import urlparse
+            subscription_url=str(native_link.get("subscription_url") or "").strip()
+            parsed=urlparse(subscription_url)
+            if parsed.scheme!="https" or not parsed.netloc:
+                abort(503)
+            body=('<section class="glass panel"><h3>اشتراک اتصال</h3><p>این حساب روی پنل Native مدیریت می‌شود. برای دریافت یا به‌روزرسانی تنظیمات، لینک اشتراک زیر را در برنامه VPN وارد کنید.</p><p><a class="btn" href="'+escape(subscription_url,quote=True)+'" rel="noopener noreferrer">باز کردن لینک اشتراک</a></p><p class="muted">این لینک محرمانه است؛ آن را با دیگران به اشتراک نگذارید.</p></section>')
+            response=app.make_response(page("لینک اشتراک",body,nav=False))
+            response.headers["Cache-Control"]="no-store, private"
+            response.headers["Pragma"]="no-cache"
+            response.headers["Referrer-Policy"]="no-referrer"
+            response.headers["X-Robots-Tag"]="noindex, nofollow"
+            return response
         from .config import load_config
         from .multi_vpnui import panel_client_for_account
         from .representative_panel import panel_for_representative
