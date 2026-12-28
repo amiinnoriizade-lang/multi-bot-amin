@@ -21,7 +21,8 @@ def load_config():
     admins={int(x.strip()) for x in os.getenv('ADMIN_IDS','').split(',') if x.strip()}
     if not token: raise RuntimeError('BOT_TOKEN تنظیم نشده است.')
     if not admins: raise RuntimeError('حداقل یک ADMIN_IDS لازم است.')
-    if not all((base,user,pw)): raise RuntimeError('PANEL_BASE_URL / PANEL_USERNAME / PANEL_PASSWORD لازم است.')
+    native_only=os.getenv('PANEL_NATIVE_ONLY','false').strip().lower() in ('1','true','yes','on')
+    if not native_only and not all((base,user,pw)): raise RuntimeError('PANEL_BASE_URL / PANEL_USERNAME / PANEL_PASSWORD لازم است؛ برای نصب فقط پنل‌های بومی PANEL_NATIVE_ONLY=true تنظیم شود.')
     key=os.getenv('APP_ENCRYPTION_KEY','').strip()
     if not key: raise RuntimeError('APP_ENCRYPTION_KEY تنظیم نشده است؛ کلید Fernet بسازید.')
     try:
