@@ -22,7 +22,7 @@
 - Representative reseller credentials still use their configured reseller connection path; selecting a different registered VPN-UI instance per representative is not yet supported.
 
 ### Tests
-- Added regression coverage for transaction-safe route resolution, exact account routing, Telegram catalog/trial routing, native plan-map updates, native same-instance renewal and driver registry accuracy. Latest completed CI count is reported after the final workflow finishes.
+- Added regression coverage for transaction-safe route resolution, exact account routing, Telegram catalog/trial routing, native plan-map updates, native same-instance renewal and driver registry accuracy. GitHub Actions passed all 476 unit tests, shell syntax checks and Python compilation on commit 699df331; subsequent documentation-only edits do not change runtime code.
 
 ## [0.13.2] - 2026-12-28
 
