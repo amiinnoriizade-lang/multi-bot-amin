@@ -253,32 +253,6 @@ class PasarGuardClient:
         return updated
 
 
-    async def extend_user_expiry(self, user_id: int, additional_seconds: int) -> dict[str, Any]:
-        """Extend expiry from max(current expiry, now), preserving quota and usage."""
-        from datetime import datetime, timedelta, timezone
-
-        seconds = int(additional_seconds)
-        if seconds <= 0:
-            raise ValueError("Additional expiry must be a positive number of seconds.")
-        current = await self.get_user(user_id)
-        raw_expire = current.get("expire")
-        if raw_expire in (None, 0, "0", ""):
-            raise PasarGuardError("This user has unlimited expiry; renewal is not applicable.")
-        try:
-            expiry = datetime.fromisoformat(str(raw_expire).replace("Z", "+00:00"))
-        except ValueError as exc:
-            raise PasarGuardError("PasarGuard returned an invalid expiry timestamp.") from exc
-        if expiry.tzinfo is None:
-            expiry = expiry.replace(tzinfo=timezone.utc)
-        now = datetime.now(timezone.utc)
-        new_expiry = max(expiry.astimezone(timezone.utc), now) + timedelta(seconds=seconds)
-        old_limit = int(current.get("data_limit") or 0)
-        old_used = int(current.get("used_traffic") or 0)
-        updated = await self.modify_user(user_id, {"expire": new_expiry.isoformat()})
-        if int(updated.get("data_limit") or 0) != old_limit or int(updated.get("used_traffic") or 0) != old_used:
-            raise PasarGuardError("PasarGuard changed quota or usage during renewal; manual review is required.")
-        return updated
-
     async def delete_user(self, user_id: int) -> None:
         if int(user_id) <= 0:
             raise ValueError("PasarGuard user ID must be positive.")
