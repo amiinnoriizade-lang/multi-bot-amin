@@ -105,3 +105,12 @@ Marzneshin has a separate native adapter; it does not reuse Marzban endpoints or
 Plan maps require `protocol`, unique positive `service_ids`, `expire_strategy` (`fixed_date` or `never`) and `data_limit_reset_strategy=no_reset`. User creation uses the panel's native expiry model (`expire_date` for fixed-date users) and reads the real `subscription_url` from the API response. Top-up increases `data_limit` while checking used traffic and expiry are unchanged. Renewal extends fixed-date expiry by calendar months while checking quota and usage are unchanged. Unlimited-expiry accounts are not renewed; unlimited-quota accounts cannot receive a finite top-up through this operation.
 
 The web admin can register Marzneshin instances in the same encrypted registry as the other native drivers. This adapter currently has mocked API/lifecycle tests only. It is not production-ready until staging against the exact Marzneshin release verifies token auth, service permissions, user create/read/modify/enable/disable/delete, returned subscription URL, usage, quota, expiry, and interrupted-request recovery. Marzneshin is AGPL-3.0; Multi-Bot does not copy its implementation code, and any future code reuse must preserve license obligations.
+
+
+### Provider-neutral account status and reconciliation (0.10.0)
+
+Native provider user records are normalized by `app/panel_status.py` into a conservative common shape: active, disabled, expired, quota exhausted, pending, error or unknown; used/limit/remaining bytes; expiry timestamp; and online state. Online is shown only when the provider explicitly returns a boolean online field. A last-seen timestamp is not treated as proof of a current connection. Unknown or malformed values remain unknown rather than being guessed.
+
+Customer Telegram account cards show both the local sales-account status and the current native-provider status when a native account link exists. The local status is not silently rewritten from a provider read.
+
+The operation journal now stores exact native panel type/instance routing metadata for new create, renewal, top-up and account-state writes. The unresolved-operations page exposes only an allowlist of panel type, instance ID and provider user ID to help an administrator find the matching provider record. Raw request/result JSON, subscription URLs, credentials and idempotency keys remain hidden. This page is still read-only: it does not retry, mark operations successful/failed, or mutate the provider. Administrators must verify the provider record before any manual resolution.
