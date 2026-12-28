@@ -52,6 +52,19 @@ class TestNativePanelStatus(unittest.TestCase):
         self.assertTrue(unlimited["unlimited_quota"])
         self.assertIsNone(unlimited["remaining_bytes"])
 
+    def test_remnawave_nested_traffic_and_status_fields(self):
+        result = normalize_native_account_status("remnawave", {
+            "username": "remna_user", "status": "LIMITED",
+            "trafficLimitBytes": 5000,
+            "expireAt": "2031-01-01T00:00:00.000Z",
+            "userTraffic": {"usedTrafficBytes": 4500, "onlineAt": "2030-12-31T23:59:00Z"},
+        }, now=self.now)
+        self.assertEqual(result["status"], "quota_exhausted")
+        self.assertEqual(result["used_bytes"], 4500)
+        self.assertEqual(result["limit_bytes"], 5000)
+        self.assertEqual(result["remaining_bytes"], 500)
+        self.assertIsNone(result["online"])
+
     def test_explicit_online_boolean_only(self):
         online = normalize_native_account_status("x", {"online": True}, now=self.now)
         string = normalize_native_account_status("x", {"online": "true"}, now=self.now)
