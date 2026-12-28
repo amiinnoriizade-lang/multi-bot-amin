@@ -58,7 +58,7 @@ async def _approve_order_async(order_id):
                     await pg_client.close()
                 _, pg_client, pg_adapter = build_native_panel_adapter(
                     cfg.database_path, cfg.encryption_key, native_instance_id)
-        if cfg.pasarguard_enabled and order["representative_id"] is not None:
+        if (native_instance_id or cfg.pasarguard_enabled) and order["representative_id"] is not None:
             raise ValueError("فروش PasarGuard برای سفارش نماینده تا زمان اتصال پنل اختصاصی نماینده فعال نیست؛ این سفارش تغییر داده نشد.")
         if order["representative_id"] is not None:
             dedicated_bot = representative_bot_for(cfg.database_path, cfg.encryption_key, int(order["representative_id"]))
@@ -403,16 +403,13 @@ async def _account_action_async(account_id, action):
         if native_link:
             if native_link["panel_type"] != "pasarguard":
                 raise ValueError("نوع پنل بومی این حساب هنوز برای مدیریت پشتیبانی نشده است.")
-            if not cfg.pasarguard_enabled:
-                raise ValueError("برای مدیریت این حساب باید اتصال PasarGuard فعال باشد.")
             if account["status"] == "deleted":
                 raise ValueError("این حساب قبلاً حذف شده است.")
             if action not in ("delete", "enable", "disable"):
                 raise ValueError("عملیات نامعتبر است.")
-            from .panels.pasarguard import PasarGuardClient
-            pg_client = PasarGuardClient(
-                cfg.pasarguard_base_url, cfg.pasarguard_username,
-                cfg.pasarguard_password, verify_tls=True)
+            _, pg_client, _ = build_native_panel_adapter(
+                cfg.database_path, cfg.encryption_key,
+                native_link["panel_instance_id"])
             operation, created = await begin_panel_operation(
                 cfg.database_path, account_id=int(account_id), operation_type=action,
                 idempotency_key=f"account:{account_id}:{action}:{uuid.uuid4().hex}",
