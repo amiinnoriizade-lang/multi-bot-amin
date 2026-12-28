@@ -1092,7 +1092,7 @@ def native_panels_edit(instance_id):
             '<div class="form-grid"><label>شناسه یکتا<input class="field" name="instance_id" readonly value="' + iid + '"></label>'
             '<label>نام نمایشی<input class="field" name="name" required maxlength="80" value="' + escape(str(row["name"])) + '"></label>'
             '<label>نوع پنل<input class="field" name="panel_type" readonly value="' + escape(str(row["panel_type"])) + '"></label>'
-            '<label>آدرس HTTPS پنل<input class="field" name="base_url" type="url" required value="' + escape(str(row["base_url"])) + '"></label>'
+            '<label>آدرس HTTPS پنل<input class="field" name="base_url" type="url" readonly value="' + escape(str(row["base_url"])) + '"></label>'
             '<label>نام کاربری API<input class="field" name="username" required value="' + escape(str(row["username"])) + '"></label>'
             '<label>رمز عبور API<input class="field" name="password" type="password" required autocomplete="new-password"></label>'
             '<label style="grid-column:1/-1">نقشه پلن‌ها (JSON)<textarea class="field" name="plan_map_json" rows="10" required>' + plan_json + '</textarea></label></div>'
