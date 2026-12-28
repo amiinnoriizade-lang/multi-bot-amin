@@ -1708,25 +1708,32 @@ async def main():
    buttons.append([('➕ افزودن سرویس','admin:svcadd'),('⬅️ بازگشت','admin:home')])
    return await c.message.answer('مدیریت سرویس‌های قیمت‌گذاری حجمی:',reply_markup=kb(buttons))
   if action=='svcadd':
-   try: entries=await panel.list_inbounds()
+   try:
+    from .multi_vpnui import list_all_inbounds
+    entries=await list_all_inbounds(cfg)
    except Exception as e: return await c.message.answer('دریافت Inboundها ناموفق بود: '+escape(str(e)[:250]))
    buttons=[]
    for x in entries:
     proto=str(x.get('protocol') or '').lower()
     if proto in SUPPORTED_PROTOCOLS and x.get('enable'):
-     label=f"#{x.get('id')} {str(x.get('remark') or proto).strip()[:18]} | {proto.upper()}:{x.get('port','-')}"
-     buttons.append([(label,f"admin:svcproto:{x.get('id')}:{proto}")])
+     pid=int(x.get('_panel_id') or 0)
+     panel_name=str(x.get('_panel_name') or 'پیش‌فرض')
+     label=f"{panel_name} · #{x.get('id')} {str(x.get('remark') or proto).strip()[:14]} | {proto.upper()}:{x.get('port','-')}"
+     buttons.append([(label,f"admin:svcproto:{pid}:{x.get('id')}:{proto}")])
    buttons.append([('لغو','admin:services')])
-   return await c.message.answer('Inbound فعال موردنظر را انتخاب کنید. برای OpenVPN مدیر نوع TCP یا UDP را در مرحله بعد تعیین می‌کند.',reply_markup=kb(buttons))
+   return await c.message.answer('اتصال و Inbound فعال موردنظر را انتخاب کنید. برای OpenVPN مدیر نوع TCP یا UDP را در مرحله بعد تعیین می‌کند.',reply_markup=kb(buttons))
   if action.startswith('svcproto:'):
-   parts=action.split(':');
-   if len(parts)!=3: return await c.message.answer('Inbound انتخابی نامعتبر است.')
-   iid=int(parts[1]); proto=parts[2]
+   parts=action.split(':')
+   if len(parts)!=4: return await c.message.answer('Inbound انتخابی نامعتبر است.')
+   panel_id=int(parts[1]); iid=int(parts[2]); proto=parts[3]
    try:
-    obj=await panel.get_inbound(iid)
+    from .multi_vpnui import panel_client
+    client=panel_client(cfg,panel_id=panel_id)
+    try: obj=await client.get_inbound(iid)
+    finally: await client.close()
     if str(obj.get('protocol','')).lower()!=proto or not obj.get('enable'): raise ValueError('Inbound غیرفعال است یا پروتکل آن تغییر کرده است.')
    except Exception as e: return await c.message.answer('Inbound معتبر نیست: '+escape(str(e)[:250]))
-   newsvc={'protocol':proto,'inbound_id':iid,'transport':'udp'}
+   newsvc={'protocol':proto,'inbound_id':iid,'panel_id':panel_id,'transport':'udp'}
    if proto=='openvpn':
     await state.update_data(newsvc=newsvc)
     return await c.message.answer('نوع اتصال این پلن را مدیر انتخاب می‌کند:',reply_markup=kb([[('OpenVPN UDP','admin:svctransport:udp'),('OpenVPN TCP','admin:svctransport:tcp')],[('لغو','admin:services')]]))
@@ -1752,15 +1759,19 @@ async def main():
    x=next((z for z in rows if z['code']==code),None)
    if not x: return await c.message.answer('سرویس پیدا نشد.')
    if field=='inbound':
-    try: entries=await panel.list_inbounds()
+    try:
+     from .multi_vpnui import list_all_inbounds
+     entries=await list_all_inbounds(cfg)
     except Exception as e: return await c.message.answer('دریافت Inboundها ناموفق بود: '+escape(str(e)[:250]))
     buttons=[]
     for entry in entries:
      proto=str(entry.get('protocol') or '').lower()
      if proto in SUPPORTED_PROTOCOLS and entry.get('enable'):
-      buttons.append([(f"#{entry.get('id')} {proto.upper()}:{entry.get('port','-')}",f"admin:svcsetinbound:{code}:{entry.get('id')}:{proto}")])
+      pid=int(entry.get('_panel_id') or 0)
+      pname=str(entry.get('_panel_name') or 'پیش‌فرض')
+      buttons.append([(f"{pname} · #{entry.get('id')} {proto.upper()}:{entry.get('port','-')}",f"admin:svcsetinbound:{code}:{pid}:{entry.get('id')}:{proto}")])
     buttons.append([('لغو','admin:svc:'+code)])
-    return await c.message.answer('Inbound جدید را انتخاب کنید:',reply_markup=kb(buttons))
+    return await c.message.answer('اتصال و Inbound جدید را انتخاب کنید:',reply_markup=kb(buttons))
    if field=='transport':
     if x['protocol']!='openvpn': return await c.message.answer('این گزینه فقط برای سرویس OpenVPN است.')
     return await c.message.answer('نوع اتصال جدید را انتخاب کنید:',reply_markup=kb([[('UDP','admin:svcsettransport:'+code+':udp'),('TCP','admin:svcsettransport:'+code+':tcp')],[('لغو','admin:svc:'+code)]]))
@@ -1773,14 +1784,19 @@ async def main():
    return await c.message.answer(prompts[field])
   if action.startswith('svcsetinbound:'):
    parts=action.split(':')
-   if len(parts)!=4: return await c.message.answer('درخواست تغییر Inbound نامعتبر است.')
-   code,iid_raw,proto=parts[1],parts[2],parts[3]
+   if len(parts)!=5: return await c.message.answer('درخواست تغییر Inbound نامعتبر است.')
+   code,pid_raw,iid_raw,proto=parts[1],parts[2],parts[3],parts[4]
    try:
-    iid=int(iid_raw); obj=await panel.get_inbound(iid)
+    from .multi_vpnui import panel_client
+    panel_id=int(pid_raw); iid=int(iid_raw)
+    client=panel_client(cfg,panel_id=panel_id)
+    try: obj=await client.get_inbound(iid)
+    finally: await client.close()
     if not obj.get('enable') or str(obj.get('protocol','')).lower()!=proto: raise ValueError('Inbound انتخابی فعال نیست یا نوع آن تغییر کرده است.')
     await update_dynamic_service(cfg.database_path,code,'protocol',proto)
     await update_dynamic_service(cfg.database_path,code,'inbound_id',iid)
-    return await c.message.answer(f'Inbound سرویس به #{iid} تغییر کرد.',reply_markup=kb([[('بازگشت به سرویس','admin:svc:'+code)],[('مدیریت سرویس‌ها','admin:services')]]))
+    await update_dynamic_service(cfg.database_path,code,'panel_id',panel_id)
+    return await c.message.answer(f'اتصال و Inbound سرویس به {panel_id}:{iid} تغییر کرد.',reply_markup=kb([[('بازگشت به سرویس','admin:svc:'+code)],[('مدیریت سرویس‌ها','admin:services')]]))
    except Exception as e: return await c.message.answer('تغییر Inbound انجام نشد: '+escape(str(e)[:250]))
   if action.startswith('svcsettransport:'):
    parts=action.split(':')
@@ -2107,7 +2123,7 @@ async def main():
   d=await state.get_data(); x=d.get('newsvc') or {}
   import secrets
   code='svc'+secrets.token_hex(4)
-  await add_dynamic_service(cfg.database_path,code,x['protocol'],x['months'],x['rate'],x['min_gb'],x['max_gb'],x.get('inbound_id',0),x.get('transport','udp'),description,50 if int(x['rate'])>7500 else 0,7500 if int(x['rate'])>7500 else 0); await state.clear()
+  await add_dynamic_service(cfg.database_path,code,x['protocol'],x['months'],x['rate'],x['min_gb'],x['max_gb'],x.get('inbound_id',0),x.get('transport','udp'),description,50 if int(x['rate'])>7500 else 0,7500 if int(x['rate'])>7500 else 0,panel_id=x.get('panel_id')); await state.clear()
   await m.answer(f"سرویس ساخته شد.\nInbound: #{x.get('inbound_id',0)}\nپروتکل: {protocol_display_label(x['protocol'])}{(' '+x.get('transport','udp').upper()) if x['protocol']=='openvpn' else ''}\nمدت: {x['months']} ماه\nهر گیگ در ماه: {x['rate']:,} تومان\nمحدوده حجم: {persian_number(x['min_gb'])} تا {persian_number(x['max_gb']) if int(x['max_gb'] or 0)>0 else 'بدون سقف'} گیگابایت",reply_markup=kb([[('📦 مدیریت سرویس‌ها','admin:services')],[('⚙️ منوی مدیریت','admin:home')]]))
 
  @dp.message(Flow.svc_edit_description)
