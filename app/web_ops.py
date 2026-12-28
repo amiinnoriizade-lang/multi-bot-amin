@@ -16,7 +16,7 @@ from .panel_accounts import (
     begin_panel_operation, finish_panel_operation, get_panel_account_link,
 )
 from .security import SecretBox
-from .native_panels import build_native_panel_adapter, resolve_native_plan
+from .native_panels import build_native_panel_adapter, get_native_panel_instance, resolve_native_plan
 from .panels.pasarguard import PasarGuardClient
 from .pasarguard_sales import PasarGuardSalesAdapter, load_pasarguard_plan_map, order_uses_pasarguard as order_uses_pasarguard_route
 from .representative_bots import representative_bot_for
@@ -28,6 +28,32 @@ from .protocols import IDENTITY_FIELD
 from .vpnui import VPNUIClient
 from .representative_panel import panel_for_representative
 
+
+
+
+def _adapter_for_native_link(cfg, link):
+    """Prefer the exact registry instance; retain explicit legacy env fallback."""
+    instance_id = str(link["panel_instance_id"])
+    instance = get_native_panel_instance(
+        cfg.database_path, cfg.encryption_key, instance_id, include_secret=False
+    )
+    if instance is not None:
+        return build_native_panel_adapter(
+            cfg.database_path, cfg.encryption_key, instance_id
+        )
+    if cfg.pasarguard_enabled and instance_id == cfg.pasarguard_instance_id:
+        client = PasarGuardClient(
+            cfg.pasarguard_base_url, cfg.pasarguard_username,
+            cfg.pasarguard_password, verify_tls=True
+        )
+        adapter = PasarGuardSalesAdapter(
+            client, load_pasarguard_plan_map(cfg.pasarguard_plan_map_json)
+        )
+        return None, client, adapter
+    raise ValueError(
+        f"Recorded native panel instance {instance_id!r} is unavailable; "
+        "refusing to use credentials for a different panel."
+    )
 
 async def _approve_order_async(order_id):
     cfg = load_config()
@@ -79,9 +105,8 @@ async def _approve_order_async(order_id):
             if source_native_link and source_native_link["panel_type"] == "pasarguard":
                 if pg_client is not None:
                     await pg_client.close()
-                _, pg_client, pg_adapter = build_native_panel_adapter(
-                    cfg.database_path, cfg.encryption_key,
-                    source_native_link["panel_instance_id"])
+                _, pg_client, pg_adapter = _adapter_for_native_link(
+                    cfg, source_native_link)
             elif source_account["representative_id"] is None:
                 from .multi_vpnui import panel_client
                 await panel.close()
@@ -407,9 +432,7 @@ async def _account_action_async(account_id, action):
                 raise ValueError("این حساب قبلاً حذف شده است.")
             if action not in ("delete", "enable", "disable"):
                 raise ValueError("عملیات نامعتبر است.")
-            _, pg_client, _ = build_native_panel_adapter(
-                cfg.database_path, cfg.encryption_key,
-                native_link["panel_instance_id"])
+            _, pg_client, _ = _adapter_for_native_link(cfg, native_link)
             operation, created = await begin_panel_operation(
                 cfg.database_path, account_id=int(account_id), operation_type=action,
                 idempotency_key=f"account:{account_id}:{action}:{uuid.uuid4().hex}",
