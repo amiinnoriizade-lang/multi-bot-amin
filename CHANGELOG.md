@@ -1,3 +1,8 @@
+## [0.12.1] - 2026-12-28
+### Fixed
+- Require an exact provider user ID match during unresolved-operation inspection whenever the journal already records that ID; missing provider IDs now fail closed.
+- Added regression coverage for provider responses that omit a previously recorded identity.
+
 ## [0.12.0] - 2026-12-28
 ### Added
 - Added an admin-only read-only inspection action for pending/unknown native-panel operations.
