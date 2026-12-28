@@ -6,6 +6,7 @@
 - Installer stores native panel API credentials encrypted in the native instance registry and allows the plan map to be completed later in the web admin.
 - Web installer accepts administrator usernames and passwords without an artificial minimum length; empty values generate cryptographically random credentials.
 - Installer prints selected panel endpoints/instance IDs and web login details at completion.
+- Added a separate web-catalog flow for native mapped plans; native plans use provider plan codes and do not require a synthetic X-UI Inbound.
 
 ### Safety and limitations
 - Only implemented drivers are offered; planned integrations are not presented as installable.
@@ -15,7 +16,7 @@
 - This change does not constitute real-panel staging or production compatibility verification.
 
 ### Tests
-- Added coverage for native-only configuration and registration of native panel instances before plan mapping.
+- Added coverage for native-only configuration, fail-closed legacy operations, empty legacy Inbound discovery and registration of native panel instances before plan mapping.
 
 ## [0.12.1] - 2026-12-28
 ### Fixed
