@@ -136,6 +136,26 @@ for key in keys:
 PY
 chmod 600 .env
 
+echo
+echo "در حال آزمایش ورود و API پنل انتخاب‌شده..."
+.venv/bin/python - <<'PY'
+import asyncio
+from app.config import load_config
+from app.panels import create_panel_client
+
+async def check():
+    cfg = load_config()
+    panel = create_panel_client(cfg)
+    try:
+        await panel.login()
+        inbounds = await panel.list_inbounds()
+        print(f"اتصال موفق: {cfg.panel_type} | تعداد Inbound: {len(inbounds)}")
+    finally:
+        await panel.close()
+
+asyncio.run(check())
+PY
+
 if systemctl is-active --quiet "$SERVICE"; then
   systemctl stop "$SERVICE"
 fi
