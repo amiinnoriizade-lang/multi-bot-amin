@@ -187,12 +187,14 @@ def build_native_panel_adapter(path: str, encryption_key: str, instance_id: str)
             f"Native panel driver {instance['panel_type']!r} is not implemented."
         )
     from .panels.pasarguard import PasarGuardClient
-    from .pasarguard_sales import PasarGuardSalesAdapter
+    from .pasarguard_sales import PasarGuardSalesAdapter, load_pasarguard_plan_map
     client = PasarGuardClient(
         instance["base_url"], instance["username"], instance["password"],
         verify_tls=True,
     )
     adapter = PasarGuardSalesAdapter(
-        client, json.dumps(instance["plan_map"], ensure_ascii=False)
+        client, load_pasarguard_plan_map(
+            json.dumps(instance["plan_map"], ensure_ascii=False)
+        )
     )
     return instance, client, adapter
