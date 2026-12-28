@@ -190,6 +190,8 @@ async def init_db(path,plans,inbounds=None):
   await db.executescript(SCHEMA)
   from .panel_accounts import ensure_panel_account_schema
   await ensure_panel_account_schema(db)
+  from .panel_routing import ensure_vpnui_routing_schema
+  await ensure_vpnui_routing_schema(db)
   # Add independent manual display order to each sales catalog.
   for table in ('plans','dynamic_services','representative_plans'):
    cols={r['name'] for r in await (await db.execute('PRAGMA table_info('+table+')')).fetchall()}
