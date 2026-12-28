@@ -550,9 +550,9 @@ async def main():
    else:
     ps=await plans(cfg.database_path); p=next((x for x in ps if x['code']==data.get('plan')),None)
     if not p: await state.clear(); return await m.answer('پلن منقضی شده؛ دوباره از فروشگاه انتخاب کنید.')
-    from .native_panels import resolve_native_plan
-    native_route=resolve_native_plan(
-     cfg.database_path,cfg.encryption_key,p['code'],p['protocol'])
+    from .native_panels import resolve_catalog_native_plan
+    native_route=resolve_catalog_native_plan(
+     cfg.database_path,cfg.encryption_key,p)
     sale_rep_id=(int(rep_context['id']) if rep_context else representative_for_bot(cfg.database_path,m.bot.id))
     if native_route:
      if sale_rep_id is not None:
@@ -1255,12 +1255,12 @@ async def main():
            else f"{int(p['price']):,} تومان")
     buttons.append([(f"{p['name'][:24]} | {vol} | {p['months']} ماه | {price}",f"renewrepplan:{aid}:{p['id']}")])
   elif native_link:
-   from .native_panels import resolve_native_plan
+   from .native_panels import resolve_catalog_native_plan
    ps=[]
    for candidate in await plans(cfg.database_path):
     if candidate['protocol']!=a['protocol']: continue
     try:
-     route=resolve_native_plan(cfg.database_path,cfg.encryption_key,candidate['code'],candidate['protocol'])
+     route=resolve_catalog_native_plan(cfg.database_path,cfg.encryption_key,candidate)
     except Exception:
      continue
     if route and route['instance_id']==native_link['panel_instance_id']:
@@ -2251,7 +2251,8 @@ async def main():
    instance_id=str(data.get('native_catalog_instance_id') or '')
    payload=json.loads(raw)
    if not isinstance(payload,dict): raise ValueError('ریشه JSON باید یک شیء باشد.')
-   code=str(payload.get('code') or '').strip()
+   native_code=str(payload.get('native_plan_code') or payload.get('code') or '').strip()
+   code=str(payload.get('catalog_code') or payload.get('code') or '').strip()
    protocol=normalize_protocol(payload.get('protocol'))
    volume=int(payload.get('volume_gb'))
    months=int(payload.get('months'))
@@ -2259,18 +2260,18 @@ async def main():
    description=str(payload.get('description') or '').strip()
    show_description=1 if payload.get('show_description',True) else 0
    import re
-   if not re.fullmatch(r'[A-Za-z0-9_-]{2,40}',code): raise ValueError('کد پلن باید ۲ تا ۴۰ نویسه انگلیسی، عدد، خط تیره یا زیرخط باشد.')
+   if not re.fullmatch(r'[A-Za-z0-9_-]{2,40}',code): raise ValueError('کد کاتالوگ باید ۲ تا ۴۰ نویسه انگلیسی، عدد، خط تیره یا زیرخط باشد.')
    if protocol not in SUPPORTED_PROTOCOLS or not 0<=volume<=10000 or not 1<=months<=36 or not 0<=price<=10**12:
     raise ValueError('پروتکل، حجم، مدت یا قیمت نامعتبر است.')
    if len(description)>1000: raise ValueError('توضیحات حداکثر ۱۰۰۰ نویسه باشد.')
    from .native_panels import resolve_native_plan
-   resolved=resolve_native_plan(cfg.database_path,cfg.encryption_key,code,protocol)
-   if not resolved or resolved['instance_id']!=instance_id:
-    raise ValueError('کد پلن باید به همین اتصال Native نگاشت شده و در کل سامانه یکتا باشد.')
+   resolved=resolve_native_plan(cfg.database_path,cfg.encryption_key,native_code,protocol,instance_id=instance_id)
+   if not resolved:
+    raise ValueError('کلید نگاشت باید به همین اتصال Native تعلق داشته باشد.')
    async with connect(cfg.database_path) as db:
     await db.execute(
-     'INSERT INTO plans(code,protocol,inbound_id,panel_id,volume_gb,months,price,enabled,transport,description,show_description) VALUES(?,?,0,NULL,?,?,?,1,\'udp\',?,?)',
-     (code,protocol,volume,months,price,description,show_description))
+     'INSERT INTO plans(code,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,volume_gb,months,price,enabled,transport,description,show_description) VALUES(?,?,0,NULL,?,?,?,?,?,1,\'udp\',?,?)',
+     (code,protocol,instance_id,native_code,volume,months,price,description,show_description))
     await db.commit()
    await state.clear()
    return await m.answer('پلن Native به کاتالوگ فروشگاه اضافه شد؛ از بخش مدیریت پلن‌ها می‌توانید آن را فعال یا غیرفعال کنید.',reply_markup=kb([[('مدیریت پلن‌ها','admin:plans')],[('مدیریت اتصال‌های Native','admin:nativepanels')]]))
