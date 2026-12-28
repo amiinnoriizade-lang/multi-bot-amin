@@ -39,9 +39,6 @@ def save_panel(path,key,*,panel_id=None,name,base_url,username,password,verify_t
     with sqlite3.connect(path) as c:
         c.row_factory=sqlite3.Row
         ensure_schema(c)
-        for other in c.execute("SELECT id,inbound_ids_json FROM vpnui_panels WHERE (? IS NULL OR id<>?)",(panel_id,panel_id)):
-            overlap=set(json.loads(other["inbound_ids_json"] or "[]")) & set(ids)
-            if overlap: raise ValueError("Inboundهای تکراری بین پنل‌ها مجاز نیستند: "+", ".join(map(str,sorted(overlap))))
         enc=SecretBox(key).enc(password)
         if panel_id:
             cur=c.execute("""UPDATE vpnui_panels SET name=?,base_url=?,username=?,password_enc=?,verify_tls=?,inbound_ids_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?""",
@@ -79,7 +76,7 @@ def panel_client(cfg,panel_id=None,inbound_id=None):
                 row=conn.execute("SELECT * FROM vpnui_panels WHERE id=?",(int(panel_id),)).fetchone()
             else:
                 matches=[]
-                for candidate in conn.execute("SELECT * FROM vpnui_panels"):
+                for candidate in conn.execute("SELECT * FROM vpnui_panels WHERE enabled=1"):
                     if int(inbound_id) in set(json.loads(candidate["inbound_ids_json"] or "[]")): matches.append(candidate)
                 if len(matches)>1: raise ValueError("Inbound به بیش از یک پنل متصل است؛ نگاشت را اصلاح کنید.")
                 row=matches[0] if matches else None
@@ -101,7 +98,7 @@ async def list_all_inbounds(cfg):
     """Read live Inbounds from the legacy panel and every enabled mapped VPN-UI panel.
 
     Registered panels expose only the Inbound IDs explicitly mapped to that panel.
-    Duplicate IDs are rejected because orders store the Inbound ID as their route key.
+    The route identity is (panel_id, inbound_id), so numeric IDs may repeat on different servers.
     """
     from .protocols import normalize_protocol
     rows = []
@@ -111,7 +108,7 @@ async def list_all_inbounds(cfg):
     # Do not attempt a request against an empty URL.
     if cfg.panel_base_url and cfg.panel_username and cfg.panel_password:
         legacy = VPNUIClient(cfg.panel_base_url, cfg.panel_username, cfg.panel_password, cfg.verify_tls, False)
-        clients.append((legacy, None, None))
+        clients.append((legacy, None, None, "پیش‌فرض"))
     for panel in list_panels(cfg.database_path):
         if not panel["enabled"]:
             continue
@@ -120,9 +117,10 @@ async def list_all_inbounds(cfg):
             mapped_ids = {int(x) for x in json.loads(panel.get("inbound_ids_json") or "[]")}
         except (TypeError, ValueError):
             mapped_ids = set()
-        clients.append((client, int(panel["id"]), mapped_ids))
+        clients.append((client, int(panel["id"]), mapped_ids, str(panel["name"])))
     try:
-        for client, panel_id, mapped_ids in clients:
+        seen = set()
+        for client, panel_id, mapped_ids, panel_name in clients:
             live = await client.list_inbounds()
             for item in live or []:
                 if not isinstance(item, dict):
@@ -135,16 +133,15 @@ async def list_all_inbounds(cfg):
                     continue
                 if mapped_ids and inbound_id not in mapped_ids:
                     continue
-                if inbound_id in seen:
-                    raise ValueError(
-                        f"Inbound ID {inbound_id} در بیش از یک پنل وجود دارد؛ "
-                        "شناسه‌های Inbound پنل‌ها باید یکتا باشند."
-                    )
-                seen[inbound_id] = panel_id
+                route_key = (panel_id, inbound_id)
+                if route_key in seen:
+                    raise ValueError(f"Inbound ID {inbound_id} در اتصال «{panel_name}» تکراری است.")
+                seen.add(route_key)
                 row = dict(item)
                 row["protocol"] = normalize_protocol(row.get("protocol"))
                 row["_panel_id"] = panel_id
+                row["_panel_name"] = panel_name
                 rows.append(row)
         return rows
     finally:
-        await asyncio.gather(*(client.close() for client, _, _ in clients), return_exceptions=True)
+        await asyncio.gather(*(client.close() for client, _, _, _ in clients), return_exceptions=True)
