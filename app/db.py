@@ -1070,14 +1070,14 @@ async def dynamic_services(path, enabled_only=True):
  async with connect(path) as db:
   q='SELECT * FROM dynamic_services'+(' WHERE enabled=1' if enabled_only else '')+' ORDER BY sort_order,code'
   return await (await db.execute(q)).fetchall()
-async def add_dynamic_service(path,code,protocol,months,rate,min_gb,max_gb,inbound_id=0,transport='udp',description='',discount_from_gb=0,discount_rate=0):
+async def add_dynamic_service(path,code,protocol,months,rate,min_gb,max_gb,inbound_id=0,transport='udp',description='',discount_from_gb=0,discount_rate=0,panel_id=None):
  description=str(description or '').strip(); discount_from_gb=int(discount_from_gb or 0); discount_rate=int(discount_rate or 0)
  if len(description)>1000: raise ValueError('توضیحات سرویس حداکثر ۱۰۰۰ نویسه است')
  if discount_from_gb<0 or discount_rate<0 or (discount_from_gb==0 and discount_rate!=0) or (discount_from_gb>0 and not 1<=discount_rate<rate): raise ValueError('آستانه تخفیف و نرخ تخفیفی معتبر نیستند')
  async with connect(path) as db:
-  await db.execute('INSERT INTO dynamic_services(code,protocol,inbound_id,months,rate,min_gb,max_gb,transport,description,discount_from_gb,discount_rate) VALUES(?,?,?,?,?,?,?,?,?,?,?)',(code,protocol,inbound_id,months,rate,min_gb,max_gb,transport,description,discount_from_gb,discount_rate)); await db.commit()
+  await db.execute('INSERT INTO dynamic_services(code,protocol,inbound_id,panel_id,months,rate,min_gb,max_gb,transport,description,discount_from_gb,discount_rate) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(code,protocol,inbound_id,panel_id,months,rate,min_gb,max_gb,transport,description,discount_from_gb,discount_rate)); await db.commit()
 async def update_dynamic_service(path,code,field,value):
- if field not in ('protocol','inbound_id','months','rate','min_gb','max_gb','enabled','transport','description','discount_from_gb','discount_rate'): raise ValueError('invalid field')
+ if field not in ('protocol','inbound_id','panel_id','months','rate','min_gb','max_gb','enabled','transport','description','discount_from_gb','discount_rate'): raise ValueError('invalid field')
  if field=='description':
   value=str(value or '').strip()
   if len(value)>1000: raise ValueError('توضیحات سرویس حداکثر ۱۰۰۰ نویسه است')
