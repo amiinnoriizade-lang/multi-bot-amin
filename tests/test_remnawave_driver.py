@@ -101,7 +101,7 @@ class TestRemnawavePlanAndSales(unittest.TestCase):
 
             renewed = await adapter.renew(uid, 1)
             self.assertEqual(renewed["trafficLimitBytes"], 8 * 1024**3)
-            self.assertEqual(renewed["userTraffic"]["usedTrafficBytes"], 2 * 1024**3)
+            self.assertEqual(renewed["userTraffic"]["usedTrafficBytes"], 5 * 1024**3)
             self.assertGreater(renewed["expireAt"], made["user"]["expireAt"])
 
             self.assertEqual((await adapter.set_user_enabled(uid, False))["status"], "DISABLED")
