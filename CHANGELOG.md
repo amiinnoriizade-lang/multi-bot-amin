@@ -3,14 +3,15 @@
 ### Added
 - Added exact VPN-UI route selection to Telegram manager static-plan and dynamic-service creation/editing; Telegram Inbound listings now identify the owning connection.
 - Added Telegram management for registered VPN-UI connections: list/details, enable/disable, API test and Inbound inspection. Trial-account Inbound selection now stores both panel ID and Inbound ID, and trial provisioning writes the exact panel identity to the account.
-- Added Telegram editing of native provider plan mappings using validated JSON; API credentials remain encrypted and are not requested or echoed in Telegram.
+- Added Telegram editing of native provider plan mappings using validated JSON and manager catalog-plan creation for an enabled native instance; API credentials remain encrypted and are not requested or echoed in Telegram.
+- Added Telegram native-plan purchases and same-instance native renewals, plus native usage checks for quota top-up eligibility and subscription delivery in the customer portal.
 - Added shared exact-account route resolution for legacy accounts. A uniquely inferred route is persisted as a positive panel ID, or 0 for the explicit legacy default, before traffic/config/account operations.
 - Renewal plan selection and order creation now require the exact same VPN-UI server route as the account, even when two servers reuse the same numeric Inbound ID.
 - Corrected the driver registry to identify the implemented PasarGuard, Marzban, Marzneshin and Remnawave native adapters as implemented API drivers rather than planned integrations.
 
 ### Fixed
 - Avoided nested SQLite connections while a renewal transaction is open by resolving panel routes through the existing async database connection.
-- Customer portal usage, configuration downloads, account traffic checks and quota alerts now use the account's resolved panel instead of blindly using the default connection.
+- Customer portal usage, configuration downloads, account traffic checks and quota alerts now use the account's resolved panel instead of blindly using the default connection. Native accounts use provider-normalized usage and their stored subscription URL.
 
 ### Compatibility and limitations
 - Existing NULL panel routes are resolved only when the Inbound mapping is unique; ambiguous or disabled mappings fail closed. 0 is the explicit legacy-default route.
@@ -19,7 +20,7 @@
 - Implemented native drivers still require real-panel staging before production compatibility can be claimed. CI does not replace provider staging.
 
 ### Tests
-- Added regression coverage for transaction-safe route resolution, exact account routing, Telegram catalog/trial routing, native plan-map updates and driver registry accuracy. Final test count is reported after CI completes.
+- Added regression coverage for transaction-safe route resolution, exact account routing, Telegram catalog/trial routing, native plan-map updates, native same-instance renewal and driver registry accuracy. Latest completed CI count is reported after the final workflow finishes.
 
 ## [0.13.2] - 2026-12-28
 
