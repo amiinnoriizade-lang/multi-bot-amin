@@ -1214,8 +1214,23 @@ async def main():
            else f"{int(p['price']):,} تومان")
     buttons.append([(f"{p['name'][:24]} | {vol} | {p['months']} ماه | {price}",f"renewrepplan:{aid}:{p['id']}")])
   else:
-   ps=[p for p in await plans(cfg.database_path) if p['protocol']==a['protocol'] and (not p['inbound_id'] or int(p['inbound_id'])==int(a['inbound_id']))]
-   if not ps: return await c.message.answer('پلن تمدید برای این پروتکل تعریف نشده است.')
+   from .panel_routing import resolve_vpnui_panel_id
+   try:
+    account_route=resolve_vpnui_panel_id(cfg.database_path,int(a['inbound_id']),a['panel_id'])
+   except Exception as exc:
+    return await c.message.answer('اتصال مبدأ این حساب در دسترس یا قابل تشخیص نیست؛ تمدید متوقف شد: '+escape(str(exc)[:180]))
+   ps=[]
+   for candidate in await plans(cfg.database_path):
+    if candidate['protocol']!=a['protocol'] or (candidate['inbound_id'] and int(candidate['inbound_id'])!=int(a['inbound_id'])):
+     continue
+    try:
+     candidate_route=resolve_vpnui_panel_id(
+      cfg.database_path,int(candidate['inbound_id'] or a['inbound_id']),candidate.get('panel_id'))
+    except Exception:
+     continue
+    if candidate_route==account_route:
+     ps.append(candidate)
+   if not ps: return await c.message.answer('پلن تمدید برای همین سرور، Inbound و پروتکل تعریف نشده است.')
    buttons=[]
    for p in ps:
     vol='نامحدود' if p['volume_gb']==0 else volume_display_label(p['volume_gb'])
