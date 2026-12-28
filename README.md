@@ -15,7 +15,7 @@ Currently enabled drivers:
 - 3X-UI (X-UI-compatible API driver)
 - Alireza X-UI (X-UI-compatible API driver)
 
-PasarGuard has a separate native REST integration for direct sales, subscription delivery, usage, top-up, same-quota renewal and account status/delete operations. It is **opt-in via advanced .env settings only**, not selectable in the installer, and not production-ready until tested against a real PasarGuard release. Representative orders and renewal quota changes are not yet supported on that path. Marzban, Marzneshin, Hiddify Manager, Remnawave, S-UI, Rebecca, WGDashboard, MikroTik and IBSng remain planned. See [Multi-panel architecture](docs/MULTI_PANEL.md) for exact limits and configuration.
+PasarGuard and Marzban have separate native REST drivers with per-instance encrypted credentials, explicit plan mapping, account creation, subscription delivery, usage, top-up, same-quota renewal and enable/disable/delete operations. Native connections can be registered and enabled/disabled in the web admin under **پنل‌های بومی**. Both drivers are API-contract tested but **not production-ready until staged against the exact real panel versions**. Telegram and web order approval share the same backend lifecycle; representative orders mapped to a manager-owned native instance are rejected. Marzneshin, Hiddify Manager, Remnawave, S-UI, Rebecca, WGDashboard, MikroTik and IBSng remain planned. See [Multi-panel architecture](docs/MULTI_PANEL.md) for exact limits and configuration.
 
 > X-UI forks can differ by version and configuration. A shared API driver is a compatibility starting point, not a guarantee that every fork/version supports every operation. Test on a staging panel before production.
 
