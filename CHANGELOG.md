@@ -1,3 +1,10 @@
+## [0.7.10] - 2026-12-28
+### Fixed
+- Restrict legacy PasarGuard order routing to explicitly mapped plan codes; enabling the integration no longer diverts every direct-manager order away from VPN-UI.
+- Read Telegram account traffic through the exact persisted native panel instance, independent of the legacy global PasarGuard configuration.
+### Tests
+- Added regression coverage for explicit legacy PasarGuard plan routing and disabled integration behavior.
+
 ## [0.7.8] - 2026-12-28
 ### Added
 - Added an encrypted native panel instance registry with independent credentials, immutable instance IDs, per-instance plan maps and enable/disable controls.
