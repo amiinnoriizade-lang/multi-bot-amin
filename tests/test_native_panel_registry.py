@@ -132,10 +132,17 @@ class TestNativePanelRegistry(unittest.TestCase):
 
     def test_panel_type_and_endpoint_are_immutable_on_update(self):
         row_id = self.save()
-        for panel_type, base_url in (
-            ("marzban", "https://pg-east.example"),
-            ("pasarguard", "https://replacement.example"),
-        ):
+        marzban_plan = {
+            "marz-vless": {
+                "protocol": "vless", "proxies": {"vless": {}},
+                "inbounds": {"vless": ["VLESS TCP REALITY"]},
+            }
+        }
+        cases = (
+            ("marzban", "https://pg-east.example", marzban_plan),
+            ("pasarguard", "https://replacement.example", self.plan),
+        )
+        for panel_type, base_url, plan in cases:
             with self.subTest(panel_type=panel_type, base_url=base_url):
                 with self.assertRaisesRegex(ValueError, "type and endpoint are immutable"):
                     save_native_panel_instance(
@@ -143,7 +150,7 @@ class TestNativePanelRegistry(unittest.TestCase):
                         instance_id="pg-east", name="Changed",
                         panel_type=panel_type, base_url=base_url,
                         username="api-user", password="new-secret",
-                        plan_map=self.plan,
+                        plan_map=plan,
                     )
 
     def test_instance_id_is_immutable_on_update(self):
