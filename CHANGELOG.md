@@ -1,3 +1,8 @@
+## [0.7.6] - 2026-12-28
+### Tests
+- Added Flask route tests for the admin-only panel-operation inspection page, including safe rendering of unresolved summaries and unauthenticated access denial.
+- Verified the page uses the bounded read-only journal query and does not expose idempotency keys or request payload fields.
+
 ## [0.7.4] - 2026-12-28
 ### Added
 - Added a bounded, privacy-safe query for pending/unknown panel operations to support admin reconciliation workflows.
