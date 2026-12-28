@@ -1,3 +1,11 @@
+## [0.6.4] - 2026-12-28
+### Added
+- Routed Telegram and web account enable/disable/delete actions through one shared service.
+- Added PasarGuard native account status/delete operations with per-account journaling and transactional local status updates.
+- Native PasarGuard account detail in the Telegram admin view now displays the panel-issued subscription URL instead of a fabricated Inbound.
+### Safety
+- Failed or uncertain PasarGuard account mutations are journaled as unknown and block repeated mutations pending reconciliation.
+
 ## [0.6.3] - 2026-12-28
 ### Fixed
 - Rebuilt the shared order-provisioning branch to keep new-sale and renewal branches separate and preserve the original VPN-UI path alongside PasarGuard.

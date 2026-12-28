@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import uuid
 from html import escape
 from aiogram import Bot
 from aiogram.client.default import DefaultBotProperties
@@ -373,12 +374,69 @@ async def _account_action_async(account_id, action):
     cfg = load_config()
     panel = VPNUIClient(cfg.panel_base_url, cfg.panel_username,
                         cfg.panel_password, cfg.verify_tls, cfg.dry_run)
+    pg_client = None
     try:
         async with connect(cfg.database_path) as db:
             account = await (await db.execute(
                 "SELECT * FROM accounts WHERE id=?", (account_id,))).fetchone()
         if not account:
             raise ValueError("حساب پیدا نشد.")
+        native_link = await get_panel_account_link(cfg.database_path, int(account_id))
+        if native_link:
+            if native_link["panel_type"] != "pasarguard":
+                raise ValueError("نوع پنل بومی این حساب هنوز برای مدیریت پشتیبانی نشده است.")
+            if not cfg.pasarguard_enabled:
+                raise ValueError("برای مدیریت این حساب باید اتصال PasarGuard فعال باشد.")
+            if account["status"] == "deleted":
+                raise ValueError("این حساب قبلاً حذف شده است.")
+            if action not in ("delete", "enable", "disable"):
+                raise ValueError("عملیات نامعتبر است.")
+            from .panels.pasarguard import PasarGuardClient
+            pg_client = PasarGuardClient(
+                cfg.pasarguard_base_url, cfg.pasarguard_username,
+                cfg.pasarguard_password, verify_tls=True)
+            operation, created = await begin_panel_operation(
+                cfg.database_path, account_id=int(account_id), operation_type=action,
+                idempotency_key=f"account:{account_id}:{action}:{uuid.uuid4().hex}",
+                request={"action": action, "provider_user_id": native_link["provider_user_id"]})
+            if not created:
+                raise RuntimeError("عملیات قبلی حساب در حال بررسی است؛ اجرای مجدد مجاز نیست.")
+            try:
+                if action == "delete":
+                    await pg_client.delete_user(int(native_link["provider_user_id"]))
+                    new_status = "deleted"
+                    operation_result = {"deleted": True}
+                else:
+                    updated = await pg_client.set_user_enabled(
+                        int(native_link["provider_user_id"]), action == "enable")
+                    new_status = "active" if action == "enable" else "disabled"
+                    operation_result = {"status": updated.get("status")}
+                async with connect(cfg.database_path) as db:
+                    await db.execute("BEGIN IMMEDIATE")
+                    account_update = await db.execute(
+                        "UPDATE accounts SET status=? WHERE id=? AND status<>'deleted'",
+                        (new_status, int(account_id)))
+                    journal_update = await db.execute("""
+                        UPDATE panel_operations SET status='succeeded',result_json=?,
+                         error=NULL,updated_at=CURRENT_TIMESTAMP,completed_at=CURRENT_TIMESTAMP
+                        WHERE id=? AND account_id=? AND status='pending'
+                    """,(__import__("json").dumps(operation_result,sort_keys=True),
+                         int(operation["id"]),int(account_id)))
+                    if account_update.rowcount != 1 or journal_update.rowcount != 1:
+                        await db.rollback()
+                        raise RuntimeError("وضعیت حساب یا ژورنال عملیات تغییر کرده؛ نتیجه پنل نیازمند تطبیق دستی است.")
+                    await db.commit()
+                return "عملیات در PasarGuard و دیتابیس با موفقیت انجام شد."
+            except Exception as exc:
+                try:
+                    await finish_panel_operation(
+                        cfg.database_path, int(operation["id"]),
+                        status="unknown", error=str(exc))
+                except Exception:
+                    logging.exception("failed to mark PasarGuard account action unknown: %s", account_id)
+                raise
+        if account["status"] == "deleted":
+            raise ValueError("این حساب قبلاً حذف شده است.")
         if account["representative_id"] is None:
             from .multi_vpnui import panel_client
             await panel.close()
@@ -387,8 +445,6 @@ async def _account_action_async(account_id, action):
             await panel.close()
             panel = panel_for_representative(cfg, int(account["representative_id"]))
             await panel.reseller_balance()
-        if account["status"] == "deleted":
-            raise ValueError("این حساب قبلاً حذف شده است.")
         if action == "delete":
             result = await panel.delete_client(account["inbound_id"],
                                                 account["panel_identity"])
@@ -423,6 +479,8 @@ async def _account_action_async(account_id, action):
         return "عملیات در پنل VPN و دیتابیس با موفقیت انجام شد."
     finally:
         await panel.close()
+        if pg_client is not None:
+            await pg_client.close()
 
 
 def run_approve_order(order_id):

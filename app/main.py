@@ -8,6 +8,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from html import escape
 from .config import load_config
+from .panel_accounts import get_panel_account_link
 from .db import *
 from .traffic_topups import create_topup_order, topup_price_per_gb
 from .vpnui import VPNUIError
@@ -30,7 +31,7 @@ from .telegram_ops import parse_renewal_days, parse_sales_reminder_hours, valida
 from .telegram_staff import staff_for_telegram, staff_permissions, staff_has_permission, staff_list, link_staff_telegram, unlink_staff_telegram
 from .telegram_menu import MAIN_MENU_BUTTON, persistent_menu_kb
 from .representative_crypto import quote_crypto, verify_method_transaction
-from .web_ops import _approve_order_async
+from .web_ops import _approve_order_async, _account_action_async
 from .representative_bots import load_bots, representative_for_bot, representative_referral_link, BotProxy, BotContextMiddleware
 from .tenant_gateways import save_tenant_gateway_config, get_tenant_gateway_config, list_tenant_gateway_configs, create_tenant_checkout_link, initialize_tenant_gateway_storage
 from .catalog_order import set_catalog_item_order
@@ -1343,7 +1344,9 @@ async def main():
    if a['status']!='deleted':
     buttons.append([('⛔ غیرفعال‌سازی' if a['status']=='active' else '🟢 فعال‌سازی',f"admin:acctoggle:{aid}")])
     buttons.append([('🗑 حذف از پنل VPN',f"admin:accdelete:{aid}")])
-   return await c.message.answer(f"حساب {a['username']} | {protocol_display_label(a['protocol'])}\nکاربر: {a['telegram_id']}\nوضعیت: {a['status']}\nInbound: {a['inbound_id']}",reply_markup=kb(buttons+[[('⬅️ بازگشت','admin:accounts')]]))
+    native_link=await get_panel_account_link(cfg.database_path,aid)
+    account_location=(f"اشتراک: <code>{escape(native_link['subscription_url'])}</code>" if native_link and native_link.get('subscription_url') else f"Inbound: {a['inbound_id']}")
+    return await c.message.answer(f"حساب {a['username']} | {protocol_display_label(a['protocol'])}\\nکاربر: {a['telegram_id']}\\nوضعیت: {a['status']}\\n{account_location}",reply_markup=kb(buttons+[[('⬅️ بازگشت','admin:accounts')]]))
   if action.startswith('accdelete:'):
    try: aid=int(action.split(':',1)[1])
    except Exception: return await c.message.answer('شناسه حساب نامعتبر است.')
@@ -1354,24 +1357,10 @@ async def main():
    async with connect(cfg.database_path) as db:
     a=await (await db.execute('SELECT * FROM accounts WHERE id=?',(aid,))).fetchone()
    if not a: return await c.message.answer('حساب پیدا نشد.')
-   try:
-    if cfg.dry_run: raise VPNUIError('DRY_RUN فعال است؛ تغییر واقعی حساب انجام نشد.')
-    if action.startswith('acctoggle:'):
-     inbound_obj=await panel.get_inbound(a['inbound_id'])
-     settings=inbound_obj.get('settings',{})
-     if isinstance(settings,str): settings=__import__('json').loads(settings)
-     clients=settings.get('clients',[])
-     match=next((x for x in clients if str(x.get('id') if a['protocol']=='vless' else x.get('password'))==str(a['panel_identity'])),None)
-     if match is None: raise VPNUIError('حساب در پنل پیدا نشد.')
-     enabled=a['status']!='active'; match['enable']=enabled
-     await panel.update_client(a['inbound_id'],a['panel_identity'],match)
-     new_status='active' if enabled else 'disabled'
-    else:
-     await panel.delete_client(a['inbound_id'],a['panel_identity'])
-     new_status='deleted'
-    async with connect(cfg.database_path) as db:
-     await db.execute('UPDATE accounts SET status=? WHERE id=?',(new_status,aid)); await db.commit()
-    return await c.message.answer('وضعیت حساب در پنل و دیتابیس به‌روزرسانی شد.',reply_markup=kb([[('بازگشت به حساب','admin:acc:'+str(aid))],[('مدیریت حساب‌ها','admin:accounts')]]))
+    try:
+     target_action='delete' if action.startswith('accdeleteconfirm:') else ('enable' if a['status']!='active' else 'disable')
+     result=await _account_action_async(aid,target_action)
+     return await c.message.answer(result,reply_markup=kb([[('بازگشت به حساب','admin:acc:'+str(aid))],[('مدیریت حساب‌ها','admin:accounts')]]))
    except Exception as e:
     logging.exception('account management operation failed')
     return await c.message.answer('عملیات حساب ناموفق بود: '+escape(str(e)[:300]))
