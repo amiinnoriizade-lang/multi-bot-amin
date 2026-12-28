@@ -52,7 +52,7 @@ PY
 chmod 600 .env
 cat >/etc/systemd/system/multi-bot-web.service <<UNIT
 [Unit]
-Description=AMIN Sales Crystal Web Admin
+Description=Multi-Bot Web Admin
 After=network-online.target multi-bot.service
 Wants=network-online.target
 [Service]
