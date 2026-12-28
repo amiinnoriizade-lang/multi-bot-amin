@@ -99,6 +99,21 @@ class PanelReconciliationTest(unittest.TestCase):
         self.assertNotIn("subscription_url", result)
         self.assertNotIn("request_json", result)
 
+
+    def test_refuses_missing_provider_id_when_journal_has_one(self):
+        self.add_operation(provider_user_id="42")
+        client = FakeClient({"username": "audit_user", "status": "active"})
+        instance = {"panel_type": "marzban", "instance_id": "west-1"}
+
+        async def run():
+            return await inspect_unresolved_operation(self.path, "fernet-key", 31)
+
+        with patch("app.panel_reconciliation.build_native_panel_adapter",
+                   return_value=(instance, client, object())):
+            with self.assertRaisesRegex(ReconciliationError, "شناسه کاربر پنل"):
+                asyncio.run(run())
+        self.assertTrue(client.closed)
+
     def test_refuses_instance_type_mismatch_and_closes_client(self):
         self.add_operation(panel_type="marzban")
         client = FakeClient({"username": "audit_user"})
