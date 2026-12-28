@@ -10,7 +10,7 @@
 - Prevented representative reseller operations from implicitly using the manager's default VPN-UI endpoint when a different registered panel is selected.
 
 ### Validation
-- GitHub Actions validation for this change is pending; provider staging is still required before claiming production compatibility.
+- GitHub Actions passed all 481 unit tests, shell syntax checks and Python compilation on commit 83cce1c. This is CI validation only; provider staging is still required before claiming production compatibility.
 
 ## [0.13.3] - 2026-12-28
 
