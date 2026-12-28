@@ -4,6 +4,7 @@ from contextlib import closing
 from html import escape
 from .order_labels import protocol_display_label, volume_display_label
 from .panel_accounts import list_unresolved_panel_operations
+from .native_panels import list_native_panel_instances, save_native_panel_instance, set_native_panel_instance_enabled, build_native_panel_adapter
 from .plan_catalog import ensure_plan_catalog_schema, manager_plan_catalog_filter
 from .catalog_order import move_catalog_item, set_catalog_item_order, ensure_catalog_order_schema
 from io import BytesIO
@@ -437,7 +438,7 @@ def page(title,body,nav=True):
  '<a href="/welcome">💬 پیام خوش‌آمد</a><a href="/branding">🎨 شخصی‌سازی برند</a>'
  '<a href="/payments">💳 روش‌های پرداخت</a><a href="/reports">📊 گزارش فروش</a>'
  '<a href="/promotions">🏷 تخفیف‌ها و کمپین‌ها</a><a href="/support">🎧 پشتیبانی</a>'
- '<a href="/vpnui-panels">🌐 مدیریت چند پنل VPN-UI</a>'
+ '<a href="/vpnui-panels">🌐 مدیریت چند پنل VPN-UI</a><a href="/native-panels">🧩 پنل‌های بومی (Marzban / PasarGuard)</a>'
  '<a href="/representatives">♙ مدیریت نمایندگان</a><a href="/representative-applications">📨 درخواست‌های نمایندگی</a><a href="/representative-contract-plans">📑 پلن‌های قرارداد نمایندگی</a><a href="/admins">🛡 مدیران پنل</a>'
  '<a href="/api-keys">🔑 API</a><a href="/backup">💾 دریافت بکاپ کامل</a>'
  '<a href="/restore">♻️ بازیابی بکاپ</a><a href="/logout">↪ خروج</a></nav></aside>')) if nav and (session.get("ok") or session.get("representative_ok")) else ""
@@ -1028,6 +1029,120 @@ def traffic_topups_settings_save():
         flash(str(exc))
     return redirect("/traffic-topups")
 
+
+
+
+
+@app.get("/native-panels")
+@auth
+def native_panels_page():
+    try:
+        rows = list_native_panel_instances(str(dbpath()))
+    except Exception:
+        app.logger.exception("could not load native panel registry")
+        abort(503)
+    body = ('<section class="glass panel"><h3>افزودن اتصال پنل بومی</h3>'
+            '<p class="muted">هر اتصال شناسه و اعتبارنامه مستقل دارد. رمز عبور هنگام ذخیره رمزنگاری می‌شود و در فهرست نمایش داده نمی‌شود. HTTPS و اعتبارسنجی TLS اجباری است.</p>'
+            '<form method="post" action="/native-panels"><input type="hidden" name="_csrf" value="' + token() + '">'
+            '<div class="form-grid"><label>شناسه یکتا<input class="field" name="instance_id" required maxlength="64" placeholder="marzban-east"></label>'
+            '<label>نام نمایشی<input class="field" name="name" required maxlength="80" placeholder="Marzban اروپا"></label>'
+            '<label>نوع پنل<select class="field" name="panel_type" required><option value="marzban">Marzban</option><option value="pasarguard">PasarGuard</option></select></label>'
+            '<label>آدرس HTTPS پنل<input class="field" name="base_url" type="url" required placeholder="https://panel.example.com"></label>'
+            '<label>نام کاربری API<input class="field" name="username" required autocomplete="username"></label>'
+            '<label>رمز عبور API<input class="field" name="password" type="password" required autocomplete="new-password"></label>'
+            '<label style="grid-column:1/-1">نقشه پلن‌ها (JSON)<textarea class="field" name="plan_map_json" rows="9" required placeholder=\'{ "plan-code": { ... } }\'></textarea></label></div>'
+            '<button class="btn" type="submit">ذخیره اتصال رمزنگاری‌شده</button></form></section>')
+    body += '<section class="glass panel"><h3>اتصال‌های ثبت‌شده</h3>'
+    if not rows:
+        body += '<div class="empty">هنوز پنل بومی ثبت نشده است.</div>'
+    else:
+        body += '<table><tr><th>شناسه</th><th>نام</th><th>نوع</th><th>آدرس</th><th>وضعیت</th><th>پلن‌ها</th><th>عملیات</th></tr>'
+        for row in rows:
+            iid = escape(str(row["instance_id"]))
+            status = "فعال" if row["enabled"] else "غیرفعال"
+            body += ('<tr><td>' + iid + '</td><td>' + escape(str(row["name"])) +
+                     '</td><td>' + escape(str(row["panel_type"])) +
+                     '</td><td>' + escape(str(row["base_url"])) +
+                     '</td><td>' + status + '</td><td>' + str(len(row["plan_map"])) +
+                     '</td><td><form method="post" action="/native-panels/' + iid + '/toggle">'
+                     '<input type="hidden" name="_csrf" value="' + token() + '">'
+                     '<input type="hidden" name="enabled" value="' + ('0' if row["enabled"] else '1') + '">'
+                     '<button class="btn" type="submit">' + ('غیرفعال‌سازی' if row["enabled"] else 'فعال‌سازی') +
+                     '</button></form><form method="post" action="/native-panels/' + iid + '/test">'
+                     '<input type="hidden" name="_csrf" value="' + token() + '"><button class="btn" type="submit">آزمایش ورود API</button></form></td></tr>')
+        body += '</table>'
+    body += '</section><section class="glass panel"><h3>ساختار نمونهٔ Marzban</h3><pre style="white-space:pre-wrap;direction:ltr;text-align:left">{"vless-10g":{"protocol":"vless","proxies":{"vless":{}},"inbounds":{"vless":["VLESS TCP REALITY"]},"data_limit_reset_strategy":"no_reset"}}</pre><p class="muted">برای PasarGuard، هر پلن باید protocol، group_ids و proxy_settings داشته باشد. شناسه گروه و تگ‌های inbound باید از پنل مقصد برداشته شوند؛ نمونه‌ها را بدون تطبیق کپی نکنید.</p></section>'
+    return page("مدیریت اتصال‌های پنل بومی", body)
+
+
+@app.post("/native-panels")
+@auth
+def native_panels_save():
+    check()
+    try:
+        from .config import load_config
+        cfg = load_config()
+        plan_map = json.loads(request.form.get("plan_map_json", ""))
+        row_id = request.form.get("panel_row_id", "").strip()
+        save_native_panel_instance(
+            str(dbpath()), cfg.encryption_key,
+            instance_id=request.form.get("instance_id", ""),
+            name=request.form.get("name", ""),
+            panel_type=request.form.get("panel_type", ""),
+            base_url=request.form.get("base_url", ""),
+            username=request.form.get("username", ""),
+            password=request.form.get("password", ""),
+            plan_map=plan_map, verify_tls=True, enabled=True,
+            panel_row_id=int(row_id) if row_id else None,
+        )
+        flash("اتصال پنل با رمزنگاری ذخیره شد. پیش از فروش، ورود API و پلن‌ها را آزمایش کنید.")
+    except Exception as exc:
+        flash("ذخیره اتصال انجام نشد: " + str(exc)[:240])
+    return redirect("/native-panels")
+
+
+@app.post("/native-panels/<instance_id>/toggle")
+@auth
+def native_panels_toggle(instance_id):
+    check()
+    try:
+        enabled = request.form.get("enabled") == "1"
+        if not set_native_panel_instance_enabled(str(dbpath()), instance_id, enabled):
+            raise ValueError("اتصال پنل پیدا نشد.")
+        flash("وضعیت اتصال پنل به‌روزرسانی شد.")
+    except Exception as exc:
+        flash("تغییر وضعیت ناموفق بود: " + str(exc)[:240])
+    return redirect("/native-panels")
+
+
+@app.post("/native-panels/<instance_id>/test")
+@auth
+def native_panels_test(instance_id):
+    check()
+    client = None
+    try:
+        from .config import load_config
+        cfg = load_config()
+        _, client, _ = build_native_panel_adapter(
+            str(dbpath()), cfg.encryption_key, instance_id
+        )
+        async def verify():
+            try:
+                await client.login()
+            finally:
+                await client.close()
+        asyncio.run(verify())
+        client = None
+        flash("ورود API موفق بود. این آزمایش فقط احراز هویت را تأیید می‌کند، نه صحت تمام عملیات فروش.")
+    except Exception as exc:
+        flash("آزمایش API ناموفق بود: " + str(exc)[:240])
+    finally:
+        if client is not None:
+            try:
+                asyncio.run(client.close())
+            except Exception:
+                pass
+    return redirect("/native-panels")
 
 
 @app.get("/panel-operations")
