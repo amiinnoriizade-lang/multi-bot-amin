@@ -23,16 +23,22 @@ class _NativeOnlyPanelClient:
         return unavailable
 
 
+def create_vpnui_client(panel_type, base_url, username, password, verify_tls=True, dry_run=False):
+    """Construct the exact X-UI-family client for a registered connection."""
+    spec = get_panel_spec(panel_type)
+    if not spec.driver or spec.key not in _CLIENTS:
+        raise VPNUIError(
+            f"پنل {spec.title} در فهرست Multi-Bot درایور عملیاتی ندارد؛ اتصال متوقف شد."
+        )
+    client_type = _CLIENTS[spec.key]
+    return client_type(base_url, username, password, verify_tls=verify_tls, dry_run=dry_run)
+
+
 def create_panel_client(cfg):
     import os
     if os.getenv("PANEL_NATIVE_ONLY", "false").strip().lower() in ("1", "true", "yes", "on"):
         return _NativeOnlyPanelClient()
-    spec = get_panel_spec(getattr(cfg, "panel_type", "vpn_ui"))
-    if not spec.driver or spec.key not in _CLIENTS:
-        raise VPNUIError(
-            f"پنل {spec.title} در فهرست Multi-Bot وجود دارد، اما در این نسخه درایور عملیاتی ندارد. "
-            "برای جلوگیری از ساخت/تمدید اشتباه حساب، اتصال متوقف شد."
-        )
-    client_type = _CLIENTS[spec.key]
-    return client_type(cfg.panel_base_url, cfg.panel_username, cfg.panel_password,
-                       verify_tls=cfg.verify_tls, dry_run=cfg.dry_run)
+    return create_vpnui_client(
+        getattr(cfg, "panel_type", "vpn_ui"), cfg.panel_base_url,
+        cfg.panel_username, cfg.panel_password, cfg.verify_tls, cfg.dry_run,
+    )
