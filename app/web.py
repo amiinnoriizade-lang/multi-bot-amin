@@ -1075,6 +1075,30 @@ def native_panels_page():
     return page("مدیریت اتصال‌های پنل بومی", body)
 
 
+@app.get("/native-panels/<instance_id>/edit")
+@auth
+def native_panels_edit(instance_id):
+    rows = list_native_panel_instances(str(dbpath()))
+    row = next((item for item in rows if item["instance_id"] == instance_id), None)
+    if row is None:
+        abort(404)
+    plan_json = escape(json.dumps(row["plan_map"], ensure_ascii=False, indent=2))
+    iid = escape(str(row["instance_id"]))
+    body = ('<section class="glass panel"><h3>ویرایش اتصال پنل</h3>'
+            '<p class="muted">شناسه اتصال تغییرناپذیر است. برای ذخیره مجدد، رمز API را دوباره وارد کنید؛ رمز قبلی قابل نمایش یا بازیابی نیست.</p>'
+            '<form method="post" action="/native-panels"><input type="hidden" name="_csrf" value="' + token() + '">'
+            '<input type="hidden" name="panel_row_id" value="' + str(int(row["id"])) + '">'
+            '<div class="form-grid"><label>شناسه یکتا<input class="field" name="instance_id" readonly value="' + iid + '"></label>'
+            '<label>نام نمایشی<input class="field" name="name" required maxlength="80" value="' + escape(str(row["name"])) + '"></label>'
+            '<label>نوع پنل<input class="field" name="panel_type" readonly value="' + escape(str(row["panel_type"])) + '"></label>'
+            '<label>آدرس HTTPS پنل<input class="field" name="base_url" type="url" required value="' + escape(str(row["base_url"])) + '"></label>'
+            '<label>نام کاربری API<input class="field" name="username" required value="' + escape(str(row["username"])) + '"></label>'
+            '<label>رمز عبور API<input class="field" name="password" type="password" required autocomplete="new-password"></label>'
+            '<label style="grid-column:1/-1">نقشه پلن‌ها (JSON)<textarea class="field" name="plan_map_json" rows="10" required>' + plan_json + '</textarea></label></div>'
+            '<button class="btn" type="submit">ذخیره تغییرات</button> <a class="btn" href="/native-panels">بازگشت</a></form></section>')
+    return page("ویرایش اتصال پنل بومی", body)
+
+
 @app.post("/native-panels")
 @auth
 def native_panels_save():
