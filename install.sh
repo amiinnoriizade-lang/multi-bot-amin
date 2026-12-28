@@ -97,7 +97,16 @@ echo "پنل‌های Hiddify، S-UI، Rebecca، WGDashboard، MikroTik و IBSng
 read -r -u 3 -p "شماره پنل‌ها [1]: " selected_panel_ids
 selected_panel_ids="${selected_panel_ids:-1}"
 if [[ "$selected_panel_ids" == "all" || "$selected_panel_ids" == "ALL" ]]; then
-  selected_panel_ids="1,5,6,7,8"
+  echo "برای خانواده X-UI یکی را انتخاب کنید؛ سایر پنل‌های Native همگی انتخاب می‌شوند:"
+  echo "  0) بدون X-UI (فقط Native)"
+  echo "  1) VPN-UI"
+  echo "  2) Sanaei"
+  echo "  3) 3X-UI"
+  echo "  4) Alireza X-UI"
+  read -r -u 3 -p "نوع X-UI [1]: " all_legacy_choice
+  all_legacy_choice="${all_legacy_choice:-1}"
+  [[ "$all_legacy_choice" =~ ^[0-4]$ ]] || { echo "انتخاب X-UI نامعتبر است." >&2; exit 1; }
+  if [[ "$all_legacy_choice" == "0" ]]; then selected_panel_ids="5,6,7,8"; else selected_panel_ids="$all_legacy_choice,5,6,7,8"; fi
 fi
 selected_panel_ids="${selected_panel_ids//[[:space:]]/}"
 IFS=',' read -r -a selected_panels <<< "$selected_panel_ids"
