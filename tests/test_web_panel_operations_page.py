@@ -20,6 +20,9 @@ class PanelOperationsPageTest(unittest.TestCase):
             "updated_at": "2026-12-28 10:01:00",
             "account_username": "safe_user",
             "order_username": None,
+            "panel_type": "marzban",
+            "panel_instance_id": "west-1",
+            "provider_user_id": "safe_user",
         }]
 
         async def fake_list(path, *, limit):
@@ -37,6 +40,7 @@ class PanelOperationsPageTest(unittest.TestCase):
         body = response.get_data(as_text=True)
         self.assertIn("تطبیق عملیات پنل", body)
         self.assertIn("safe_user", body)
+        self.assertIn("marzban / west-1", body)
         self.assertIn("provider request timed out", body)
         self.assertIn("هیچ درخواست تغییری به پنل ارسال نمی‌شود", body)
         self.assertNotIn("idempotency_key", body)
