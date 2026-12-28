@@ -45,7 +45,7 @@ if [[ -n "$public_url" && "$public_url" != https://* ]]; then
 fi
 [[ -n "$s" ]] || s="$(.venv/bin/python -c 'import secrets;print(secrets.token_urlsafe(48))')"
 if [[ -z "$cookie_secure" ]]; then
-  if [[ -n "$domain" || "$public_url" == https://* ]]; then cookie_secure=true; else cookie_secure=false; fi
+  if [[ -n "$domain" ]]; then cookie_secure=true; else cookie_secure=false; fi
 fi
 export WEB_ADMIN_USER="$u" WEB_ADMIN_PASSWORD="$p" WEB_SESSION_SECRET="$s" WEB_PUBLIC_URL="$public_url" WEB_COOKIE_SECURE="$cookie_secure"
 .venv/bin/python - <<'PY'
@@ -128,13 +128,22 @@ systemctl reload nginx
 if [[ -n "$domain" ]]; then
  apt-get install -y certbot python3-certbot-nginx
  if certbot --nginx --non-interactive --agree-tos --register-unsafely-without-email --redirect -d "$domain"; then
-   echo "Web panel: https://$domain"
+   web_url="https://$domain"
+   cookie_secure=true
  else
+   web_url="http://$domain"
+   cookie_secure=false
+   .venv/bin/python - <<'PY'
+from dotenv import set_key
+set_key(".env", "WEB_COOKIE_SECURE", "false", quote_mode="always")
+PY
+   systemctl restart multi-bot-web
    echo "Web panel HTTP is configured at http://$domain; HTTPS setup failed."
    echo "Check DNS A record and inbound ports 80/443, then run: certbot --nginx -d $domain"
  fi
 else
- echo "Web panel reverse proxy: http://SERVER-IP:8092"
+ web_url="http://SERVER-IP:8092"
+ echo "Web panel reverse proxy: $web_url"
  echo "Open TCP port 8092 in the VPS firewall/security group."
 fi
 echo "Web admin service: active (127.0.0.1:8091)"
@@ -143,11 +152,7 @@ echo
 echo "================ اطلاعات ورود وب‌پنل ================"
 echo "نام کاربری مدیر: $u"
 echo "رمز عبور مدیر: $p"
-if [[ -n "$domain" ]]; then
- echo "آدرس وب‌پنل: https://$domain"
-else
- echo "آدرس وب‌پنل: http://SERVER-IP:8092"
-fi
+echo "آدرس وب‌پنل: $web_url"
 echo "آدرس داخلی برنامه: http://127.0.0.1:8091"
 echo "فایل تنظیمات محرمانه: $APP_DIR/.env (دسترسی محدود)"
 echo "======================================================"
