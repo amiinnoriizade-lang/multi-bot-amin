@@ -129,7 +129,7 @@ class RemnawaveSalesAdapter:
         user = await self.client.create_user(payload)
         subscription = str(user.get("subscriptionUrl") or "").strip()
         if not subscription:
-            user = await self.get_user(str(order["username"]))
+            user = await self.client.get_user_by_username(str(order["username"]))
             subscription = str(user.get("subscriptionUrl") or "").strip()
         if not subscription:
             raise RuntimeError("Remnawave did not return a panel-issued subscription URL.")
