@@ -30,8 +30,10 @@ from .order_labels import protocol_display_label, order_display_label
 from .catalog_order import set_catalog_item_order, ensure_catalog_order_schema
 from .representative_panel import list_representative_inbounds, representative_reseller_balance
 from .security import SecretBox
-from .representative_bots import save_bot as save_representative_bo
- 
+from .representative_bots import save_bot as save_representative_bot, remove_bot as remove_representative_bot, ensure_schema as ensure_representative_bot_schema, referral_link as representative_referral_link, referral_bot_username
+from .vpnui import VPNUIClient
+
+
 def _live_inbounds_for_representative(rep_id):
     """Use the representative's selected reseller endpoint when one is linked."""
     with closing(db()) as conn:
@@ -45,8 +47,6 @@ def _live_inbounds_for_representative(rep_id):
         # the representative's reseller login is linked.
         return fetch_live_inbounds() or []
     return asyncio.run(list_representative_inbounds(load_config(), int(rep_id)))
-t, remove_bot as remove_representative_bot, ensure_schema as ensure_representative_bot_schema, referral_link as representative_referral_link, referral_bot_username
-from .vpnui import VPNUIClient
 
 
 def rep_auth(fn):
