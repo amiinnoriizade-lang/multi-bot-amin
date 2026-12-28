@@ -37,7 +37,7 @@ from .representative_bots import load_bots, representative_for_bot, representati
 from .tenant_gateways import save_tenant_gateway_config, get_tenant_gateway_config, list_tenant_gateway_configs, create_tenant_checkout_link, initialize_tenant_gateway_storage
 from .catalog_order import set_catalog_item_order
 logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s')
-class Flow(StatesGroup): rep_contract_plan_form=State(); rep_application=State(); rep_application_quantity=State(); rep_volume=State(); username=State(); coupon=State(); payment_choice=State(); crypto_txid=State(); receipt=State(); support=State(); support_reply=State(); price=State(); broadcast=State(); card_number=State(); cardholder=State(); payment_text=State(); plan_price=State(); static_plan_volume=State(); static_plan_months=State(); static_plan_price=State(); static_plan_description=State(); plan_description=State(); static_plan_transport=State(); volume=State(); svc_months=State(); svc_rate=State(); svc_min=State(); svc_max=State(); svc_description=State(); welcome_text=State(); svc_edit_months=State(); svc_edit_rate=State(); svc_edit_min=State(); svc_edit_max=State(); svc_edit_discount_from=State(); svc_edit_discount_rate=State(); svc_edit_description=State(); svc_transport=State(); rep_settlement_amount=State(); rep_price_markup=State(); rep_price_rule=State(); rep_link_telegram=State(); rep_plan_name=State(); rep_plan_fixed_volume=State(); rep_plan_min=State(); rep_plan_max=State(); rep_plan_months=State(); rep_plan_price=State(); rep_plan_description=State(); crm_search=State(); crm_note=State(); crm_tags=State(); promotion_create=State(); referral_reward=State(); support_reply_admin=State(); finance_expense=State(); finance_adjustment=State(); renewal_days=State(); automation_hours=State(); automation_template=State(); staff_link_telegram=State(); brand_name=State(); brand_tagline=State(); brand_primary=State(); brand_secondary=State(); brand_public_url=State(); brand_logo=State(); rep_brand_name=State(); topup_gb=State(); topup_price=State(); catalog_order=State(); native_panel_map=State()
+class Flow(StatesGroup): rep_contract_plan_form=State(); rep_application=State(); rep_application_quantity=State(); rep_volume=State(); username=State(); coupon=State(); payment_choice=State(); crypto_txid=State(); receipt=State(); support=State(); support_reply=State(); price=State(); broadcast=State(); card_number=State(); cardholder=State(); payment_text=State(); plan_price=State(); static_plan_volume=State(); static_plan_months=State(); static_plan_price=State(); static_plan_description=State(); plan_description=State(); static_plan_transport=State(); volume=State(); svc_months=State(); svc_rate=State(); svc_min=State(); svc_max=State(); svc_description=State(); welcome_text=State(); svc_edit_months=State(); svc_edit_rate=State(); svc_edit_min=State(); svc_edit_max=State(); svc_edit_discount_from=State(); svc_edit_discount_rate=State(); svc_edit_description=State(); svc_transport=State(); rep_settlement_amount=State(); rep_price_markup=State(); rep_price_rule=State(); rep_link_telegram=State(); rep_plan_name=State(); rep_plan_fixed_volume=State(); rep_plan_min=State(); rep_plan_max=State(); rep_plan_months=State(); rep_plan_price=State(); rep_plan_description=State(); crm_search=State(); crm_note=State(); crm_tags=State(); promotion_create=State(); referral_reward=State(); support_reply_admin=State(); finance_expense=State(); finance_adjustment=State(); renewal_days=State(); automation_hours=State(); automation_template=State(); staff_link_telegram=State(); brand_name=State(); brand_tagline=State(); brand_primary=State(); brand_secondary=State(); brand_public_url=State(); brand_logo=State(); rep_brand_name=State(); topup_gb=State(); topup_price=State(); catalog_order=State(); native_panel_map=State(); native_catalog_plan=State()
 def kb(rows): return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t,callback_data=d) for t,d in r] for r in rows])
 
 async def main():
@@ -1518,6 +1518,7 @@ async def main():
     buttons=[[('غیرفعال‌سازی' if row['enabled'] else 'فعال‌سازی',f"admin:nativepaneltoggle:{row_id}:{0 if row['enabled'] else 1}")],
              [('🧪 آزمایش ورود API',f'admin:nativepaneltest:{row_id}')],
              [('🗂 ویرایش نگاشت پلن‌ها',f'admin:nativepanelmap:{row_id}')],
+             [('＋ افزودن پلن Native به فروشگاه',f"admin:nativecatalog:{row['instance_id']}")],
              [('⬅️ بازگشت','admin:nativepanels')]]
     return await c.message.answer(
      f"پنل: {escape(row['name'])}\\nنوع: {escape(row['panel_type'])}\\nشناسه: <code>{escape(row['instance_id'])}</code>\\nآدرس: {escape(row['base_url'])}\\nوضعیت: {state_label}\\nتعداد پلن‌های متصل: {len(row['plan_map'])}",
@@ -1534,6 +1535,18 @@ async def main():
     return await c.message.answer('وضعیت اتصال پنل تغییر کرد.',reply_markup=kb([[('بازگشت به اتصال','admin:nativepanel:'+str(row_id))],[('همه اتصال‌ها','admin:nativepanels')]]))
    except Exception as exc:
     return await c.message.answer('تغییر وضعیت ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('nativecatalog:'):
+   try:
+    instance_id=action.split(':',1)[1]
+    row=next((x for x in list_native_panel_instances(cfg.database_path) if x['instance_id']==instance_id),None)
+    if row is None or not row['enabled']: raise ValueError('اتصال Native فعال پیدا نشد.')
+    await state.clear()
+    await state.update_data(native_catalog_instance_id=instance_id)
+    await state.set_state(Flow.native_catalog_plan)
+    return await c.message.answer(
+     'مشخصات پلن فروشگاه را به‌صورت JSON بفرستید. کد پلن باید در تمام اتصال‌های Native یکتا باشد. نمونه:\\n<pre>{"code":"pg-east-vless-10g","protocol":"vless","volume_gb":10,"months":1,"price":100000,"description":"پلن تست","show_description":true}</pre>\\nبرای لغو /cancel')
+   except Exception as exc:
+    return await c.message.answer('ساخت پلن Native آغاز نشد: '+escape(str(exc)[:180]))
   if action.startswith('nativepanelmap:'):
    try:
     import json
@@ -2224,6 +2237,45 @@ async def main():
   code='svc'+secrets.token_hex(4)
   await add_dynamic_service(cfg.database_path,code,x['protocol'],x['months'],x['rate'],x['min_gb'],x['max_gb'],x.get('inbound_id',0),x.get('transport','udp'),description,50 if int(x['rate'])>7500 else 0,7500 if int(x['rate'])>7500 else 0,panel_id=x.get('panel_id')); await state.clear()
   await m.answer(f"سرویس ساخته شد.\nInbound: #{x.get('inbound_id',0)}\nپروتکل: {protocol_display_label(x['protocol'])}{(' '+x.get('transport','udp').upper()) if x['protocol']=='openvpn' else ''}\nمدت: {x['months']} ماه\nهر گیگ در ماه: {x['rate']:,} تومان\nمحدوده حجم: {persian_number(x['min_gb'])} تا {persian_number(x['max_gb']) if int(x['max_gb'] or 0)>0 else 'بدون سقف'} گیگابایت",reply_markup=kb([[('📦 مدیریت سرویس‌ها','admin:services')],[('⚙️ منوی مدیریت','admin:home')]]))
+
+ @dp.message(Flow.native_catalog_plan)
+ async def save_native_catalog_plan(m:Message,state):
+  if not admin(m.from_user.id):
+   await state.clear(); return await m.answer('دسترسی ندارید.')
+  raw=(m.text or '').strip()
+  if raw=='/cancel':
+   await state.clear(); return await m.answer('ساخت پلن Native لغو شد.')
+  try:
+   import json
+   data=await state.get_data()
+   instance_id=str(data.get('native_catalog_instance_id') or '')
+   payload=json.loads(raw)
+   if not isinstance(payload,dict): raise ValueError('ریشه JSON باید یک شیء باشد.')
+   code=str(payload.get('code') or '').strip()
+   protocol=normalize_protocol(payload.get('protocol'))
+   volume=int(payload.get('volume_gb'))
+   months=int(payload.get('months'))
+   price=int(payload.get('price'))
+   description=str(payload.get('description') or '').strip()
+   show_description=1 if payload.get('show_description',True) else 0
+   import re
+   if not re.fullmatch(r'[A-Za-z0-9_-]{2,40}',code): raise ValueError('کد پلن باید ۲ تا ۴۰ نویسه انگلیسی، عدد، خط تیره یا زیرخط باشد.')
+   if protocol not in SUPPORTED_PROTOCOLS or not 0<=volume<=10000 or not 1<=months<=36 or not 0<=price<=10**12:
+    raise ValueError('پروتکل، حجم، مدت یا قیمت نامعتبر است.')
+   if len(description)>1000: raise ValueError('توضیحات حداکثر ۱۰۰۰ نویسه باشد.')
+   from .native_panels import resolve_native_plan
+   resolved=resolve_native_plan(cfg.database_path,cfg.encryption_key,code,protocol)
+   if not resolved or resolved['instance_id']!=instance_id:
+    raise ValueError('کد پلن باید به همین اتصال Native نگاشت شده و در کل سامانه یکتا باشد.')
+   async with connect(cfg.database_path) as db:
+    await db.execute(
+     'INSERT INTO plans(code,protocol,inbound_id,panel_id,volume_gb,months,price,enabled,transport,description,show_description) VALUES(?,?,0,NULL,?,?,?,1,\'udp\',?,?)',
+     (code,protocol,volume,months,price,description,show_description))
+    await db.commit()
+   await state.clear()
+   return await m.answer('پلن Native به کاتالوگ فروشگاه اضافه شد؛ از بخش مدیریت پلن‌ها می‌توانید آن را فعال یا غیرفعال کنید.',reply_markup=kb([[('مدیریت پلن‌ها','admin:plans')],[('مدیریت اتصال‌های Native','admin:nativepanels')]]))
+  except Exception as exc:
+   return await m.answer('ثبت پلن Native انجام نشد: '+escape(str(exc)[:250])+'\\nاطلاعات را اصلاح کنید و دوباره ارسال کنید یا /cancel بزنید.')
 
  @dp.message(Flow.native_panel_map)
  async def save_native_panel_map(m:Message,state):
