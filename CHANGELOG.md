@@ -1,3 +1,16 @@
+## [0.9.0] - 2026-12-28
+### Added
+- Added a separate native Marzneshin REST client using the upstream admin-token route and the native /api/users lifecycle endpoints.
+- Added Marzneshin service-ID plan mapping, native fixed-date/never expiry handling, panel-issued subscription URL delivery, quota top-ups, calendar-month renewals, enable/disable and delete.
+- Added Marzneshin to the encrypted native panel registry and web-admin connection selector.
+- Added mocked API contract, lifecycle, validation and exact-instance registry tests.
+
+### Safety and compatibility
+- Marzneshin is implemented independently from Marzban: its API uses service_ids and expire_strategy, not Marzban proxy/inbound payloads.
+- Only no_reset traffic plans are accepted for predictable cumulative quota top-ups; periodic reset strategies fail closed.
+- The driver remains staging-only. No real Marzneshin panel has been used for end-to-end verification.
+- No changes were made to the installer or other projects/servers.
+
 ## [0.8.0] - 2026-12-28
 ### Added
 - Added a native Marzban REST client using OAuth2 admin-token authentication and the documented user create/read/modify/delete API.
