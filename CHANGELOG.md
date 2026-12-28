@@ -11,7 +11,7 @@
 - Added mocked API contract and lifecycle tests for Marzban, registry routing and web administration.
 ### Limitations
 - Marzban and PasarGuard remain staging-only until verified against real panel versions. API mocks do not establish production compatibility.
-- Native panel registration/editing is currently web-admin only; Telegram management parity remains a follow-up task.
+- Native panel registration/editing is available in the web admin. Telegram supports listing, enable/disable and API-authentication checks; registration/editing remains web-admin only.
 
 ## [0.7.10] - 2026-12-28
 ### Fixed
