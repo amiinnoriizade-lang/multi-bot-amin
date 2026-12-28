@@ -3,7 +3,7 @@ import re
 import sqlite3
 import tempfile
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 os.environ.setdefault("WEB_ADMIN_PASSWORD", "test-only-password")
 os.environ.setdefault("WEB_ADMIN_USER", "test")
@@ -182,6 +182,22 @@ class TestRepresentativeWebIsolation(unittest.TestCase):
         self.assertIn(b'name="inbounds" value="4" checked', response.data)
         self.assertIn(b'name="inbounds" value="9"', response.data)
         self.assertIn("Inboundهای مجاز".encode(), response.data)
+
+    def test_representative_settings_use_linked_reseller_panel_inbounds(self):
+        from app.web_representatives import _live_inbounds_for_representative
+        with sqlite3.connect(self.path) as conn:
+            conn.execute(
+                "INSERT INTO representative_vpnui_links(representative_id,vpnui_username,password_enc,panel_id) VALUES(?,?,?,?)",
+                (self.rep_a, "reseller-a", "encrypted", 7),
+            )
+            conn.commit()
+        live = [{"id": 77, "protocol": "vless"}]
+        with patch("app.web_representatives.load_config", return_value=object()), \
+             patch("app.web_representatives.list_representative_inbounds", new=AsyncMock(return_value=live)) as rep_inbounds, \
+             patch("app.web_representatives.fetch_live_inbounds", side_effect=AssertionError("manager default must not be used")):
+            result = _live_inbounds_for_representative(self.rep_a)
+        self.assertEqual(result, live)
+        rep_inbounds.assert_awaited_once()
 
     def test_admin_can_save_only_selected_live_inbounds(self):
         from unittest.mock import patch
