@@ -1717,9 +1717,9 @@ async def main():
     all_instances=list_native_panel_instances(cfg.database_path)
     buttons=[]
     for item in all_instances:
-     if not item['enabled']: continue
      linked=item['instance_id'] in assigned_ids
-     status='✅ تخصیص‌یافته' if linked else '➕ تخصیص'
+     if not item['enabled'] and not linked: continue
+     status=('✅ لغو تخصیص' if item['enabled'] else '⚠️ لغو تخصیص پنل غیرفعال') if linked else '➕ تخصیص'
      buttons.append([(f"{status} · {item['name']} · {item['panel_type']}"[:60],
        f"admin:repnative{'del' if linked else 'add'}:{rid}:{item['id']}")])
     buttons.append([('⬅️ بازگشت به نمایندگان','admin:representatives')])
