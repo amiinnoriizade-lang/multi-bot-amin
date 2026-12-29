@@ -114,8 +114,15 @@ async def _approve_order_async(order_id):
             native_instance_id is None
             and _uses_legacy_pasarguard_order(order, cfg, pg_adapter)
         )
-        if (native_instance_id or legacy_pasarguard_route) and order["representative_id"] is not None:
-            raise ValueError("فروش PasarGuard برای سفارش نماینده تا زمان اتصال پنل اختصاصی نماینده فعال نیست؛ این سفارش تغییر داده نشد.")
+        if order["representative_id"] is not None:
+            if native_instance_id:
+                from .native_panels import representative_owns_native_panel_instance
+                if not representative_owns_native_panel_instance(
+                    cfg.database_path, int(order["representative_id"]), native_instance_id
+                ):
+                    raise ValueError("اتصال Native سفارش به این نماینده تخصیص داده نشده یا غیرفعال است؛ هیچ تغییری در پنل انجام نشد.")
+            elif legacy_pasarguard_route:
+                raise ValueError("فروش Native نماینده فقط از اتصال Native اختصاص‌یافته و دارای شناسه دقیق مجاز است؛ مسیر قدیمی رد شد.")
         if order["representative_id"] is not None:
             dedicated_bot = representative_bot_for(cfg.database_path, cfg.encryption_key, int(order["representative_id"]))
             if dedicated_bot is not None:
