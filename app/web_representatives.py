@@ -32,6 +32,8 @@ from .representative_panel import list_representative_inbounds, representative_r
 from .security import SecretBox
 from .representative_bots import save_bot as save_representative_bot, remove_bot as remove_representative_bot, ensure_schema as ensure_representative_bot_schema, referral_link as representative_referral_link, referral_bot_username
 from .vpnui import VPNUIClient
+from .native_panels import (list_native_panel_instances, list_representative_native_panel_instances,
+    assign_native_panel_instance_to_representative, unassign_native_panel_instance_from_representative)
 
 
 def _live_inbounds_for_representative(rep_id):
@@ -487,6 +489,11 @@ def representatives_admin():
     from .multi_vpnui import list_panels
     registered_rep_panels = list_panels(dbpath())
     rep_panel_names = {int(item["id"]): item["name"] for item in registered_rep_panels}
+    registered_native_instances = list_native_panel_instances(dbpath())
+    native_by_rep = {
+        int(item["id"]): list_representative_native_panel_instances(dbpath(), int(item["id"]))
+        for item in rows
+    }
     reseller_balances = {}
     try:
         # The representatives list must remain available even when optional
@@ -616,6 +623,33 @@ def representatives_admin():
             '<input class="field" type="password" name="vpnui_password" autocomplete="new-password" placeholder="رمز حساب نماینده در VPN-UI" required style="width:100%;max-width:none;min-height:50px;padding:13px 15px;font-size:15px">'
             '<button class="btn" style="width:100%;min-height:48px;font-size:14px">اتصال و بررسی دسترسی Reseller</button>'
             '</form></article>'
+        )
+    html += '</div></section>'
+    html += '<section class="glass panel" style="margin-top:22px"><h3>اتصال پنل‌های Native به نمایندگان</h3><p class="muted">هر اتصال Native فقط برای نماینده‌های انتخاب‌شده قابل استفاده خواهد بود. رمزها در این صفحه نمایش داده نمی‌شوند. ابتدا اتصال Native را در مدیریت پنل‌ها ثبت و نگاشت پلن آن را تکمیل کنید.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px">'
+    for row in rows:
+        rid = int(row["id"])
+        assigned = native_by_rep.get(rid, [])
+        assigned_html = ''.join(
+            f'<form method="post" action="/representatives/{rid}/native-panel-link" style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin:6px 0">'
+            f'<input type="hidden" name="_csrf" value="{token()}"><input type="hidden" name="instance_id" value="{escape(item["instance_id"], quote=True)}">'
+            f'<span>{escape(item["name"])} · {escape(item["panel_type"])} · {escape(item["instance_id"])}</span>'
+            '<input type="hidden" name="action" value="remove"><button class="btn" style="border-color:#ff6588">لغو تخصیص</button></form>'
+            for item in assigned
+        ) or '<p class="muted">هیچ اتصال Native تخصیص داده نشده است.</p>'
+        options = ''.join(
+            f'<option value="{escape(item["instance_id"], quote=True)}">{escape(item["name"])} · {escape(item["panel_type"])} · {escape(item["instance_id"])}</option>'
+            for item in registered_native_instances if item["enabled"] and
+            item["instance_id"] not in {x["instance_id"] for x in assigned}
+        )
+        html += (
+            '<article class="glass" style="padding:18px;min-width:0">'
+            f'<h3>{escape(row["display_name"])}</h3>{assigned_html}'
+            f'<form method="post" action="/representatives/{rid}/native-panel-link" style="display:grid;gap:10px">'
+            f'<input type="hidden" name="_csrf" value="{token()}"><input type="hidden" name="action" value="assign">'
+            '<label>اتصال Native قابل تخصیص</label>'
+            + ('<select class="field" name="instance_id" required>' + options + '</select><button class="btn">تخصیص اتصال به نماینده</button>'
+               if options else '<p class="muted">اتصال Native فعال و تخصیص‌نیافته‌ای وجود ندارد.</p>')
+            + '</form></article>'
         )
     html += '</div></section>'
     html += '<section class="glass panel" style="margin-top:22px"><h3>اتصال تلگرام نمایندگان</h3><p class="muted">اتصال مستقیم با شناسه عددی یا لینک اختصاصی یک‌بارمصرف. لینک ۳۰ دقیقه اعتبار دارد و فقط یک بار قابل استفاده است.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px">'
@@ -774,6 +808,27 @@ def representative_add():
         flash("نماینده ساخته شد. اطلاعات ورود را امن در اختیار او قرار دهید.")
     except Exception as exc:
         flash(str(exc)[:250])
+    return redirect("/representatives")
+
+
+@app.post("/representatives/<int:rep_id>/native-panel-link")
+@auth
+def representative_native_panel_link(rep_id):
+    check()
+    instance_id = request.form.get("instance_id", "").strip()
+    action = request.form.get("action", "assign").strip().lower()
+    try:
+        if action == "assign":
+            assign_native_panel_instance_to_representative(dbpath(), rep_id, instance_id)
+            flash("اتصال Native به نماینده تخصیص داده شد.")
+        elif action == "remove":
+            if not unassign_native_panel_instance_from_representative(dbpath(), rep_id, instance_id):
+                raise ValueError("این اتصال برای نماینده تخصیص داده نشده است.")
+            flash("تخصیص اتصال Native از نماینده برداشته شد.")
+        else:
+            raise ValueError("عملیات تخصیص نامعتبر است.")
+    except Exception as exc:
+        flash(str(exc)[:240])
     return redirect("/representatives")
 
 
