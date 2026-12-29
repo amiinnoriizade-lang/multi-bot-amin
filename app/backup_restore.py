@@ -24,6 +24,19 @@ class BackupError(ValueError):
     pass
 
 
+def environment_is_native_only(data: bytes) -> bool:
+    """Return whether a saved .env explicitly selects native-only mode."""
+    try:
+        from dotenv import dotenv_values
+        import io
+        values = dotenv_values(stream=io.StringIO(data.decode("utf-8")))
+    except (UnicodeDecodeError, ValueError, TypeError) as exc:
+        raise BackupError("فایل .env داخل بکاپ معتبر نیست.") from exc
+    return str(values.get("PANEL_NATIVE_ONLY", "false") or "false").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+
+
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
