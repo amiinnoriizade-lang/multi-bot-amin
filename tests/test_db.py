@@ -25,13 +25,13 @@ class TestDB(unittest.TestCase):
    legacy.execute("""INSERT INTO representative_plans
     (representative_id,name,protocol,inbound_id,panel_id,volume_gb,months,
      min_gb,max_gb,pricing_mode,price)
-    VALUES(1,'native-plan','vless',0,NULL,5,1,1,10,'fixed',100)""")
+    VALUES(1,'native-plan','vless',0,7,5,1,1,10,'fixed',100)""")
    legacy.commit(); legacy.close()
    await init_db(f,[])
    async with connect(f) as db:
     cols={row['name'] for row in await (await db.execute(
      "PRAGMA table_info(representative_plans)")).fetchall()}
-    self.assertTrue({'native_panel_instance_id','native_plan_code'} <= cols)
+    self.assertTrue({'panel_id','native_panel_instance_id','native_plan_code','sort_order'} <= cols)
     await db.execute("""UPDATE representative_plans
      SET native_panel_instance_id='rep-node-a',native_plan_code='service-gold'
      WHERE id=1""")
@@ -40,6 +40,8 @@ class TestDB(unittest.TestCase):
      FROM representative_plans WHERE id=1""")).fetchone()
     self.assertEqual((row['name'],row['native_panel_instance_id'],row['native_plan_code']),
      ('native-plan','rep-node-a','service-gold'))
+    panel=(await (await db.execute('SELECT panel_id FROM representative_plans WHERE id=1')).fetchone())['panel_id']
+    self.assertEqual(panel,7)
    os.unlink(f)
   asyncio.run(go())
 
