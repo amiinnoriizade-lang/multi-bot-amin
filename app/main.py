@@ -9,7 +9,8 @@ from aiogram.enums import ParseMode
 from html import escape
 from .config import load_config
 from .panel_accounts import get_panel_account_link
-from .native_panels import build_native_panel_adapter, list_native_panel_instances, set_native_panel_instance_enabled
+from .native_panels import (build_native_panel_adapter, list_native_panel_instances, set_native_panel_instance_enabled,
+    list_representative_native_panel_instances, list_representative_native_plan_choices)
 from .db import *
 from .traffic_topups import create_topup_order, topup_price_per_gb
 from .vpnui import VPNUIError
@@ -2806,17 +2807,7 @@ async def main():
     await db.commit()
    return await c.message.answer('پلن به‌طور کامل حذف شد؛ سفارش‌ها و سوابق قبلی حفظ شدند.',reply_markup=kb([[('🧩 بازگشت به پلن‌های من','repbot:plans')]]))
   if len(action)==2 and action[1]=='native':
-   instances=list_representative_native_panel_instances(cfg.database_path,int(rep['id']))
-   options=[]
-   for instance in instances:
-    if not instance['enabled']: continue
-    for provider_code,mapping in (instance.get('plan_map') or {}).items():
-     if not isinstance(mapping,dict): continue
-     try: protocol=normalize_protocol(mapping.get('protocol',''))
-     except Exception: continue
-     if protocol in SUPPORTED_PROTOCOLS:
-      options.append({'instance_id':instance['instance_id'],'instance_name':instance['name'],
-       'panel_type':instance['panel_type'],'provider_code':str(provider_code),'protocol':protocol})
+   options=list_representative_native_plan_choices(cfg.database_path,int(rep['id']))
    if not options: return await c.message.answer('هیچ اتصال Native دارای نگاشت پلن فعالی به نمایندگی شما تخصیص داده نشده است.')
    await state.update_data(rep_plan_native_options=options)
    buttons=[[(f"{x['instance_name']} · {x['panel_type']} · {x['provider_code']} · {protocol_display_label(x['protocol'])}"[:60],f"repplan:nativeplan:{i}")] for i,x in enumerate(options)]
@@ -2930,8 +2921,7 @@ async def main():
   except Exception: live=[]
   protocols=sorted({normalize_protocol(x.get('protocol')) for x in live if int(x.get('id') or 0)>0})
   buttons=[[(protocol_display_label(x),f'repplan:proto:{x}')] for x in protocols]
-  native_instances=list_representative_native_panel_instances(cfg.database_path,int(row['id']))
-  has_native=any(item['enabled'] and any(isinstance(v,dict) and normalize_protocol(v.get('protocol','')) in SUPPORTED_PROTOCOLS for v in (item.get('plan_map') or {}).values()) for item in native_instances)
+  has_native=bool(list_representative_native_plan_choices(cfg.database_path,int(row['id'])))
   if has_native: buttons.append([('🧩 انتخاب پلن از اتصال Native','repplan:native')])
   if not buttons: return await m.answer('هیچ Inbound یا اتصال Native دارای پلن قابل فروش به نمایندگی شما تخصیص داده نشده است.')
   await m.answer('برای ساخت پلن، پروتکل X-UI یا اتصال Native را انتخاب کنید:',reply_markup=kb(buttons))
