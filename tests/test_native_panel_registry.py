@@ -296,5 +296,36 @@ class TestNativePanelRegistry(unittest.TestCase):
         asyncio.run(go())
 
 
+    def test_native_instance_assignment_is_scoped_to_representative(self):
+        import sqlite3
+        from app.native_panels import (
+            assign_native_panel_instance_to_representative,
+            list_representative_native_panel_instances,
+            representative_owns_native_panel_instance,
+            unassign_native_panel_instance_from_representative,
+        )
+        with sqlite3.connect(self.path) as conn:
+            conn.execute("""CREATE TABLE representatives(
+                id INTEGER PRIMARY KEY, active INTEGER NOT NULL DEFAULT 1)""")
+            conn.executemany("INSERT INTO representatives(id,active) VALUES(?,1)", [(10,), (20,)])
+        self.save("pg-assigned", "Assigned panel")
+        self.assertTrue(assign_native_panel_instance_to_representative(
+            self.path, 10, "pg-assigned"))
+        self.assertFalse(assign_native_panel_instance_to_representative(
+            self.path, 10, "pg-assigned"))
+        self.assertTrue(representative_owns_native_panel_instance(
+            self.path, 10, "pg-assigned"))
+        self.assertFalse(representative_owns_native_panel_instance(
+            self.path, 20, "pg-assigned"))
+        rows = list_representative_native_panel_instances(self.path, 10)
+        self.assertEqual([row["instance_id"] for row in rows], ["pg-assigned"])
+        self.assertNotIn("password", rows[0])
+        self.assertTrue(unassign_native_panel_instance_from_representative(
+            self.path, 10, "pg-assigned"))
+        self.assertFalse(representative_owns_native_panel_instance(
+            self.path, 10, "pg-assigned"))
+
+
+
 if __name__ == "__main__":
     unittest.main()
