@@ -301,6 +301,7 @@ class TestNativePanelRegistry(unittest.TestCase):
         from app.native_panels import (
             assign_native_panel_instance_to_representative,
             list_representative_native_panel_instances,
+            list_representative_native_plan_choices,
             representative_owns_native_panel_instance,
             unassign_native_panel_instance_from_representative,
         )
@@ -320,6 +321,11 @@ class TestNativePanelRegistry(unittest.TestCase):
         rows = list_representative_native_panel_instances(self.path, 10)
         self.assertEqual([row["instance_id"] for row in rows], ["pg-assigned"])
         self.assertNotIn("password", rows[0])
+        choices = list_representative_native_plan_choices(self.path, 10)
+        self.assertEqual(choices, [{
+            "instance_id":"pg-assigned","instance_name":"Assigned panel",
+            "panel_type":"pasarguard","provider_code":"native-vless","protocol":"vless",
+        }])
         self.assertTrue(unassign_native_panel_instance_from_representative(
             self.path, 10, "pg-assigned"))
         self.assertFalse(representative_owns_native_panel_instance(
