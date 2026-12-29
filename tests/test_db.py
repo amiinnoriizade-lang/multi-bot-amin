@@ -1,6 +1,48 @@
 import asyncio,tempfile,unittest,os
 from app.db import init_db,add_order,claim_test,add_dynamic_service,delete_dynamic_service,dynamic_services
 class TestDB(unittest.TestCase):
+ def test_legacy_representative_plan_rebuild_preserves_native_identity_columns(self):
+  async def go():
+   import sqlite3
+   from app.db import connect
+   f=tempfile.mktemp()
+   legacy=sqlite3.connect(f)
+   legacy.execute("""CREATE TABLE representative_plans(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, representative_id INTEGER NOT NULL,
+    name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+    show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)),
+    protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL, panel_id INTEGER,
+    volume_gb INTEGER NOT NULL CHECK(volume_gb>=0),
+    months INTEGER NOT NULL CHECK(months BETWEEN 1 AND 120),
+    min_gb INTEGER NOT NULL DEFAULT 1 CHECK(min_gb>=1),
+    max_gb INTEGER NOT NULL DEFAULT 10000 CHECK(max_gb>=min_gb),
+    pricing_mode TEXT NOT NULL CHECK(pricing_mode IN ('fixed','per_gb')),
+    price INTEGER NOT NULL CHECK(price>0), enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(representative_id,name COLLATE NOCASE))""")
+   legacy.execute("""INSERT INTO representative_plans
+    (representative_id,name,protocol,inbound_id,panel_id,volume_gb,months,
+     min_gb,max_gb,pricing_mode,price)
+    VALUES(1,'native-plan','vless',0,NULL,5,1,1,10,'fixed',100)""")
+   legacy.commit(); legacy.close()
+   await init_db(f,[])
+   async with connect(f) as db:
+    cols={row['name'] for row in await (await db.execute(
+     "PRAGMA table_info(representative_plans)")).fetchall()}
+    self.assertTrue({'native_panel_instance_id','native_plan_code'} <= cols)
+    await db.execute("""UPDATE representative_plans
+     SET native_panel_instance_id='rep-node-a',native_plan_code='service-gold'
+     WHERE id=1""")
+    await db.commit()
+    row=await (await db.execute("""SELECT name,native_panel_instance_id,native_plan_code
+     FROM representative_plans WHERE id=1""")).fetchone()
+    self.assertEqual((row['name'],row['native_panel_instance_id'],row['native_plan_code']),
+     ('native-plan','rep-node-a','service-gold'))
+   os.unlink(f)
+  asyncio.run(go())
+
  def test_unique_trial_and_order_username(self):
   async def go():
    f=tempfile.mktemp(); await init_db(f,[{'code':'x','protocol':'vless','volume_gb':1,'months':1,'price':10}])
