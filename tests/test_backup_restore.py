@@ -61,10 +61,11 @@ class TestFullBackupRestore(unittest.TestCase):
 
     def test_native_only_backup_does_not_require_xui_inbounds(self):
         env = self.root / ".env-native"
-        env.write_text(
-            "BOT_TOKEN=123:token\\nAPP_ENCRYPTION_KEY=old-key\\nPANEL_NATIVE_ONLY=true\\n",
-            encoding="utf-8",
-        )
+        env.write_text("\n".join([
+            "BOT_TOKEN=123:token",
+            "APP_ENCRYPTION_KEY=old-key",
+            "PANEL_NATIVE_ONLY=true",
+        ]) + "\n", encoding="utf-8")
         self.assertTrue(environment_is_native_only(env.read_bytes()))
         data = build_archive(self.db, env, [])
         bundle = read_archive(data)
@@ -73,7 +74,7 @@ class TestFullBackupRestore(unittest.TestCase):
 
     def test_mixed_install_backup_still_requires_xui_configuration_flag(self):
         env = self.root / ".env-mixed"
-        env.write_text("PANEL_NATIVE_ONLY=false\\n", encoding="utf-8")
+        env.write_text("PANEL_NATIVE_ONLY=false\n", encoding="utf-8")
         self.assertFalse(environment_is_native_only(env.read_bytes()))
 
     def test_tampered_backup_is_rejected(self):
