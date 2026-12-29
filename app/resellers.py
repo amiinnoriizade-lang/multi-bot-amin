@@ -177,7 +177,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             description TEXT NOT NULL DEFAULT '',
             show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)),
             protocol TEXT NOT NULL,
-            inbound_id INTEGER NOT NULL,
+            inbound_id INTEGER NOT NULL, panel_id INTEGER,
             native_panel_instance_id TEXT,
             native_plan_code TEXT,
             volume_gb INTEGER NOT NULL CHECK(volume_gb >= 0),
@@ -188,7 +188,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             price INTEGER NOT NULL CHECK(price > 0),
             enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, sort_order INTEGER NOT NULL DEFAULT 0,
             UNIQUE(representative_id,name COLLATE NOCASE)
         )
     """)
@@ -241,9 +241,14 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     plan_columns = {row[1] for row in conn.execute(
         "PRAGMA table_info(representative_plans)"
     ).fetchall()}
-    for column in ("native_panel_instance_id", "native_plan_code"):
+    for column, definition in (
+        ("panel_id", "INTEGER"),
+        ("native_panel_instance_id", "TEXT"),
+        ("native_plan_code", "TEXT"),
+        ("sort_order", "INTEGER NOT NULL DEFAULT 0"),
+    ):
         if column not in plan_columns:
-            conn.execute("ALTER TABLE representative_plans ADD COLUMN %s TEXT" % column)
+            conn.execute("ALTER TABLE representative_plans ADD COLUMN %s %s" % (column, definition))
     order_columns = {row[1] for row in conn.execute(
         "PRAGMA table_info(orders)"
     ).fetchall()}
