@@ -48,7 +48,7 @@ The installer then configures the Telegram bot and systemd service and invokes t
 
 ## Native-only limitations
 
-Native-only mode hides X-UI-only menu actions and fails closed when an operation requires an X-UI endpoint. It must not be interpreted as proof that every legacy workflow has Native parity. Native-only sales, account lifecycle, representative workflows, backup/restore and upgrades still require the release-gate audit described in the architecture guide. Native provider staging is also required before production use.
+Native-only mode hides X-UI-only menu actions and fails closed when an operation requires an X-UI endpoint. Full backup/restore also works without an X-UI endpoint: the archive preserves the SQLite Native-instance registry, encrypted credentials and account ownership links, while skipping X-UI Inbound export/import. Mixed installations still require a configured, empty destination X-UI panel when the archive contains Inbounds. Native-only sales, account lifecycle, representative workflows and upgrades still require the release-gate audit described in the architecture guide. Native provider staging is also required before production use.
 
 ## Versioning and security
 
