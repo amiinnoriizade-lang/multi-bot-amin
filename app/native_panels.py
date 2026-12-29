@@ -36,6 +36,15 @@ def ensure_schema(conn) -> None:
         )
     """)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_native_panel_instances_type_enabled ON native_panel_instances(panel_type,enabled,id)")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS representative_native_panel_links (
+            representative_id INTEGER NOT NULL,
+            panel_instance_id TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY(representative_id,panel_instance_id)
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_rep_native_panel_links_instance ON representative_native_panel_links(panel_instance_id,representative_id)")
 
 
 def _validate_instance(instance_id: str, name: str, panel_type: str,
@@ -125,6 +134,73 @@ def save_native_panel_instance(path: str, encryption_key: str, *,
         conn.commit()
         return row_id
 
+
+
+
+def assign_native_panel_instance_to_representative(path: str, representative_id: int,
+                                                   instance_id: str) -> bool:
+    """Assign one enabled Native instance to a representative without exposing credentials."""
+    with sqlite3.connect(path) as conn:
+        conn.row_factory = sqlite3.Row
+        ensure_schema(conn)
+        rep = conn.execute("SELECT id FROM representatives WHERE id=? AND active=1",
+                           (int(representative_id),)).fetchone()
+        if rep is None:
+            raise ValueError("Representative is missing or inactive.")
+        instance = conn.execute(
+            "SELECT instance_id,enabled FROM native_panel_instances WHERE instance_id=?",
+            (str(instance_id),),
+        ).fetchone()
+        if instance is None or not instance["enabled"]:
+            raise ValueError("Native panel instance is missing or disabled.")
+        cur = conn.execute("""
+            INSERT OR IGNORE INTO representative_native_panel_links
+                (representative_id,panel_instance_id) VALUES(?,?)
+        """, (int(representative_id), str(instance_id)))
+        conn.commit()
+        return cur.rowcount == 1
+
+
+def unassign_native_panel_instance_from_representative(path: str, representative_id: int,
+                                                       instance_id: str) -> bool:
+    with sqlite3.connect(path) as conn:
+        ensure_schema(conn)
+        cur = conn.execute("""
+            DELETE FROM representative_native_panel_links
+            WHERE representative_id=? AND panel_instance_id=?
+        """, (int(representative_id), str(instance_id)))
+        conn.commit()
+        return cur.rowcount == 1
+
+
+def list_representative_native_panel_instances(path: str, representative_id: int) -> list[dict[str, Any]]:
+    with sqlite3.connect(path) as conn:
+        conn.row_factory = sqlite3.Row
+        ensure_schema(conn)
+        rows = conn.execute("""
+            SELECT n.instance_id,n.name,n.panel_type,n.enabled,n.plan_map_json
+            FROM representative_native_panel_links l
+            JOIN native_panel_instances n ON n.instance_id=l.panel_instance_id
+            WHERE l.representative_id=? ORDER BY n.name COLLATE NOCASE
+        """, (int(representative_id),)).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["plan_map"] = json.loads(item.pop("plan_map_json"))
+        result.append(item)
+    return result
+
+
+def representative_owns_native_panel_instance(path: str, representative_id: int,
+                                               instance_id: str) -> bool:
+    with sqlite3.connect(path) as conn:
+        ensure_schema(conn)
+        row = conn.execute("""
+            SELECT 1 FROM representative_native_panel_links l
+            JOIN native_panel_instances n ON n.instance_id=l.panel_instance_id
+            WHERE l.representative_id=? AND l.panel_instance_id=? AND n.enabled=1
+        """, (int(representative_id), str(instance_id))).fetchone()
+        return row is not None
 
 def list_native_panel_instances(path: str) -> list[dict[str, Any]]:
     with sqlite3.connect(path) as conn:
