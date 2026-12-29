@@ -296,6 +296,30 @@ class TestNativePanelRegistry(unittest.TestCase):
         asyncio.run(go())
 
 
+    def test_assignment_requires_active_rep_and_enabled_instance_but_can_be_revoked_after_disable(self):
+        import sqlite3
+        from app.native_panels import (
+            assign_native_panel_instance_to_representative,
+            unassign_native_panel_instance_from_representative,
+        )
+        with sqlite3.connect(self.path) as conn:
+            conn.execute("""CREATE TABLE representatives(
+                id INTEGER PRIMARY KEY, active INTEGER NOT NULL DEFAULT 1)""")
+            conn.executemany("INSERT INTO representatives(id,active) VALUES(?,?)",
+                             [(31,1),(32,0)])
+        self.save("pg-managed", "Managed panel")
+        with self.assertRaisesRegex(ValueError, "missing or inactive"):
+            assign_native_panel_instance_to_representative(self.path,32,"pg-managed")
+        self.assertTrue(assign_native_panel_instance_to_representative(
+            self.path,31,"pg-managed"))
+        self.assertTrue(set_native_panel_instance_enabled(
+            self.path,"pg-managed",False))
+        self.assertTrue(unassign_native_panel_instance_from_representative(
+            self.path,31,"pg-managed"))
+        with self.assertRaisesRegex(ValueError, "missing or disabled"):
+            assign_native_panel_instance_to_representative(
+                self.path,31,"pg-managed")
+
     def test_native_instance_assignment_is_scoped_to_representative(self):
         import sqlite3
         from app.native_panels import (
