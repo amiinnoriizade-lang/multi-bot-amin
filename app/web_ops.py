@@ -230,6 +230,15 @@ async def _approve_order_async(order_id):
                             str(source_native_link["panel_instance_id"])
                         ):
                             raise ValueError("اتصال Native حساب به این نماینده تخصیص داده نشده یا غیرفعال است.")
+                        if order["order_type"] != "topup":
+                            from .native_panels import resolve_native_plan
+                            provider_code = str(order.get("native_plan_code") or "").strip()
+                            if not provider_code or not resolve_native_plan(
+                                cfg.database_path, cfg.encryption_key, provider_code,
+                                str(existing["protocol"]),
+                                instance_id=str(source_native_link["panel_instance_id"]),
+                            ):
+                                raise ValueError("کد پلن تمدید در نگاشت همین اتصال Native معتبر نیست؛ هیچ عملیات پنلی انجام نشد.")
                     if order["order_type"] == "topup":
                         op, created = await begin_panel_operation(
                             cfg.database_path, account_id=int(existing["id"]), order_id=int(order_id),
