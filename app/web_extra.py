@@ -1518,7 +1518,6 @@ def restore_upload():
             staged_db=workdir/"restored.sqlite3"
             staged_db.write_bytes(bundle["database"])
 
-            client=_panel_client()
             mapping={}
             async def import_panel():
                 try:
@@ -1565,6 +1564,7 @@ def restore_upload():
                     await client.close()
 
             if bundle["inbounds"]:
+                client=_panel_client()
                 asyncio.run(import_panel())
             remap_inbound_ids(staged_db,mapping)
 
