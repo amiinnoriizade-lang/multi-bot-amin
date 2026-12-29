@@ -4,6 +4,7 @@
 - Added an explicit Native panel assignment registry so each representative can be granted access only to selected enabled Native instances.
 - Added administrator controls to assign or revoke Native panel instances per representative.
 - Representative plan creation now supports provider-plan mappings from the representative's assigned Native instances alongside existing X-UI Inbound plans.
+- Telegram representative plan creation now offers assigned Native instances and their validated provider plan mappings; customer catalog/order flows use the same stored instance and provider plan identity.
 - Native representative plan editing and customer catalog data retain the exact provider instance and provider plan code.
 
 ### Fixed
@@ -18,7 +19,7 @@
 
 ### Limitations
 - Native representative operations still require a real provider staging run for each supported driver/version before being considered production-ready.
-- Telegram-side representative plan creation/administration parity and full failure-reconciliation testing remain outstanding.
+- Administrator assignment/revocation of Native instances is currently available in the web admin; matching Telegram administrator controls and full failure-reconciliation testing remain outstanding.
 
 ## [0.13.11] - 2026-12-29
 
