@@ -14,6 +14,7 @@ from .db import *
 from .traffic_topups import create_topup_order, topup_price_per_gb
 from .vpnui import VPNUIError
 from .panels import create_panel_client
+from .panels.factory import is_native_only
 from .security import SecretBox,valid_username
 from .service import create_panel_account,render_connection,add_months_ms,gb_bytes,renew_panel_account,validate_openvpn_transport,get_connection_details
 from .protocols import SUPPORTED_PROTOCOLS, normalize_protocol
@@ -59,7 +60,7 @@ async def main():
   if protocol == 'l2tp': return cfg.l2tp_inbound
   if protocol == 'openvpn': return 0
   raise ValueError('پروتکل پشتیبانی نمی‌شود.')
- async native_only_mode=os.getenv('PANEL_NATIVE_ONLY','false').strip().lower() in ('1','true','yes','on')
+ async native_only_mode=is_native_only()
  def main_menu_rows(uid:int):
   rows=[[('🛍 خرید سرویس','catalog')]]
   if not native_only_mode:
