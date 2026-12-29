@@ -765,9 +765,9 @@ async def representative_catalog(path, uid):
   row=await (await db.execute("""SELECT r.id FROM users u JOIN representatives r
    ON r.id=u.representative_id WHERE u.telegram_id=? AND r.active=1""",(int(uid),))).fetchone()
   if not row: return None
-  rows=await (await db.execute("""SELECT id,name,description,show_description,protocol,inbound_id,volume_gb,min_gb,max_gb,
-   months,pricing_mode,price FROM representative_plans
-   WHERE representative_id=? AND enabled=1 ORDER BY sort_order,id""",(int(row['id']),))).fetchall()
+  rows=await (await db.execute("""SELECT id,name,description,show_description,protocol,inbound_id,panel_id,
+   native_panel_instance_id,native_plan_code,volume_gb,min_gb,max_gb,months,pricing_mode,price
+   FROM representative_plans WHERE representative_id=? AND enabled=1 ORDER BY sort_order,id""",(int(row['id']),))).fetchall()
   return [dict(x) for x in rows]
 
 
@@ -790,6 +790,21 @@ async def add_representative_plan_order(path, uid, plan_id, username, promotion_
   plan=await (await db.execute("""SELECT * FROM representative_plans
    WHERE id=? AND representative_id=? AND enabled=1""",(int(plan_id),rid))).fetchone()
   if not plan: raise ValueError('پلن نماینده دیگر فعال یا در دسترس نیست.')
+  native_instance=str(plan['native_panel_instance_id'] or '').strip()
+  native_code=str(plan['native_plan_code'] or '').strip()
+  if bool(native_instance) != bool(native_code):
+   raise ValueError('هویت Native پلن ناقص است؛ سفارش ایجاد نشد.')
+  if native_instance:
+   native_assignment=await (await db.execute("""SELECT n.plan_map_json,n.enabled
+    FROM representative_native_panel_links l JOIN native_panel_instances n
+     ON n.instance_id=l.panel_instance_id
+    WHERE l.representative_id=? AND l.panel_instance_id=?""",(rid,native_instance))).fetchone()
+   if not native_assignment or not native_assignment['enabled']:
+    raise ValueError('این اتصال Native به نماینده تخصیص داده نشده یا غیرفعال است.')
+   native_map=json.loads(native_assignment['plan_map_json'] or '{}')
+   mapped=native_map.get(native_code)
+   if not isinstance(mapped,dict) or str(mapped.get('protocol','')).lower()!=str(plan['protocol']).lower():
+    raise ValueError('کد پلن Native در نگاشت همین اتصال وجود ندارد یا پروتکل آن متفاوت است.')
   protocol=str(plan['protocol']).lower()
   inbound=int(plan['inbound_id'])
   volume=int(plan['volume_gb'])
