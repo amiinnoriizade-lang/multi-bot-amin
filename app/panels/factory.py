@@ -34,9 +34,13 @@ def create_vpnui_client(panel_type, base_url, username, password, verify_tls=Tru
     return client_type(base_url, username, password, verify_tls=verify_tls, dry_run=dry_run)
 
 
-def create_panel_client(cfg):
+def is_native_only():
     import os
-    if os.getenv("PANEL_NATIVE_ONLY", "false").strip().lower() in ("1", "true", "yes", "on"):
+    return os.getenv("PANEL_NATIVE_ONLY", "false").strip().lower() in ("1", "true", "yes", "on")
+
+
+def create_panel_client(cfg):
+    if is_native_only():
         return _NativeOnlyPanelClient()
     return create_vpnui_client(
         getattr(cfg, "panel_type", "vpn_ui"), cfg.panel_base_url,
