@@ -1005,9 +1005,13 @@ def representative_delete(rep_id):
         for table in (
             "representative_vpnui_links", "representative_price_rules",
             "representative_plans", "representative_payment_methods",
-            "representative_crypto_methods",
+            "representative_crypto_methods", "representative_native_panel_links",
         ):
-            conn.execute("DELETE FROM %s WHERE representative_id=?" % table, (rep_id,))
+            exists = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+            ).fetchone()
+            if exists:
+                conn.execute("DELETE FROM %s WHERE representative_id=?" % table, (rep_id,))
         conn.execute("DELETE FROM representatives WHERE id=?", (rep_id,))
         conn.commit()
     if mode == "all":
