@@ -224,6 +224,7 @@ def representative_owns_native_panel_instance(path: str, representative_id: int,
         row = conn.execute("""
             SELECT 1 FROM representative_native_panel_links l
             JOIN native_panel_instances n ON n.instance_id=l.panel_instance_id
+            JOIN representatives r ON r.id=l.representative_id AND r.active=1
             WHERE l.representative_id=? AND l.panel_instance_id=? AND n.enabled=1
         """, (int(representative_id), str(instance_id))).fetchone()
         return row is not None
