@@ -330,7 +330,9 @@ async def _approve_order_async(order_id):
                     op, created = await begin_panel_operation(
                         cfg.database_path, order_id=int(order_id), operation_type="create",
                         idempotency_key=f"order:{order_id}:create",
-                        request={"plan_code": str(order["plan_code"]), "username": str(order["username"]),
+                        request={"plan_code": str(order["plan_code"]),
+                                 "provider_plan_code": str(order.get("native_plan_code") or order["plan_code"]),
+                                 "username": str(order["username"]),
                                  "protocol": str(order["protocol"]), "volume_gb": int(order["volume_gb"]),
                                  "months": int(order["months"]),
                                  "panel_type": native_panel_type or "pasarguard",
