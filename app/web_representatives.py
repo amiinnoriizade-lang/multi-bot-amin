@@ -1210,8 +1210,28 @@ def representative_plan_create():
         name = " ".join(request.form.get("name", "").split())
         description = request.form.get("description", "").strip()
         show_description = 1 if request.form.get("show_description") == "1" else 0
-        protocol = normalize_protocol(request.form.get("protocol", ""))
-        inbound_id = int(request.form.get("inbound_id", "0"))
+        native_route = request.form.get("native_route", "").strip()
+        native_panel_instance_id = None
+        native_plan_code = None
+        panel_id = None
+        if native_route:
+            if "|" not in native_route:
+                raise ValueError("نگاشت Native انتخاب‌شده معتبر نیست.")
+            native_panel_instance_id, native_plan_code = native_route.split("|", 1)
+            assigned = {
+                item["instance_id"]: item
+                for item in list_representative_native_panel_instances(dbpath(), _rep_id())
+                if item["enabled"]
+            }
+            instance = assigned.get(native_panel_instance_id)
+            mapping = (instance.get("plan_map") or {}).get(native_plan_code) if instance else None
+            if not isinstance(mapping, dict):
+                raise ValueError("این اتصال یا پلن Native به نماینده تخصیص داده نشده یا فعال نیست.")
+            protocol = normalize_protocol(mapping.get("protocol", ""))
+            inbound_id = 0
+        else:
+            protocol = normalize_protocol(request.form.get("protocol", ""))
+            inbound_id = int(request.form.get("inbound_id", "0"))
         volume_gb = int(request.form.get("volume_gb", "0"))
         months = int(request.form.get("months", "1"))
         pricing_mode = request.form.get("pricing_mode", "fixed")
@@ -1241,21 +1261,36 @@ def representative_plan_create():
             ).fetchone()
             if not rep or not rep["active"]:
                 abort(403)
-            import asyncio
-            live = asyncio.run(list_representative_inbounds(load_config(), _rep_id())) or []
-            live_by_id = {}
-            for item in live:
-                try:
-                    live_by_id[int(item.get("id"))] = (normalize_protocol(item.get("protocol")), bool(item.get("enable")))
-                except (TypeError, ValueError):
-                    continue
-            if inbound_id <= 0 or live_by_id.get(inbound_id) != (protocol, True):
-                raise ValueError("Inbound انتخاب‌شده وجود ندارد، غیرفعال است یا با پروتکل پلن سازگار نیست.")
+            if native_panel_instance_id:
+                # The exact assignment and provider mapping were checked above;
+                # repeat the ownership lookup inside the write transaction.
+                allowed = conn.execute("""SELECT 1 FROM representative_native_panel_links l
+                    JOIN native_panel_instances n ON n.instance_id=l.panel_instance_id
+                    WHERE l.representative_id=? AND l.panel_instance_id=? AND n.enabled=1""",
+                    (_rep_id(), native_panel_instance_id)).fetchone()
+                if not allowed:
+                    raise ValueError("اتصال Native در زمان ذخیره دیگر به این نماینده تخصیص ندارد.")
+            else:
+                import asyncio
+                live = asyncio.run(list_representative_inbounds(load_config(), _rep_id())) or []
+                live_by_id = {}
+                for item in live:
+                    try:
+                        live_by_id[int(item.get("id"))] = (normalize_protocol(item.get("protocol")), bool(item.get("enable")))
+                    except (TypeError, ValueError):
+                        continue
+                if inbound_id <= 0 or live_by_id.get(inbound_id) != (protocol, True):
+                    raise ValueError("Inbound انتخاب‌شده وجود ندارد، غیرفعال است یا با پروتکل پلن سازگار نیست.")
+                link = conn.execute("SELECT panel_id FROM representative_vpnui_links WHERE representative_id=?",
+                                    (_rep_id(),)).fetchone()
+                panel_id = int(link["panel_id"] or 0) if link else 0
             cur = conn.execute(
                 """INSERT INTO representative_plans
-                (representative_id,name,description,show_description,protocol,inbound_id,volume_gb,min_gb,max_gb,
-                 months,pricing_mode,price) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (_rep_id(), name, description, show_description, protocol, inbound_id, volume_gb,min_gb,max_gb,
+                (representative_id,name,description,show_description,protocol,inbound_id,panel_id,
+                 native_panel_instance_id,native_plan_code,volume_gb,min_gb,max_gb,months,pricing_mode,price)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (_rep_id(), name, description, show_description, protocol, inbound_id, panel_id,
+                 native_panel_instance_id, native_plan_code, volume_gb,min_gb,max_gb,
                  months, pricing_mode, price),
             )
             plan_id = int(cur.lastrowid)
