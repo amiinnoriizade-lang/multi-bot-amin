@@ -85,6 +85,9 @@ class TestDB(unittest.TestCase):
     order=await (await db.execute("SELECT representative_id,native_panel_instance_id,native_plan_code,representative_plan_id FROM orders WHERE id=?",(oid,))).fetchone()
    self.assertEqual((order['representative_id'],order['native_panel_instance_id'],order['native_plan_code'],order['representative_plan_id']),
     (rid,'rep-native-node','native-vless',1))
+   catalog=await __import__('app.db',fromlist=['representative_catalog']).representative_catalog(f,9901)
+   self.assertEqual((catalog[0]['native_panel_instance_id'],catalog[0]['native_plan_code']),
+    ('rep-native-node','native-vless'))
    async with connect(f) as db:
     await db.execute("""INSERT INTO accounts
      (telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,volume_gb,
