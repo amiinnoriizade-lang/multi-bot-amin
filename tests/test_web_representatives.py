@@ -946,6 +946,32 @@ class TestRepresentativeWebIsolation(unittest.TestCase):
         self.assertEqual(list_representative_native_panel_instances(self.path, self.rep_a), [])
 
 
+    def test_representative_can_create_native_plan_only_from_assigned_mapping(self):
+        from cryptography.fernet import Fernet
+        from app.native_panels import (
+            assign_native_panel_instance_to_representative, save_native_panel_instance,
+        )
+        key = Fernet.generate_key().decode()
+        save_native_panel_instance(
+            self.path, key, instance_id="rep-plan-node", name="Rep Plan Node",
+            panel_type="pasarguard", base_url="https://rep-plan-node.example",
+            username="api", password="secret",
+            plan_map={"provider-vless": {"protocol":"vless","group_ids":[1],
+                                         "proxy_settings":{"vless":{}}}},
+        )
+        assign_native_panel_instance_to_representative(self.path,self.rep_a,"rep-plan-node")
+        response = self.client.post("/rep/plans", data={
+            "_csrf":"test-csrf","name":"Native VLESS Gold","description":"Native plan",
+            "protocol":"vless","inbound_id":"0","native_route":"rep-plan-node|provider-vless",
+            "volume_gb":"20","months":"1","pricing_mode":"fixed","price":"50000",
+        })
+        self.assertEqual(response.status_code,302)
+        with sqlite3.connect(self.path) as conn:
+            row = conn.execute("""SELECT protocol,inbound_id,panel_id,native_panel_instance_id,
+                native_plan_code,volume_gb,price FROM representative_plans
+                WHERE representative_id=? AND name='Native VLESS Gold'""",(self.rep_a,)).fetchone()
+        self.assertEqual(row,("vless",0,None,"rep-plan-node","provider-vless",20,50000))
+
     def test_legacy_representative_plan_rebuild_preserves_native_routing(self):
         from app.resellers import ensure_schema
         with sqlite3.connect(self.path) as conn:
