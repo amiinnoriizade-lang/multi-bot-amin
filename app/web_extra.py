@@ -1463,7 +1463,7 @@ def restore_page():
         f'<input type="hidden" name="_csrf" value="{token()}">'
         '<div><label>فایل بکاپ کامل Multi-Bot</label>'
         '<input class="field" type="file" name="backup_file" accept=".zip,application/zip" required></div>'
-        '<p class="muted">برای جلوگیری از ساخت Inbound تکراری، پنل VPN-UI مقصد باید تازه نصب شده و فاقد Inbound باشد. آدرس و نام کاربری/رمز پنل VPN-UI سرور جدید حفظ می‌شود.</p>'
+        '<p class="muted">اگر بکاپ شامل Inboundهای VPN-UI باشد، پنل مقصد باید تازه و خالی باشد تا شناسه‌ها با دقت تطبیق داده شوند؛ در بازیابی Native-only نیازی به پنل VPN-UI نیست. در حالت ترکیبی، آدرس و نام کاربری/رمز پنل مقصد حفظ می‌شود.</p>'
         '<p class="muted">این عملیات اطلاعات فعلی دیتابیس و تنظیمات را جایگزین می‌کند. پیش از اجرا از اطلاعات فعلی بکاپ ایمنی گرفته می‌شود؛ سرویس ربات و وب‌پنل پس از بازیابی خودکار راه‌اندازی مجدد می‌شوند.</p>'
         '<p class="muted">فایل بکاپ شامل توکن ربات، کلید رمزنگاری، اطلاعات اتصال پنل‌ها و داده‌های مشتریان است؛ آن را مانند رمز root محرمانه نگه دار.</p>'
         '<button class="btn" type="submit" onclick="return confirm(&quot;تمام اطلاعات فعلی با نسخه داخل بکاپ جایگزین شود؟&quot;)">بازیابی کامل اطلاعات</button>'
