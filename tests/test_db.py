@@ -53,6 +53,41 @@ class TestDB(unittest.TestCase):
    with self.assertRaises(ValueError): await add_order(f,2,'x','SAMPLE',2)
    os.unlink(f)
   asyncio.run(go())
+ def test_representative_native_sale_requires_assigned_exact_instance(self):
+  async def go():
+   import asyncio
+   from cryptography.fernet import Fernet
+   from app.db import connect,add_representative_plan_order
+   from app.resellers import create_representative,ensure_schema
+   from app.native_panels import save_native_panel_instance,assign_native_panel_instance_to_representative
+   f=tempfile.mktemp(); await init_db(f,[])
+   with __import__('sqlite3').connect(f) as raw:
+    raw.row_factory=__import__('sqlite3').Row
+    ensure_schema(raw)
+    rid=create_representative(raw,'native-rep','long-representative-password','Native Rep',referral_code='NATIVE-REP')
+    raw.execute("INSERT INTO users(telegram_id,username,representative_id) VALUES(9901,'native-customer',?)",(rid,))
+    raw.execute("""INSERT INTO representative_plans
+     (representative_id,name,protocol,inbound_id,native_panel_instance_id,native_plan_code,
+      volume_gb,months,pricing_mode,price)
+     VALUES(?,?,?,?,?,?,?,?,?,?)""",
+     (rid,'Native Gold','vless',0,'rep-native-node','native-vless',5,1,'fixed',100))
+    raw.commit()
+   key=Fernet.generate_key().decode()
+   save_native_panel_instance(f,key,instance_id='rep-native-node',name='Rep Native Node',
+    panel_type='pasarguard',base_url='https://rep-native-node.example',username='api',
+    password='secret',plan_map={'native-vless':{'protocol':'vless','group_ids':[1],
+     'proxy_settings':{'vless':{}}}})
+   with self.assertRaisesRegex(ValueError,'تخصیص داده نشده'):
+    await add_representative_plan_order(f,9901,1,'native-sale-user')
+   assign_native_panel_instance_to_representative(f,rid,'rep-native-node')
+   oid,_=await add_representative_plan_order(f,9901,1,'native-sale-user')
+   async with connect(f) as db:
+    order=await (await db.execute("SELECT representative_id,native_panel_instance_id,native_plan_code,representative_plan_id FROM orders WHERE id=?",(oid,))).fetchone()
+   self.assertEqual((order['representative_id'],order['native_panel_instance_id'],order['native_plan_code'],order['representative_plan_id']),
+    (rid,'rep-native-node','native-vless',1))
+   os.unlink(f)
+  asyncio.run(go())
+
  def test_representative_volume_quotas_and_additive_columns(self):
   async def go():
    from app.db import connect
