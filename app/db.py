@@ -259,6 +259,12 @@ async def init_db(path,plans,inbounds=None):
    await db.execute("INSERT INTO representative_plans ("+",".join(copy_columns)+") SELECT "+",".join(select_expr)+" FROM representative_plans_legacy")
    await db.execute("DROP TABLE representative_plans_legacy")
    await db.execute("CREATE INDEX IF NOT EXISTS idx_rep_plans_catalog ON representative_plans(representative_id,enabled,id)")
+  # The legacy representative-plan table may be rebuilt above to widen its
+  # quota CHECK constraint. Re-apply Native identity columns after that rebuild.
+  rep_native_cols={r['name'] for r in await (await db.execute("PRAGMA table_info(representative_plans)")).fetchall()}
+  for column in ("native_panel_instance_id","native_plan_code"):
+   if column not in rep_native_cols:
+    await db.execute("ALTER TABLE representative_plans ADD COLUMN "+column+" TEXT")
   # Recreate the representative ordering column after legacy table rebuilds.
   rep_order_cols={r['name'] for r in await (await db.execute('PRAGMA table_info(representative_plans)')).fetchall()}
   if 'sort_order' not in rep_order_cols:
