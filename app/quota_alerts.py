@@ -2,7 +2,7 @@
 from __future__ import annotations
 from .db import connect, get_setting
 
-async def run_quota_alert_cycle(path, panel_factory, sender, thresholds=(80,95,100), max_accounts=500):
+async def run_quota_alert_cycle(path, panel_factory, sender, thresholds=(80,95,100), max_accounts=500, encryption_key=None):
     enabled=await get_setting(path,"quota_alerts_enabled","1")
     if enabled=="0": return {"sent":0,"failed":0,"skipped":0,"disabled":True}
     clean=sorted({int(x) for x in thresholds if 1<=int(x)<=100})
@@ -26,7 +26,7 @@ async def run_quota_alert_cycle(path, panel_factory, sender, thresholds=(80,95,1
             if native_link:
                 from .native_panels import build_native_panel_adapter
                 _,client,adapter=build_native_panel_adapter(
-                    path, __import__("os").environ.get("APP_ENCRYPTION_KEY",""),
+                    path, str(encryption_key or ""),
                     str(native_link["panel_instance_id"]),
                 )
                 provider_user=await adapter.get_user(native_link["provider_user_id"])
