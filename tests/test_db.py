@@ -25,7 +25,7 @@ class TestDB(unittest.TestCase):
    legacy.execute("""INSERT INTO representative_plans
     (representative_id,name,protocol,inbound_id,panel_id,volume_gb,months,
      min_gb,max_gb,pricing_mode,price)
-    VALUES(1,'native-plan','vless',0,5,1,1,10,'fixed',100)""")
+    VALUES(1,'native-plan','vless',0,NULL,5,1,1,10,'fixed',100)""")
    legacy.commit(); legacy.close()
    await init_db(f,[])
    async with connect(f) as db:
