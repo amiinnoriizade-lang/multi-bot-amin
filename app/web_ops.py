@@ -323,7 +323,10 @@ async def _approve_order_async(order_id):
                 if native_instance_id or legacy_pasarguard_route:
                     if pg_adapter is None:
                         raise RuntimeError("PasarGuard adapter is not configured.")
-                    pg_adapter.plan_for_order(order)
+                    # Local representative plan IDs differ from provider mapping keys.
+                    provider_order = dict(order)
+                    provider_order["plan_code"] = str(order.get("native_plan_code") or order["plan_code"])
+                    pg_adapter.plan_for_order(provider_order)
                     op, created = await begin_panel_operation(
                         cfg.database_path, order_id=int(order_id), operation_type="create",
                         idempotency_key=f"order:{order_id}:create",
@@ -336,7 +339,7 @@ async def _approve_order_async(order_id):
                         raise RuntimeError("برای این سفارش عملیات ساخت قبلی وجود دارد؛ ساخت مجدد مجاز نیست و باید ابتدا در PasarGuard تطبیق شود.")
                     native_operation_id = int(op["id"])
                     write_started = True
-                    made = await pg_adapter.create_from_order(order)
+                    made = await pg_adapter.create_from_order(provider_order)
                     from datetime import datetime
                     from .native_expiry import native_user_expiry_ms
                     expiry_ms = native_user_expiry_ms(made["user"])
