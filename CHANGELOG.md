@@ -1,3 +1,12 @@
+## [0.13.8] - 2026-12-29
+
+### Docs
+- Updated the project README to reflect the current multi-panel installer, Native-only mode, implemented driver inventory, exact-instance routing, and remaining production-readiness gates.
+- Corrected stale descriptions that still presented Native drivers as planned and described installation as single-panel only.
+
+### Validation
+- Documentation-only release metadata update. Runtime validation remains covered by the successful CI run for 0.13.7; real-provider staging and the full Native-only lifecycle audit remain outstanding.
+
 ## [0.13.7] - 2026-12-29
 
 ### Fixed
