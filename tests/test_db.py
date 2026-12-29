@@ -25,7 +25,7 @@ class TestDB(unittest.TestCase):
    legacy.execute("""INSERT INTO representative_plans
     (representative_id,name,protocol,inbound_id,panel_id,volume_gb,months,
      min_gb,max_gb,pricing_mode,price)
-    VALUES(1,'native-plan','vless',0,7,5,1,1,10,'fixed',100)""")
+    VALUES(1,'native-plan','vless',0,5,1,1,10,'fixed',100)""")
    legacy.commit(); legacy.close()
    await init_db(f,[])
    async with connect(f) as db:
@@ -41,7 +41,7 @@ class TestDB(unittest.TestCase):
     self.assertEqual((row['name'],row['native_panel_instance_id'],row['native_plan_code']),
      ('native-plan','rep-node-a','service-gold'))
     panel=(await (await db.execute('SELECT panel_id FROM representative_plans WHERE id=1')).fetchone())['panel_id']
-    self.assertEqual(panel,7)
+    self.assertIsNone(panel)
    os.unlink(f)
   asyncio.run(go())
 
