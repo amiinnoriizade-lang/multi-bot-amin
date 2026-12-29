@@ -220,7 +220,16 @@ async def _approve_order_async(order_id):
                     raise ValueError("حساب مقصد تمدید پیدا نشد.")
                 if source_native_link:
                     if order["representative_id"] is not None or existing["representative_id"] is not None:
-                        raise ValueError("عملیات حساب PasarGuard متعلق به نماینده هنوز فعال نشده است.")
+                        if (order["representative_id"] is None or existing["representative_id"] is None
+                                or int(order["representative_id"]) != int(existing["representative_id"])
+                                or str(order.get("native_panel_instance_id") or "") != str(source_native_link["panel_instance_id"])):
+                            raise ValueError("مالکیت نماینده یا شناسه اتصال Native حساب تمدید با سفارش یکسان نیست؛ عملیات متوقف شد.")
+                        from .native_panels import representative_owns_native_panel_instance
+                        if not representative_owns_native_panel_instance(
+                            cfg.database_path, int(order["representative_id"]),
+                            str(source_native_link["panel_instance_id"])
+                        ):
+                            raise ValueError("اتصال Native حساب به این نماینده تخصیص داده نشده یا غیرفعال است.")
                     if order["order_type"] == "topup":
                         op, created = await begin_panel_operation(
                             cfg.database_path, account_id=int(existing["id"]), order_id=int(order_id),
