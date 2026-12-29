@@ -2999,10 +2999,23 @@ async def main():
   except (TypeError,ValueError): allowed_protocols=[]
   try: allowed_inbounds={int(x) for x in json.loads(permissions['allowed_inbounds_json'] or '[]')} if permissions else set()
   except (TypeError,ValueError): allowed_inbounds=set()
-  protocol=str(data.get('rep_plan_protocol') or '').lower(); inbound_id=int(data.get('rep_plan_inbound',0))
+  protocol=normalize_protocol(data.get('rep_plan_protocol') or '')
+  native_instance_id=str(data.get('rep_plan_native_instance_id') or '').strip() or None
+  native_plan_code=str(data.get('rep_plan_native_code') or '').strip() or None
+  inbound_id=int(data.get('rep_plan_inbound',0))
+  panel_id=None
   if allowed_protocols and protocol not in [str(x).lower() for x in allowed_protocols]:
    await state.clear(); return await m.answer('این پروتکل دیگر در قرارداد نمایندگی شما مجاز نیست.')
-  if protocol=='openvpn':
+  if native_instance_id:
+   if not native_plan_code:
+    await state.clear(); return await m.answer('نگاشت پلن Native ناقص است.')
+   inbound_id=0
+   assigned=list_representative_native_panel_instances(cfg.database_path,int(rep['id']))
+   instance=next((x for x in assigned if x['instance_id']==native_instance_id and x['enabled']),None)
+   mapping=(instance.get('plan_map') or {}).get(native_plan_code) if instance else None
+   if not isinstance(mapping,dict) or normalize_protocol(mapping.get('protocol',''))!=protocol:
+    await state.clear(); return await m.answer('اتصال یا نگاشت Native دیگر به نمایندگی شما تخصیص ندارد یا پروتکل آن تغییر کرده است.')
+  elif protocol=='openvpn':
    if inbound_id!=0: await state.clear(); return await m.answer('شناسه Inbound برای OpenVPN باید صفر باشد.')
   else:
    if inbound_id<=0 or (allowed_inbounds and inbound_id not in allowed_inbounds):
@@ -3010,13 +3023,30 @@ async def main():
    try: live=await list_representative_inbounds(cfg,int(rep['id']))
    except Exception as exc:
     await state.clear(); return await m.answer('بررسی Inbound اتصال نماینده ناموفق بود: '+escape(str(exc)[:160]))
-   if not any(int(x.get('id') or 0)==inbound_id and str(x.get('protocol') or '').lower()==protocol for x in (live or []) if str(x.get('id') or '').isdigit()):
+   if not any(int(x.get('id') or 0)==inbound_id and normalize_protocol(x.get('protocol'))==protocol and bool(x.get('enable')) for x in (live or []) if str(x.get('id') or '').isdigit()):
     await state.clear(); return await m.answer('سرور انتخابی دیگر فعال یا معتبر نیست.')
+   async with connect(cfg.database_path) as route_db:
+    linked=await (await route_db.execute('SELECT panel_id FROM representative_vpnui_links WHERE representative_id=?',(int(rep['id']),))).fetchone()
+    panel_id=int(linked['panel_id'] or 0) if linked else 0
   mode=data.get('rep_plan_mode','fixed'); volume=int(data.get('rep_plan_volume',0)); minimum=int(data.get('rep_plan_min_gb',max(1,volume))); maximum=int(data.get('rep_plan_max_gb',max(1,volume)))
   if mode=='fixed': minimum=maximum=max(1,volume)
   try:
    async with connect(cfg.database_path) as db:
-    cur=await db.execute('''INSERT INTO representative_plans (representative_id,name,description,protocol,inbound_id,volume_gb,min_gb,max_gb,months,pricing_mode,price) VALUES(?,?,?,?,?,?,?,?,?,?,?)''',(int(rep['id']),data['rep_plan_name'],description,data['rep_plan_protocol'],int(data['rep_plan_inbound']),volume,minimum,maximum,int(data['rep_plan_months']),mode,int(data['rep_plan_price'])))
+    if native_instance_id:
+     assignment=await (await db.execute("""SELECT n.plan_map_json,n.enabled
+      FROM representative_native_panel_links l JOIN native_panel_instances n
+       ON n.instance_id=l.panel_instance_id
+      WHERE l.representative_id=? AND l.panel_instance_id=?""",(int(rep['id']),native_instance_id))).fetchone()
+     current_map=json.loads(assignment['plan_map_json'] or '{}') if assignment and assignment['enabled'] else {}
+     current_plan=current_map.get(native_plan_code)
+     if not isinstance(current_plan,dict) or normalize_protocol(current_plan.get('protocol',''))!=protocol:
+      raise ValueError('اتصال Native در زمان ذخیره دیگر فعال یا تخصیص‌یافته نیست.')
+    cur=await db.execute('''INSERT INTO representative_plans
+     (representative_id,name,description,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,
+      volume_gb,min_gb,max_gb,months,pricing_mode,price)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+     (int(rep['id']),data['rep_plan_name'],description,protocol,inbound_id,panel_id,
+      native_instance_id,native_plan_code,volume,minimum,maximum,int(data['rep_plan_months']),mode,int(data['rep_plan_price'])))
     plan_id=int(cur.lastrowid)
     await db.execute("INSERT INTO representative_audit (representative_id,actor_type,actor_id,action,entity_type,entity_id,detail) VALUES(?,'representative',?,'plan_created','representative_plan',?,?)",(int(rep['id']),str(rep['id']),str(plan_id),data['rep_plan_name']))
     await db.commit()
