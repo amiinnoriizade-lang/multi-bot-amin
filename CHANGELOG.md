@@ -1,3 +1,17 @@
+## [0.13.11] - 2026-12-29
+
+### Fixed
+- Both database migration paths now preserve representative plan panel routing fields when rebuilding legacy tables to widen the volume-range constraint.
+- Legacy migrations retain Native instance IDs, provider plan codes, X-UI panel IDs when present, and representative plan ordering; absent legacy values receive safe NULL/default values.
+- Fresh representative-plan schemas now include the same routing and ordering columns as upgraded schemas.
+
+### Tests
+- Added a regression test for the shared representative schema migration, verifying Native identity survives a legacy table rebuild.
+- Corrected the async database migration fixture to cover the legacy table shape and nullable panel routing.
+
+### Limitations
+- Representative Native panel assignment and the complete Native create/renew/top-up payment lifecycle are still in progress. Native representative sales remain fail-closed until ownership, web/Telegram parity, and provider operation routing are complete.
+
 ## [0.13.10] - 2026-12-29
 
 ### Added
