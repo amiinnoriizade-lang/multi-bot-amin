@@ -3785,12 +3785,13 @@ async def main():
    try:
     await asyncio.to_thread(create_automatic_backup,cfg.database_path)
     panel_ok=None; inbound_count=None
-    try:
-     inbounds=await panel.list_inbounds()
-     panel_ok=inbounds is not None
-     inbound_count=len(inbounds or [])
-    except Exception:
-     panel_ok=False
+    if not native_only_mode:
+     try:
+      inbounds=await panel.list_inbounds()
+      panel_ok=inbounds is not None
+      inbound_count=len(inbounds or [])
+     except Exception:
+      panel_ok=False
     report=await asyncio.to_thread(collect_system_health,cfg.database_path,panel_ok,inbound_count)
     codes=[]
     for service,status in report['services'].items():
