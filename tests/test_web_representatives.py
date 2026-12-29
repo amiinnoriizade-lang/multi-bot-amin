@@ -917,6 +917,44 @@ class TestRepresentativeWebIsolation(unittest.TestCase):
         self.assertEqual(active, 0)
 
 
+    def test_legacy_representative_plan_rebuild_preserves_native_routing(self):
+        from app.resellers import ensure_schema
+        with sqlite3.connect(self.path) as conn:
+            conn.execute("DROP TABLE representative_plans")
+            conn.execute("""CREATE TABLE representative_plans (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, representative_id INTEGER NOT NULL,
+                name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+                show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)),
+                protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL, panel_id INTEGER,
+                native_panel_instance_id TEXT, native_plan_code TEXT,
+                volume_gb INTEGER NOT NULL CHECK(volume_gb >= 0),
+                months INTEGER NOT NULL CHECK(months BETWEEN 1 AND 120),
+                min_gb INTEGER NOT NULL DEFAULT 1 CHECK(min_gb >= 1),
+                max_gb INTEGER NOT NULL DEFAULT 10000 CHECK(max_gb >= min_gb),
+                pricing_mode TEXT NOT NULL CHECK(pricing_mode IN ('fixed','per_gb')),
+                price INTEGER NOT NULL CHECK(price > 0),
+                enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(representative_id,name COLLATE NOCASE)
+            )""")
+            conn.execute("""INSERT INTO representative_plans
+                (representative_id,name,protocol,inbound_id,panel_id,native_panel_instance_id,
+                 native_plan_code,volume_gb,months,min_gb,max_gb,pricing_mode,price)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (self.rep_a,"Legacy Native","vless",0,None,"rep-native-a","plan-gold",5,1,1,10,"fixed",100))
+            conn.commit()
+            conn.row_factory = sqlite3.Row
+            ensure_schema(conn)
+            columns = {row["name"] for row in conn.execute(
+                "PRAGMA table_info(representative_plans)").fetchall()}
+            self.assertTrue({"panel_id","native_panel_instance_id","native_plan_code","sort_order"} <= columns)
+            row = conn.execute("""SELECT name,native_panel_instance_id,native_plan_code
+                FROM representative_plans WHERE representative_id=?""",(self.rep_a,)).fetchone()
+            self.assertEqual((row["name"],row["native_panel_instance_id"],row["native_plan_code"]),
+                ("Legacy Native","rep-native-a","plan-gold"))
+
+
 
     def test_admin_can_create_and_assign_volume_representative_contract(self):
         self._login_as_admin()
