@@ -19,6 +19,7 @@ from .security import SecretBox,valid_username
 from .service import create_panel_account,render_connection,add_months_ms,gb_bytes,renew_panel_account,validate_openvpn_transport,get_connection_details
 from .protocols import SUPPORTED_PROTOCOLS, normalize_protocol
 from .representative_panel import list_representative_inbounds
+from .native_panels import list_representative_native_panel_instances
 from .sales_automation import run_sales_reminder_cycle
 from .renewals import run_renewal_reminder_cycle
 from .quota_alerts import run_quota_alert_cycle
@@ -2604,12 +2605,13 @@ async def main():
   if action=='plans':
    if not permission_enabled(rep,'sales'): return await c.message.answer('دسترسی مدیریت پلن‌ها فعال نیست.')
    async with connect(cfg.database_path) as db:
-    rows=await (await db.execute('SELECT id,name,protocol,volume_gb,min_gb,max_gb,months,pricing_mode,price,enabled,show_description,sort_order FROM representative_plans WHERE representative_id=? ORDER BY sort_order,id',(rid,))).fetchall()
+    rows=await (await db.execute('SELECT id,name,protocol,inbound_id,native_panel_instance_id,native_plan_code,volume_gb,min_gb,max_gb,months,pricing_mode,price,enabled,show_description,sort_order FROM representative_plans WHERE representative_id=? ORDER BY sort_order,id',(rid,))).fetchall()
    lines=[]; buttons=[[('➕ ساخت پلن جدید','repplan:create')]]
    for p in rows:
     volume=(f"انتخاب حجم {p['min_gb']} تا {p['max_gb']}GB" if p['pricing_mode']=='per_gb' else ('نامحدود' if int(p['volume_gb'])==0 else f"{p['volume_gb']}GB"))
     price=(f"هر گیگ/ماه {int(p['price']):,}" if p['pricing_mode']=='per_gb' else f"{int(p['price']):,} تومان")
-    lines.append(f"#{p['id']} · {escape(p['name'])} · {protocol_display_label(p['protocol'])} · {volume} · {p['months']} ماه · {price} · {'فعال' if p['enabled'] else 'غیرفعال'}")
+    route_label=(f"Native · {p['native_panel_instance_id']} / {p['native_plan_code']}" if p['native_panel_instance_id'] else f"X-UI · Inbound #{p['inbound_id']}")
+    lines.append(f"#{p['id']} · {escape(p['name'])} · {protocol_display_label(p['protocol'])} · {route_label} · {volume} · {p['months']} ماه · {price} · {'فعال' if p['enabled'] else 'غیرفعال'}")
     buttons.append([(f"{'⛔ غیرفعال‌کردن' if p['enabled'] else '✅ فعال‌کردن'} · {p['name'][:24]}",f"repplan:toggle:{p['id']}"),("نمایش توضیحات: روشن" if p['show_description'] else "نمایش توضیحات: خاموش",f"repplan:show:{p['id']}"),("🗑 حذف",f"repplan:delete:{p['id']}")])
     buttons.append([('🔢 تعیین شماره ترتیب',f"repplan:order:{p['id']}")])
    buttons.append([('بازگشت','repbot:home')])
