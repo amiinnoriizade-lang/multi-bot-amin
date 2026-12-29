@@ -1,3 +1,18 @@
+## [0.13.10] - 2026-12-29
+
+### Added
+- Added additive Native panel-instance and provider-plan identity columns to representative plan records.
+- Representative new-sale orders now persist the exact Native instance ID and provider plan code selected by their plan record.
+- Representative renewal orders now require a Native-linked account's plan to target the same immutable panel instance; Native plans cannot be used to renew X-UI accounts.
+- Preserved the new identity columns across legacy representative-plan table rebuilds in both database initialization paths.
+
+### Tests
+- Added a migration regression test covering legacy representative-plan table rebuilds and subsequent storage of Native instance/provider-plan identity.
+
+### Limitations
+- This is persistence and routing groundwork, not a complete Native representative-sales release. Representative-facing Native plan assignment, ownership controls, payment approval/provisioning parity, and real-provider staging validation remain required.
+- Existing X-UI/VPN-UI representative flows remain unchanged.
+
 ## [0.13.9] - 2026-12-29
 
 ### Fixed
