@@ -191,6 +191,32 @@ def list_representative_native_panel_instances(path: str, representative_id: int
     return result
 
 
+def list_representative_native_plan_choices(path: str, representative_id: int) -> list[dict[str, Any]]:
+    """Return only validated provider plan mappings on enabled instances assigned to this representative."""
+    from .protocols import SUPPORTED_PROTOCOLS, normalize_protocol
+    choices = []
+    for instance in list_representative_native_panel_instances(path, representative_id):
+        if not instance["enabled"]:
+            continue
+        for provider_code, mapping in (instance.get("plan_map") or {}).items():
+            if not isinstance(mapping, dict):
+                continue
+            try:
+                protocol = normalize_protocol(mapping.get("protocol", ""))
+            except Exception:
+                continue
+            if protocol not in SUPPORTED_PROTOCOLS:
+                continue
+            choices.append({
+                "instance_id": instance["instance_id"],
+                "instance_name": instance["name"],
+                "panel_type": instance["panel_type"],
+                "provider_code": str(provider_code),
+                "protocol": protocol,
+            })
+    return choices
+
+
 def representative_owns_native_panel_instance(path: str, representative_id: int,
                                                instance_id: str) -> bool:
     with sqlite3.connect(path) as conn:
