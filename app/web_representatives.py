@@ -1366,23 +1366,36 @@ def representative_plan_edit(plan_id):
             raise ValueError("قیمت پلن نامعتبر است.")
         with closing(db()) as conn:
             row = conn.execute(
-                """SELECT p.protocol FROM representative_plans p
-                JOIN representatives r ON r.id=p.representative_id
+                """SELECT p.protocol,p.native_panel_instance_id,p.native_plan_code
+                FROM representative_plans p JOIN representatives r ON r.id=p.representative_id
                 WHERE p.id=? AND p.representative_id=? AND r.active=1""",
                 (plan_id, _rep_id()),
             ).fetchone()
             if not row:
                 abort(404)
-            import asyncio
-            live = asyncio.run(list_representative_inbounds(load_config(), _rep_id())) or []
-            live_by_id = {}
-            for item in live:
-                try:
-                    live_by_id[int(item.get("id"))] = (normalize_protocol(item.get("protocol")), bool(item.get("enable")))
-                except (TypeError, ValueError):
-                    continue
-            if inbound_id <= 0 or live_by_id.get(inbound_id) != (normalize_protocol(row["protocol"]), True):
-                raise ValueError("Inbound انتخاب‌شده معتبر یا فعال نیست.")
+            if row["native_panel_instance_id"]:
+                assigned = {
+                    item["instance_id"]: item
+                    for item in list_representative_native_panel_instances(dbpath(), _rep_id())
+                    if item["enabled"]
+                }
+                instance = assigned.get(str(row["native_panel_instance_id"]))
+                mapping = (instance.get("plan_map") or {}).get(str(row["native_plan_code"])) if instance else None
+                if (not isinstance(mapping, dict) or
+                        normalize_protocol(mapping.get("protocol", "")) != normalize_protocol(row["protocol"])):
+                    raise ValueError("اتصال یا نگاشت Native این پلن دیگر برای نماینده فعال نیست.")
+                inbound_id = 0
+            else:
+                import asyncio
+                live = asyncio.run(list_representative_inbounds(load_config(), _rep_id())) or []
+                live_by_id = {}
+                for item in live:
+                    try:
+                        live_by_id[int(item.get("id"))] = (normalize_protocol(item.get("protocol")), bool(item.get("enable")))
+                    except (TypeError, ValueError):
+                        continue
+                if inbound_id <= 0 or live_by_id.get(inbound_id) != (normalize_protocol(row["protocol"]), True):
+                    raise ValueError("Inbound انتخاب‌شده معتبر یا فعال نیست.")
             conn.execute(
                 """UPDATE representative_plans SET name=?,description=?,show_description=?,inbound_id=?,
                 volume_gb=?,min_gb=?,max_gb=?,months=?,pricing_mode=?,price=?,updated_at=CURRENT_TIMESTAMP
