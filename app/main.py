@@ -60,8 +60,8 @@ async def main():
   if protocol == 'l2tp': return cfg.l2tp_inbound
   if protocol == 'openvpn': return 0
   raise ValueError('پروتکل پشتیبانی نمی‌شود.')
- async native_only_mode=is_native_only()
- def main_menu_rows(uid:int):
+ native_only_mode=is_native_only()
+ async def main_menu_rows(uid:int):
   rows=[[('🛍 خرید سرویس','catalog')]]
   if not native_only_mode:
    rows.append([('🧪 اکانت تست یک‌روزه','trial')])
