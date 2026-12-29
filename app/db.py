@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS representative_plans(
  id INTEGER PRIMARY KEY AUTOINCREMENT, representative_id INTEGER NOT NULL,
  name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
  protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL, panel_id INTEGER,
+ native_panel_instance_id TEXT, native_plan_code TEXT,
  volume_gb INTEGER NOT NULL CHECK(volume_gb>=0),
  months INTEGER NOT NULL CHECK(months BETWEEN 1 AND 120),
  min_gb INTEGER NOT NULL DEFAULT 1 CHECK(min_gb>=1), max_gb INTEGER NOT NULL DEFAULT 10000 CHECK(max_gb=0 OR max_gb>=min_gb),
@@ -192,7 +193,7 @@ async def init_db(path,plans,inbounds=None):
   await ensure_panel_account_schema(db)
   # Exact Native plan identity is stored separately from the manager's catalog
   # code so identical provider mapping keys can exist on different instances.
-  for table in ("plans", "orders"):
+  for table in ("plans", "orders", "representative_plans"):
    columns={r["name"] for r in await (await db.execute("PRAGMA table_info("+table+")")).fetchall()}
    for column in ("native_panel_instance_id","native_plan_code"):
     if column not in columns:
@@ -802,10 +803,11 @@ async def add_representative_plan_order(path, uid, plan_id, username, promotion_
   if await (await db.execute("SELECT 1 FROM orders WHERE username=? COLLATE NOCASE AND status IN ('awaiting_receipt','review','processing')",(username,))).fetchone():
    raise ValueError('این نام کاربری در یک سفارش دیگر رزرو شده است.')
   cur=await db.execute("""INSERT INTO orders
-   (telegram_id,plan_code,username,protocol,inbound_id,panel_id,volume_gb,months,amount,
+   (telegram_id,plan_code,username,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,volume_gb,months,amount,
     base_amount,transport,representative_id,representative_plan_id)
-   VALUES(?,?,?,?,?,?,?,?,?,0,?,?,?)""",
-   (int(uid),f"rep-{int(plan_id)}",username,protocol,inbound,plan['panel_id'],volume,months,
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)""",
+   (int(uid),f"rep-{int(plan_id)}",username,protocol,inbound,plan['panel_id'],
+    plan['native_panel_instance_id'],plan['native_plan_code'],volume,months,
     amount,'tcp' if protocol=='openvpn' else 'udp',rid,int(plan_id)))
   oid=int(cur.lastrowid)
   if promo:
@@ -1208,13 +1210,23 @@ async def add_representative_renewal_order(path,uid,account_id,plan_id,promotion
    db,int(uid),account['protocol'],account['inbound_id'],
    renewal=True,amount=amount,volume_gb=volume,ignore_protocol_inbound_allowlists=True
   )
+  native_link=await (await db.execute(
+   "SELECT panel_type,panel_instance_id FROM panel_account_links WHERE account_id=?",(int(account_id),)
+  )).fetchone()
+  if native_link:
+   if not plan['native_panel_instance_id'] or str(plan['native_panel_instance_id']) != str(native_link['panel_instance_id']):
+    raise ValueError('پلن تمدید باید به همان اتصال Native حساب متصل باشد.')
+   if not plan['native_plan_code']:
+    raise ValueError('کد پلن Native برای تمدید تنظیم نشده است.')
+  elif plan['native_panel_instance_id'] or plan['native_plan_code']:
+   raise ValueError('حساب X-UI را نمی‌توان با پلن Native تمدید کرد.')
   cur=await db.execute("""INSERT INTO orders
-   (telegram_id,plan_code,username,protocol,inbound_id,panel_id,volume_gb,months,amount,
+   (telegram_id,plan_code,username,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,volume_gb,months,amount,
     base_amount,renewal_account_id,transport,representative_id,representative_plan_id)
-   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
    (int(uid),f"rep-{int(plan_id)}",account['username'],account['protocol'],
-    int(account['inbound_id']),account['panel_id'],volume,int(plan['months']),amount,base_amount,
-    int(account_id),account['transport'],rid,int(plan_id)))
+    int(account['inbound_id']),account['panel_id'],plan['native_panel_instance_id'],plan['native_plan_code'],
+    volume,int(plan['months']),amount,base_amount,int(account_id),account['transport'],rid,int(plan_id)))
   oid=int(cur.lastrowid)
   if promo:
    await db.execute(
