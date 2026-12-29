@@ -2805,6 +2805,38 @@ async def main():
     await db.execute("INSERT INTO representative_audit (representative_id,actor_type,actor_id,action,entity_type,entity_id,detail) VALUES(?,'representative',?,'plan_deleted','representative_plan',?,?)",(int(rep['id']),str(rep['id']),str(plan_id),row['name']))
     await db.commit()
    return await c.message.answer('پلن به‌طور کامل حذف شد؛ سفارش‌ها و سوابق قبلی حفظ شدند.',reply_markup=kb([[('🧩 بازگشت به پلن‌های من','repbot:plans')]]))
+  if len(action)==2 and action[1]=='native':
+   instances=list_representative_native_panel_instances(cfg.database_path,int(rep['id']))
+   options=[]
+   for instance in instances:
+    if not instance['enabled']: continue
+    for provider_code,mapping in (instance.get('plan_map') or {}).items():
+     if not isinstance(mapping,dict): continue
+     try: protocol=normalize_protocol(mapping.get('protocol',''))
+     except Exception: continue
+     if protocol in SUPPORTED_PROTOCOLS:
+      options.append({'instance_id':instance['instance_id'],'instance_name':instance['name'],
+       'panel_type':instance['panel_type'],'provider_code':str(provider_code),'protocol':protocol})
+   if not options: return await c.message.answer('هیچ اتصال Native دارای نگاشت پلن فعالی به نمایندگی شما تخصیص داده نشده است.')
+   await state.update_data(rep_plan_native_options=options)
+   buttons=[[(f"{x['instance_name']} · {x['panel_type']} · {x['provider_code']} · {protocol_display_label(x['protocol'])}"[:60],f"repplan:nativeplan:{i}")] for i,x in enumerate(options)]
+   buttons.append([('بازگشت','repbot:plans')])
+   return await c.message.answer('پلن ارائه‌دهنده از کدام اتصال Native انتخاب شود؟',reply_markup=kb(buttons))
+  if len(action)==3 and action[1]=='nativeplan':
+   try: index=int(action[2])
+   except ValueError: return await c.message.answer('شناسه نگاشت Native نامعتبر است.')
+   data=await state.get_data(); options=data.get('rep_plan_native_options') or []
+   if not 0<=index<len(options): return await c.message.answer('انتخاب Native منقضی شده است؛ دوباره تلاش کنید.')
+   selected=options[index]
+   current=list_representative_native_panel_instances(cfg.database_path,int(rep['id']))
+   instance=next((x for x in current if x['instance_id']==selected['instance_id'] and x['enabled']),None)
+   mapping=(instance.get('plan_map') or {}).get(selected['provider_code']) if instance else None
+   if not isinstance(mapping,dict) or normalize_protocol(mapping.get('protocol',''))!=selected['protocol']:
+    await state.clear()
+    return await c.message.answer('اتصال یا نگاشت Native دیگر فعال و تخصیص‌یافته نیست؛ ساخت پلن لغو شد.')
+   await state.update_data(rep_plan_protocol=selected['protocol'],rep_plan_inbound=0,
+    rep_plan_native_instance_id=selected['instance_id'],rep_plan_native_code=selected['provider_code'])
+   return await c.message.answer('نوع پلن Native را انتخاب کنید:',reply_markup=kb([[('پلن ثابت','repplan:type:fixed'),('پلن حجمی','repplan:type:per_gb')]]))
   if len(action)==3 and action[1]=='proto':
    protocol=normalize_protocol(action[2])
    if protocol not in SUPPORTED_PROTOCOLS: return await c.message.answer('ساخت پلن برای این پروتکل هنوز پشتیبانی نمی‌شود.')
@@ -2820,7 +2852,7 @@ async def main():
      label=f"#{iid} · {protocol_display_label(proto)} · {int(item.get('port') or 0)} · {status} · {str(item.get('remark') or item.get('tag') or '')[:20]}"
      buttons.append([(label[:60],f'repplan:inbound:{iid}')])
    if not buttons: return await c.message.answer('برای این پروتکل هیچ Inboundی در حساب VPN-UI شما وجود ندارد. پنل متصل و دسترسی نمایندگی را بررسی کنید.')
-   await state.update_data(rep_plan_protocol=protocol)
+   await state.update_data(rep_plan_protocol=protocol,rep_plan_native_instance_id=None,rep_plan_native_code=None)
    return await c.message.answer('Inbound واقعی پنل را انتخاب کنید:',reply_markup=kb(buttons))
   if len(action)==3 and action[1]=='inbound':
    try: inbound_id=int(action[2])
@@ -2891,15 +2923,18 @@ async def main():
   if name=='/cancel': await state.clear(); return await m.answer('ساخت پلن لغو شد.')
   if not 2<=len(name)<=80: return await m.answer('نام پلن باید بین ۲ تا ۸۰ کاراکتر باشد.')
   await state.update_data(rep_plan_name=name)
-  import json
   async with connect(cfg.database_path) as db:
-   row=await (await db.execute('SELECT id,allowed_protocols_json,allowed_inbounds_json FROM representatives WHERE telegram_id=? AND active=1',(m.from_user.id,))).fetchone()
+   row=await (await db.execute('SELECT id FROM representatives WHERE telegram_id=? AND active=1',(m.from_user.id,))).fetchone()
+  if not row: await state.clear(); return await m.answer('حساب نمایندگی فعال پیدا نشد.')
   try: live=await list_representative_inbounds(cfg,int(row['id']))
-  except Exception as exc: return await m.answer('دریافت Inboundهای پنل ناموفق بود: '+escape(str(exc)[:180]))
-  options=sorted({normalize_protocol(x.get('protocol')) for x in live if int(x.get('id') or 0)>0})
-  buttons=[[(protocol_display_label(x),f'repplan:proto:{x}')] for x in options]
-  if not buttons: return await m.answer('هیچ Inboundی در حساب VPN-UI متصل شما پیدا نشد.')
-  await m.answer('پروتکل را از بین Inboundهای واقعی پنل انتخاب کنید:',reply_markup=kb(buttons))
+  except Exception: live=[]
+  protocols=sorted({normalize_protocol(x.get('protocol')) for x in live if int(x.get('id') or 0)>0})
+  buttons=[[(protocol_display_label(x),f'repplan:proto:{x}')] for x in protocols]
+  native_instances=list_representative_native_panel_instances(cfg.database_path,int(row['id']))
+  has_native=any(item['enabled'] and any(isinstance(v,dict) and normalize_protocol(v.get('protocol','')) in SUPPORTED_PROTOCOLS for v in (item.get('plan_map') or {}).values()) for item in native_instances)
+  if has_native: buttons.append([('🧩 انتخاب پلن از اتصال Native','repplan:native')])
+  if not buttons: return await m.answer('هیچ Inbound یا اتصال Native دارای پلن قابل فروش به نمایندگی شما تخصیص داده نشده است.')
+  await m.answer('برای ساخت پلن، پروتکل X-UI یا اتصال Native را انتخاب کنید:',reply_markup=kb(buttons))
 
  @dp.message(Flow.rep_plan_fixed_volume)
  async def representative_plan_volume_input(m:Message,state):
