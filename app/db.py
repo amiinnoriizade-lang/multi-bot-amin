@@ -244,17 +244,20 @@ async def init_db(path,plans,inbounds=None):
    await db.execute("ALTER TABLE representative_plans RENAME TO representative_plans_legacy")
    await db.execute("""CREATE TABLE representative_plans(
     id INTEGER PRIMARY KEY AUTOINCREMENT,representative_id INTEGER NOT NULL,
-    name TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)),protocol TEXT NOT NULL,inbound_id INTEGER NOT NULL,
+    name TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)),protocol TEXT NOT NULL,inbound_id INTEGER NOT NULL,panel_id INTEGER,
+    native_panel_instance_id TEXT,native_plan_code TEXT,
     volume_gb INTEGER NOT NULL CHECK(volume_gb>=0),months INTEGER NOT NULL CHECK(months BETWEEN 1 AND 120),
     min_gb INTEGER NOT NULL DEFAULT 1 CHECK(min_gb>=1),max_gb INTEGER NOT NULL DEFAULT 10000 CHECK(max_gb=0 OR max_gb>=min_gb),
     pricing_mode TEXT NOT NULL CHECK(pricing_mode IN ('fixed','per_gb')),price INTEGER NOT NULL CHECK(price>0),
     enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,sort_order INTEGER NOT NULL DEFAULT 0,
     UNIQUE(representative_id,name COLLATE NOCASE))""")
-   copy_columns=("id","representative_id","name","description","show_description","protocol","inbound_id","volume_gb","months",
-                 "min_gb","max_gb","pricing_mode","price","enabled","created_at","updated_at")
-   defaults={"description":"''","show_description":"1","min_gb":"1","max_gb":"10000","enabled":"1",
-             "created_at":"CURRENT_TIMESTAMP","updated_at":"CURRENT_TIMESTAMP"}
+   copy_columns=("id","representative_id","name","description","show_description","protocol","inbound_id","panel_id",
+                 "native_panel_instance_id","native_plan_code","volume_gb","months","min_gb","max_gb","pricing_mode",
+                 "price","enabled","created_at","updated_at","sort_order")
+   defaults={"description":"''","show_description":"1","panel_id":"NULL","native_panel_instance_id":"NULL",
+             "native_plan_code":"NULL","min_gb":"1","max_gb":"10000","enabled":"1",
+             "created_at":"CURRENT_TIMESTAMP","updated_at":"CURRENT_TIMESTAMP","sort_order":"0"}
    select_expr=[column if column in rep_plan_cols else defaults[column] for column in copy_columns]
    await db.execute("INSERT INTO representative_plans ("+",".join(copy_columns)+") SELECT "+",".join(select_expr)+" FROM representative_plans_legacy")
    await db.execute("DROP TABLE representative_plans_legacy")
