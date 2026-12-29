@@ -1242,6 +1242,15 @@ async def add_representative_renewal_order(path,uid,account_id,plan_id,promotion
     raise ValueError('پلن تمدید باید به همان اتصال Native حساب متصل باشد.')
    if not plan['native_plan_code']:
     raise ValueError('کد پلن Native برای تمدید تنظیم نشده است.')
+   assignment=await (await db.execute("""SELECT n.plan_map_json,n.enabled
+    FROM representative_native_panel_links l JOIN native_panel_instances n
+     ON n.instance_id=l.panel_instance_id
+    WHERE l.representative_id=? AND l.panel_instance_id=?""",(rid,str(native_link['panel_instance_id'])))).fetchone()
+   if not assignment or not assignment['enabled']:
+    raise ValueError('اتصال Native حساب به این نماینده تخصیص داده نشده یا غیرفعال است.')
+   mapped=json.loads(assignment['plan_map_json'] or '{}').get(str(plan['native_plan_code']))
+   if not isinstance(mapped,dict) or str(mapped.get('protocol','')).lower()!=normalize_protocol(account['protocol']):
+    raise ValueError('پلن تمدید در نگاشت اتصال Native این نماینده موجود نیست یا پروتکل آن متفاوت است.')
   elif plan['native_panel_instance_id'] or plan['native_plan_code']:
    raise ValueError('حساب X-UI را نمی‌توان با پلن Native تمدید کرد.')
   cur=await db.execute("""INSERT INTO orders
