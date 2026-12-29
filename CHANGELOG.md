@@ -1,3 +1,13 @@
+## [0.13.6] - 2026-12-29
+
+### Fixed
+- Native-only Telegram customer menus no longer advertise X-UI-only trial provisioning.
+- Native-only manager menus hide X-UI service management, Inbound discovery, trial Inbound setup, and multi-X-UI connection controls while keeping Native panel management available.
+- Centralized native-only mode detection so startup panel selection and Telegram menu visibility use the same environment setting.
+
+### Validation
+- GitHub Actions validation for this change is pending. This is UI-path hardening only; a full Native-only lifecycle audit and real-provider staging remain outstanding.
+
 ## [0.13.5] - 2026-12-28
 
 ### Added
