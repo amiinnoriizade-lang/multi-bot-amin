@@ -1,3 +1,14 @@
+## [0.13.9] - 2026-12-29
+
+### Fixed
+- Full migration backups now support Native-only installations without constructing or querying an X-UI client.
+- Native-only restores no longer require VPN-UI credentials and skip X-UI Inbound import entirely; mixed/X-UI backups still require a configured destination endpoint when applicable.
+- Backup/restore documentation now clarifies which panel data is migrated and the destination requirements.
+
+### Tests
+- Added coverage for Native-only environment detection and a complete archive containing the database, saved environment and an empty X-UI Inbound list.
+- Existing X-UI backup/restore behavior remains unchanged.
+
 ## [0.13.8] - 2026-12-29
 
 ### Docs
