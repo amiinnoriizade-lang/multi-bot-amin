@@ -59,8 +59,12 @@ async def main():
   if protocol == 'l2tp': return cfg.l2tp_inbound
   if protocol == 'openvpn': return 0
   raise ValueError('پروتکل پشتیبانی نمی‌شود.')
- async def main_menu_rows(uid:int):
-  rows=[[('🛍 خرید سرویس','catalog')],[('🧪 اکانت تست یک‌روزه','trial')],[('👤 سرویس‌های من','account')],[('🌐 پنل مشتری من','customerportal')],[('🎁 دعوت دوستان و پاداش','referral')],[('🧾 سفارش‌های من','myorders')],[('☎️ پشتیبانی','support')]]
+ async native_only_mode=os.getenv('PANEL_NATIVE_ONLY','false').strip().lower() in ('1','true','yes','on')
+ def main_menu_rows(uid:int):
+  rows=[[('🛍 خرید سرویس','catalog')]]
+  if not native_only_mode:
+   rows.append([('🧪 اکانت تست یک‌روزه','trial')])
+  rows.extend([[('👤 سرویس‌های من','account')],[('🌐 پنل مشتری من','customerportal')],[('🎁 دعوت دوستان و پاداش','referral')],[('🧾 سفارش‌های من','myorders')],[('☎️ پشتیبانی','support')]])
   if not await asyncio.to_thread(representative_for_telegram,cfg.database_path,uid): rows.append([('🏢 درخواست نمایندگی','repapp:request')])
   rep=await asyncio.to_thread(representative_for_telegram,cfg.database_path,uid)
   if rep: rows.append([('🏢 پنل نماینده','repbot:home')])
@@ -1435,8 +1439,25 @@ async def main():
 
  # Graphical admin panel
  def admin_home_kb():
-  return kb([[('🧩 مدیریت سرویس‌ها','admin:services'),('📦 مدیریت پلن‌های ثابت','admin:plans')],
-  [('🌐 مشاهده Inboundهای پنل','admin:inbounds'),('🧪 Inbound اکانت تست','admin:trialinbound')],[('🔗 مدیریت چند اتصال VPN-UI','admin:vpnui_panels')],[('🧩 مدیریت اتصال‌های پنل بومی','admin:nativepanels')],[('💬 متن خوش‌آمدگویی','admin:welcome')],[('➕ قیمت افزایش حجم','admin:topupprice')],[('🎨 شخصی‌سازی برند','admin:branding')],[('💳 تنظیمات پرداخت','admin:payment')],[('📋 سفارش‌های در انتظار','admin:orders'),('👥 کاربران','admin:users')],[('🧾 مدیریت حساب‌های VPN','admin:accounts')],[('📊 گزارش فروش','admin:stats'),('💾 پشتیبان دیتابیس','admin:backup')],[('📢 پیام همگانی','admin:broadcast')],[('🏢 مدیریت نمایندگان','admin:representatives')],[('📑 پلن‌های قرارداد نمایندگی','admin:repcontracts')],[('💸 درخواست‌های تسویه','admin:settlements')],[('👨‍💻 اپراتورها','admin:staff')],[('👤 CRM مشتریان','tgadmin:crm'),('🎟 تخفیف‌ها','tgadmin:promotions')],[('🎧 تیکت‌های پشتیبانی','tgadmin:support:open')],[('📊 گزارش‌های مالی','tgfinance:reports'),('💰 حسابداری','tgfinance:home')],[('🖥 وضعیت سیستم','tgops:health')],[('🔁 تمدید هوشمند','tgops:renewals'),('🤖 اتوماسیون فروش','tgops:automation')]])
+  rows=[[('📦 مدیریت پلن‌های ثابت','admin:plans')]]
+  if not native_only_mode:
+   rows.extend([[('🧩 مدیریت سرویس‌ها','admin:services')],
+    [('🌐 مشاهده Inboundهای پنل','admin:inbounds'),('🧪 Inbound اکانت تست','admin:trialinbound')],
+    [('🔗 مدیریت چند اتصال VPN-UI','admin:vpnui_panels')]])
+  rows.extend([[('🧩 مدیریت اتصال‌های پنل بومی','admin:nativepanels')],
+   [('💬 متن خوش‌آمدگویی','admin:welcome')],[('➕ قیمت افزایش حجم','admin:topupprice')],
+   [('🎨 شخصی‌سازی برند','admin:branding')],[('💳 تنظیمات پرداخت','admin:payment')],
+   [('📋 سفارش‌های در انتظار','admin:orders'),('👥 کاربران','admin:users')],
+   [('🧾 مدیریت حساب‌های VPN','admin:accounts')],
+   [('📊 گزارش فروش','admin:stats'),('💾 پشتیبان دیتابیس','admin:backup')],
+   [('📢 پیام همگانی','admin:broadcast')],[('🏢 مدیریت نمایندگان','admin:representatives')],
+   [('📑 پلن‌های قرارداد نمایندگی','admin:repcontracts')],[('💸 درخواست‌های تسویه','admin:settlements')],
+   [('👨‍💻 اپراتورها','admin:staff')],[('👤 CRM مشتریان','tgadmin:crm'),('🎟 تخفیف‌ها','tgadmin:promotions')],
+   [('🎧 تیکت‌های پشتیبانی','tgadmin:support:open')],
+   [('📊 گزارش‌های مالی','tgfinance:reports'),('💰 حسابداری','tgfinance:home')],
+   [('🖥 وضعیت سیستم','tgops:health')],
+   [('🔁 تمدید هوشمند','tgops:renewals'),('🤖 اتوماسیون فروش','tgops:automation')]])
+  return kb(rows)
  @dp.callback_query(F.data.startswith('admin:'))
  async def admin_menu(c:CallbackQuery,state):
   if not admin(c.from_user.id): return await c.answer('دسترسی ندارید.',show_alert=True)
