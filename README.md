@@ -1,44 +1,63 @@
 # Multi-Bot
 
-**Multi-Bot** is a standalone Telegram sales and management bot with a companion web admin panel and a pluggable VPN-panel integration layer.
+**Multi-Bot** is a standalone Telegram sales and management bot with a companion web admin panel and a multi-provider VPN-panel integration layer.
 
-## Included foundation
+## Included application
 
-This repository carries forward the existing AminUI sales-bot foundation: Telegram bot workflows, web admin, representatives/resellers, seller-specific pricing, plans, orders, renewals, customer-selectable traffic top-ups, payment workflows, accounting, backup/restore, security controls, and automated tests. The original source repository remains separate and is not modified by this project.
+The project retains the sales-bot foundation: Telegram customer/admin workflows, web administration, representatives/resellers, seller-specific pricing and catalogs, orders, renewals, customer-selected traffic top-ups, payment workflows, accounting, backups, security controls and automated tests. It is developed independently; the original `aminui-sales-bot` repository and its live services are not modified.
 
 ## Panel integrations
 
-Currently enabled drivers:
+### X-UI-compatible drivers
+- VPN-UI
+- Sanaei
+- 3X-UI
+- Alireza X-UI
 
-- VPN-UI (existing integration retained)
-- Sanaei (X-UI-compatible API driver)
-- 3X-UI (X-UI-compatible API driver)
-- Alireza X-UI (X-UI-compatible API driver)
+These share an X-UI compatibility layer. Forks and versions can differ; support for a driver name is not a guarantee that every fork/version exposes identical behavior.
 
-PasarGuard and Marzban have separate native REST drivers with per-instance encrypted credentials, explicit plan mapping, account creation, subscription delivery, usage, top-up, same-quota renewal and enable/disable/delete operations. Native connections can be registered/edited in the web admin under **پنل‌های بومی**; Telegram admin can list them, toggle them and test API authentication. Both drivers are API-contract tested but **not production-ready until staged against the exact real panel versions**. Telegram and web order approval share the same backend lifecycle; representative orders mapped to a manager-owned native instance are rejected. Marzneshin, Hiddify Manager, Remnawave, S-UI, Rebecca, WGDashboard, MikroTik and IBSng remain planned. See [Multi-panel architecture](docs/MULTI_PANEL.md) for exact limits and configuration.
+### Native API drivers
+- PasarGuard
+- Marzban
+- Marzneshin
+- Remnawave
 
-> X-UI forks can differ by version and configuration. A shared API driver is a compatibility starting point, not a guarantee that every fork/version supports every operation. Test on a staging panel before production.
+Each Native connection has its own immutable instance ID, encrypted credentials and explicit plan mapping. Native account ownership is stored against the exact provider instance; provisioning, renewal, top-up, usage and account actions must not silently fall back to another provider. Native drivers have mocked API-contract and lifecycle tests, but **are not production-ready until staged against the exact real panel versions**.
 
-## Quick install
+S-UI, Hiddify Manager, Rebecca, WGDashboard, MikroTik RouterOS and IBSng are not implemented and are not offered as working drivers.
 
-Ubuntu/Debian, as root:
+See [Multi-panel architecture](docs/MULTI_PANEL.md) for routing rules and provider-specific limitations.
+
+## Multi-panel installation
+
+Ubuntu/Debian, run as root:
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/amiinnoriizade-lang/multi-bot-amin/main/bootstrap.sh)
 ```
 
-The interactive installer configures the bot token, admin Telegram IDs, selected panel driver, panel URL and credentials, encryption key, and systemd service. The web admin installer then configures the web login and reverse proxy.
+The installer supports:
+- One initial X-UI-compatible driver plus any combination of Native drivers.
+- Native-only installation without requiring an X-UI endpoint.
+- `all` to select all implemented Native drivers and then choose an optional X-UI-compatible default.
+- Separate endpoint and API credentials for every selected Native instance. Credentials are encrypted in the local registry; plan mappings must be completed in Web Admin before sales are routed to those instances.
 
-## Versioning
+Multiple X-UI-compatible connections can be registered after installation. The initial installer currently chooses one X-UI-compatible default because the legacy router must retain exact provider-qualified Inbound identity.
 
-The project uses semantic versioning. The current bootstrap version is recorded in [VERSION](VERSION), and release notes are kept in [CHANGELOG.md](CHANGELOG.md).
+The installer then configures the Telegram bot and systemd service and invokes the web-admin installer. The web installer accepts administrator usernames/passwords without an artificial length limit; blank values are generated securely. Protect the terminal output containing the generated login details.
 
-## Security
+## Native-only limitations
 
-- Keep `.env` private and backed up securely.
-- Never commit bot tokens, panel credentials, encryption keys, database files or backups.
+Native-only mode hides X-UI-only menu actions and fails closed when an operation requires an X-UI endpoint. It must not be interpreted as proof that every legacy workflow has Native parity. Native-only sales, account lifecycle, representative workflows, backup/restore and upgrades still require the release-gate audit described in the architecture guide. Native provider staging is also required before production use.
+
+## Versioning and security
+
+The current release is recorded in [VERSION](VERSION); changes are listed in [CHANGELOG.md](CHANGELOG.md). Semantic versions are bumped for releases.
+
+- Keep `.env`, the SQLite database, backups, bot tokens, panel credentials and encryption keys private.
 - Keep TLS verification enabled.
-- Do not use a planned panel driver in production; the driver factory rejects unsupported drivers instead of pretending success.
+- Never expose raw provider payloads or subscription secrets in logs or admin summaries.
+- Do not retry an uncertain remote mutation blindly; inspect the exact provider instance and reconcile only after checking the actual provider-side state.
 
 ## License
 
