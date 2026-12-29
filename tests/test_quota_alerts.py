@@ -57,7 +57,7 @@ class TestQuotaAlerts(unittest.IsolatedAsyncioTestCase):
         async def sender(uid,message,account_id,threshold):
             sent.append(threshold)
         with patch("app.native_panels.build_native_panel_adapter",
-                   return_value=(None,client,adapter)) as build, \\
+                   return_value=(None,client,adapter)) as build, \
              patch("app.panel_status.normalize_native_account_status",
                    return_value={"used_bytes":10*1024**3}):
             result=await run_quota_alert_cycle(
