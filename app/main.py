@@ -3769,7 +3769,8 @@ async def main():
      await bot.send_message(uid,escape(message),reply_markup=kb([[('🔄 تمدید',f'renew:{account_id}'),('➕ افزایش حجم',f'topup:{account_id}')]]))
     result=await run_quota_alert_cycle(
      cfg.database_path,quota_panel,
-     send_quota_alert,thresholds=thresholds or (80,95,100)
+     send_quota_alert,thresholds=thresholds or (80,95,100),
+     encryption_key=cfg.encryption_key
     )
     if result.get('sent') or result.get('failed'):
      logging.info('quota alert cycle: %s',result)
