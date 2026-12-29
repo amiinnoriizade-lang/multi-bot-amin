@@ -1113,9 +1113,30 @@ def representative_plans_page():
         inbound_error = str(exc)[:180]
     else:
         inbound_error = ""
+    native_instances = list_representative_native_panel_instances(dbpath(), _rep_id())
+    native_route_options = []
+    native_protocols = set()
+    for instance in native_instances:
+        if not instance["enabled"]:
+            continue
+        for provider_code, mapping in (instance.get("plan_map") or {}).items():
+            if not isinstance(mapping, dict):
+                continue
+            try:
+                native_protocol = normalize_protocol(mapping.get("protocol"))
+            except Exception:
+                continue
+            if native_protocol not in SUPPORTED_PROTOCOLS:
+                continue
+            native_protocols.add(native_protocol)
+            route_value = str(instance["instance_id"]) + "|" + str(provider_code)
+            native_route_options.append(
+                f'<option value="{escape(route_value, quote=True)}" data-protocol="{escape(native_protocol, quote=True)}">'
+                f'{escape(instance["name"])} · {escape(instance["panel_type"])} · {escape(str(provider_code))} · {escape(protocol_display_label(native_protocol))}</option>'
+            )
     choices = []
     active_choices = 0
-    available_protocols = set()
+    available_protocols = set(native_protocols)
     for item in live:
         try: iid = int(item.get("id"))
         except (TypeError, ValueError): continue
@@ -1139,7 +1160,8 @@ def representative_plans_page():
         f'<input type="hidden" name="_csrf" value="{token()}">'
         '<div><label>نام پلن</label><input class="field" name="name" maxlength="80" placeholder="مثلاً v2ray-50gig" required></div>'
         '<div><label>پروتکل</label><select class="field" name="protocol" id="rep-protocol" required>' + protocol_options + '</select></div>' +
-        '<div class="wide"><label>سرور / Inbound</label><select class="field" name="inbound_id" id="rep-inbound" required>' + inbound_options + '</select><small>فهرست دقیقاً از Inboundهای حساب متصل شما خوانده می‌شود.</small></div>' +
+        '<div class="wide"><label>سرور / Inbound برای فروش X-UI</label><select class="field" name="inbound_id" id="rep-inbound">' + inbound_options + '</select><small>برای پلن Native، اتصال و پلن ارائه‌دهنده را در فهرست بعدی انتخاب کنید؛ Inbound در آن حالت استفاده نمی‌شود.</small></div>' +
+        '<div class="wide"><label>اتصال Native و پلن ارائه‌دهنده (اختیاری)</label><select class="field" name="native_route" id="rep-native-route"><option value="">فروش از Inbound انتخاب‌شدهٔ X-UI</option>' + (native_route_options.join("") || '') + '</select></div>' +
         '<div class="wide"><label>نوع پلن</label><div style="display:flex;gap:12px;flex-wrap:wrap"><label class="glass" style="padding:12px;flex:1"><input type="radio" name="pricing_mode" value="fixed" checked> پلن ثابت</label><label class="glass" style="padding:12px;flex:1"><input type="radio" name="pricing_mode" value="per_gb"> پلن حجمی (انتخاب حجم توسط مشتری)</label></div></div>'
         '<div id="rep-fixed-fields"><label>حجم پلن (GB؛ صفر = نامحدود)</label><input class="field" type="number" name="volume_gb" min="0" max="10000" value="50"></div>'
         '<div id="rep-volume-fields" style="display:none"><label>حداقل حجم (GB)</label><input class="field" type="number" name="min_gb" min="1" max="10000" value="10"></div>'
@@ -1147,8 +1169,8 @@ def representative_plans_page():
         '<div><label>مدت اعتبار (ماه)</label><input class="field" type="number" name="months" min="1" max="120" value="1" required></div>'
         '<div><label id="rep-price-label">قیمت کل پلن (تومان)</label><input class="field" type="number" name="price" min="1" max="1000000000000" placeholder="مثلاً 250000" required></div>'
         '<div class="wide"><label>توضیحات پلن (اختیاری)</label><textarea class="field" name="description" maxlength="500" placeholder="مثلاً مخصوص اندروید و روتر"></textarea><label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" name="show_description" value="1" checked> نمایش توضیحات به مشتری</label></div>'
-        '<div class="wide"><button class="btn" ' + ('disabled' if not active_choices else '') + '>ساخت پلن</button></div></form>'
-        '<script>(function(){const f=document.getElementById("rep-plan-form");if(!f)return;const radios=f.querySelectorAll("input[name=pricing_mode]");const fixed=document.getElementById("rep-fixed-fields"),min=document.getElementById("rep-volume-fields"),max=document.getElementById("rep-volume-max"),label=document.getElementById("rep-price-label");function sync(){const v=f.querySelector("input[name=pricing_mode]:checked").value;const volume=v==="per_gb";fixed.style.display=volume?"none":"block";min.style.display=max.style.display=volume?"block":"none";f.elements.min_gb.required=volume;f.elements.max_gb.required=volume;f.elements.volume_gb.required=!volume;label.textContent=volume?"قیمت هر گیگابایت برای هر ماه (تومان)":"قیمت کل پلن (تومان)";}radios.forEach(x=>x.addEventListener("change",sync));sync();const proto=document.getElementById("rep-protocol"),inbound=document.getElementById("rep-inbound");function filter(){let first=null;Array.from(inbound.options).forEach(o=>{const show=o.dataset.protocol===proto.value;o.hidden=!show;if(show&&!o.disabled&&first===null)first=o;});inbound.value=first?first.value:"";}proto.addEventListener("change",filter);filter();})();</script>'
+        '<div class="wide"><button class="btn" ' + ('disabled' if not (active_choices or native_route_options) else '') + '>ساخت پلن</button></div></form>'
+        '<script>(function(){const f=document.getElementById("rep-plan-form");if(!f)return;const radios=f.querySelectorAll("input[name=pricing_mode]");const fixed=document.getElementById("rep-fixed-fields"),min=document.getElementById("rep-volume-fields"),max=document.getElementById("rep-volume-max"),label=document.getElementById("rep-price-label");function sync(){const v=f.querySelector("input[name=pricing_mode]:checked").value;const volume=v==="per_gb";fixed.style.display=volume?"none":"block";min.style.display=max.style.display=volume?"block":"none";f.elements.min_gb.required=volume;f.elements.max_gb.required=volume;f.elements.volume_gb.required=!volume;label.textContent=volume?"قیمت هر گیگابایت برای هر ماه (تومان)":"قیمت کل پلن (تومان)";}radios.forEach(x=>x.addEventListener("change",sync));sync();const proto=document.getElementById("rep-protocol"),inbound=document.getElementById("rep-inbound");function filter(){let first=null;Array.from(inbound.options).forEach(o=>{const show=!o.dataset.protocol||o.dataset.protocol===proto.value;o.hidden=!show;if(show&&!o.disabled&&first===null&&o.value)first=o;});if(!inbound.value||inbound.selectedOptions[0]?.hidden)inbound.value=first?first.value:"";}proto.addEventListener("change",filter);filter();})();</script>'
         '</section><section class="glass panel"><h3>پلن‌های ساخته‌شده</h3><div style="overflow-x:auto"><table><tr><th>نام</th><th>پروتکل</th><th>حجم</th><th>مدت</th><th>قیمت</th><th>وضعیت</th><th>عملیات</th></tr>'
     )
     for row in rows:
