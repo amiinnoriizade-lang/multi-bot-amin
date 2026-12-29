@@ -1,3 +1,14 @@
+## [0.13.7] - 2026-12-29
+
+### Fixed
+- Native-only Telegram menus now hide X-UI-only service, Inbound, trial, and multi-X-UI controls; customer trial entry is hidden when no X-UI panel exists.
+- System health no longer reports a false VPN-UI outage for a native-only installation.
+- Quota alerts now resolve Native accounts through their immutable `panel_account_links` identity and read usage from the exact provider user. Missing usage data fails closed; X-UI fallback is not attempted for a Native-linked account.
+- The quota alert worker receives the configured encryption key explicitly for Native adapter construction.
+
+### Validation
+- GitHub Actions validation for these changes is pending. Unit coverage includes Native quota lookup through the exact linked instance; real-provider staging and the complete Native-only lifecycle audit remain outstanding.
+
 ## [0.13.6] - 2026-12-29
 
 ### Fixed
