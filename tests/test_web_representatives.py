@@ -917,6 +917,35 @@ class TestRepresentativeWebIsolation(unittest.TestCase):
         self.assertEqual(active, 0)
 
 
+    def test_admin_can_assign_and_unassign_native_panel_for_representative(self):
+        from cryptography.fernet import Fernet
+        from app.native_panels import (
+            list_representative_native_panel_instances, save_native_panel_instance,
+        )
+        key = Fernet.generate_key().decode()
+        save_native_panel_instance(
+            self.path, key, instance_id="rep-node-a", name="Representative Node A",
+            panel_type="pasarguard", base_url="https://rep-node-a.example",
+            username="api-user", password="secret",
+            plan_map={"native-vless": {"protocol":"vless","group_ids":[1],
+                                      "proxy_settings":{"vless":{}}}},
+        )
+        self._login_as_admin()
+        assigned = self.client.post(
+            f"/representatives/{self.rep_a}/native-panel-link",
+            data={"_csrf":"test-csrf","action":"assign","instance_id":"rep-node-a"},
+        )
+        self.assertEqual(assigned.status_code, 302)
+        rows = list_representative_native_panel_instances(self.path, self.rep_a)
+        self.assertEqual([row["instance_id"] for row in rows], ["rep-node-a"])
+        removed = self.client.post(
+            f"/representatives/{self.rep_a}/native-panel-link",
+            data={"_csrf":"test-csrf","action":"remove","instance_id":"rep-node-a"},
+        )
+        self.assertEqual(removed.status_code, 302)
+        self.assertEqual(list_representative_native_panel_instances(self.path, self.rep_a), [])
+
+
     def test_legacy_representative_plan_rebuild_preserves_native_routing(self):
         from app.resellers import ensure_schema
         with sqlite3.connect(self.path) as conn:
