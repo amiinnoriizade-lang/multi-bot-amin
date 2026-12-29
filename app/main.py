@@ -10,7 +10,8 @@ from html import escape
 from .config import load_config
 from .panel_accounts import get_panel_account_link
 from .native_panels import (build_native_panel_adapter, list_native_panel_instances, set_native_panel_instance_enabled,
-    list_representative_native_panel_instances, list_representative_native_plan_choices)
+    list_representative_native_panel_instances, list_representative_native_plan_choices,
+    assign_native_panel_instance_to_representative, unassign_native_panel_instance_from_representative)
 from .db import *
 from .traffic_topups import create_topup_order, topup_price_per_gb
 from .vpnui import VPNUIError
@@ -1702,9 +1703,50 @@ async def main():
   if action=='representatives':
    reps=await asyncio.to_thread(representative_list,cfg.database_path); buttons=[]
    for r in reps:
-    buttons.append([(f"{'🟢' if r['active'] else '🔴'} {r['display_name']} | {r['telegram_id'] or 'بدون اتصال'}",f"admin:replink:{r['id']}"),("💾 اعتبار VPN-UI",f"admin:repbalance:{r['id']}"),("🎨 برند",f"admin:repbrand:{r['id']}")])
+    buttons.append([(f"{'🟢' if r['active'] else '🔴'} {r['display_name']} | {r['telegram_id'] or 'بدون اتصال'}",f"admin:replink:{r['id']}"),("🧩 پنل‌های Native",f"admin:repnative:{r['id']}"),("💾 اعتبار VPN-UI",f"admin:repbalance:{r['id']}"),("🎨 برند",f"admin:repbrand:{r['id']}")])
    buttons.append([('⬅️ بازگشت','admin:home')])
    return await c.message.answer('برای مشاهده مصرف و مانده اعتبار، دکمه «اعتبار VPN-UI» مقابل نماینده را بزنید؛ برای اتصال تلگرام، نام نماینده را انتخاب کنید:',reply_markup=kb(buttons))
+  if action.startswith('repnative:'):
+   try:
+    rid=int(action.split(':',1)[1])
+    async with connect(cfg.database_path) as db:
+     rep_row=await (await db.execute("SELECT display_name,active FROM representatives WHERE id=?",(rid,))).fetchone()
+    if not rep_row: raise ValueError('نماینده پیدا نشد.')
+    assigned=list_representative_native_panel_instances(cfg.database_path,rid)
+    assigned_ids={x['instance_id'] for x in assigned}
+    all_instances=list_native_panel_instances(cfg.database_path)
+    buttons=[]
+    for item in all_instances:
+     if not item['enabled']: continue
+     linked=item['instance_id'] in assigned_ids
+     status='✅ تخصیص‌یافته' if linked else '➕ تخصیص'
+     buttons.append([(f"{status} · {item['name']} · {item['panel_type']}"[:60],
+       f"admin:repnative{'del' if linked else 'add'}:{rid}:{item['id']}")])
+    buttons.append([('⬅️ بازگشت به نمایندگان','admin:representatives')])
+    summary='، '.join(escape(x['name']) for x in assigned if x['enabled']) or 'هیچ اتصال فعالی تخصیص ندارد'
+    return await c.message.answer(
+     f"🧩 <b>پنل‌های Native نماینده {escape(rep_row['display_name'])}</b>\\n"
+     f"وضعیت نماینده: {'فعال' if rep_row['active'] else 'غیرفعال'}\\n"
+     f"تخصیص‌های فعلی: {summary}\\n\\n"
+     "برای اعطای دسترسی، اتصال فعال را انتخاب کنید؛ برای لغو دسترسی، روی اتصال تخصیص‌یافته بزنید.",
+     reply_markup=kb(buttons))
+   except Exception as exc:
+    return await c.message.answer('خواندن تخصیص‌های Native ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('repnativeadd:') or action.startswith('repnativedel:'):
+   try:
+    operation,rid_raw,row_raw=action.split(':',2)
+    rid=int(rid_raw); row_id=int(row_raw)
+    instance=next((x for x in list_native_panel_instances(cfg.database_path) if int(x['id'])==row_id),None)
+    if instance is None: raise ValueError('اتصال Native پیدا نشد.')
+    if operation=='repnativeadd':
+     changed=assign_native_panel_instance_to_representative(cfg.database_path,rid,instance['instance_id'])
+     message='اتصال Native با موفقیت به نماینده تخصیص داده شد.' if changed else 'این اتصال از قبل به نماینده تخصیص دارد.'
+    else:
+     changed=unassign_native_panel_instance_from_representative(cfg.database_path,rid,instance['instance_id'])
+     message='دسترسی اتصال Native از نماینده لغو شد.' if changed else 'این تخصیص از قبل وجود نداشت.'
+    return await c.message.answer(message,reply_markup=kb([[('🧩 بازگشت به تخصیص‌های نماینده',f'admin:repnative:{rid}')],[('👥 فهرست نمایندگان','admin:representatives')]]))
+   except Exception as exc:
+    return await c.message.answer('تغییر تخصیص Native انجام نشد: '+escape(str(exc)[:200]))
   if action.startswith('repbalance:'):
    if not admin(c.from_user.id): return await c.answer('فقط مدیر کل دسترسی دارد.',show_alert=True)
    try: rid=int(action.split(':',1)[1])
