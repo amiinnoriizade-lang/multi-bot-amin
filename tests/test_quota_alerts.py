@@ -43,9 +43,10 @@ class TestQuotaAlerts(unittest.IsolatedAsyncioTestCase):
             panel_instance_id="native-east", provider_user_id="provider-77",
             provider_username="quota-user",
         )
+        provider_ids=[]
         class NativeAdapter:
             async def get_user(self, provider_user_id):
-                self.assertEqual(provider_user_id, "provider-77")
+                provider_ids.append(provider_user_id)
                 return {"username": "quota-user"}
         class NativeClient:
             async def close(self):
@@ -64,6 +65,7 @@ class TestQuotaAlerts(unittest.IsolatedAsyncioTestCase):
                 sender,(80,95,100),encryption_key="test-key",
             )
         build.assert_called_once_with(self.path,"test-key","native-east")
+        self.assertEqual(provider_ids,["provider-77"])
         self.assertEqual(result["sent"],3)
         self.assertEqual(sent,[80,95,100])
 
