@@ -1,3 +1,25 @@
+## [0.13.12] - 2026-12-29
+
+### Added
+- Added an explicit Native panel assignment registry so each representative can be granted access only to selected enabled Native instances.
+- Added administrator controls to assign or revoke Native panel instances per representative.
+- Representative plan creation now supports provider-plan mappings from the representative's assigned Native instances alongside existing X-UI Inbound plans.
+- Native representative plan editing and customer catalog data retain the exact provider instance and provider plan code.
+
+### Fixed
+- Native representative sales now validate ownership of the exact assigned instance before creating an order and again before payment approval/provisioning.
+- Native provisioning now passes the provider's mapped plan key to the Native adapter instead of the local representative catalog ID.
+- Representative Native renewals validate that the account, representative, assigned instance, provider plan mapping, and protocol all match.
+- Native representative top-up orders now snapshot the exact account instance and require that instance to remain assigned and enabled.
+- Both representative schema migration paths preserve panel ID, Native instance ID, provider plan code, and plan ordering when rebuilding legacy tables.
+
+### Tests
+- Added coverage for Native instance assignment isolation, representative Native plan creation, Native order and renewal routing, Native top-up instance pinning, and legacy migration preservation.
+
+### Limitations
+- Native representative operations still require a real provider staging run for each supported driver/version before being considered production-ready.
+- Telegram-side representative plan creation/administration parity and full failure-reconciliation testing remain outstanding.
+
 ## [0.13.11] - 2026-12-29
 
 ### Fixed
