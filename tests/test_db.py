@@ -85,6 +85,24 @@ class TestDB(unittest.TestCase):
     order=await (await db.execute("SELECT representative_id,native_panel_instance_id,native_plan_code,representative_plan_id FROM orders WHERE id=?",(oid,))).fetchone()
    self.assertEqual((order['representative_id'],order['native_panel_instance_id'],order['native_plan_code'],order['representative_plan_id']),
     (rid,'rep-native-node','native-vless',1))
+   async with connect(f) as db:
+    await db.execute("""INSERT INTO accounts
+     (telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,volume_gb,
+      expiry_ms,status,transport,representative_id,panel_id)
+     VALUES(9901,'native-sale-user','vless',0,'provider-1','enc','native-sale-user@invalid',
+      5,1900000000000,'active','udp',?,NULL)""",(rid,))
+    await db.execute("""INSERT INTO panel_account_links
+     (account_id,panel_type,panel_instance_id,provider_user_id,provider_username,subscription_url)
+     VALUES(1,'pasarguard','rep-native-node','provider-1','native-sale-user','https://sub.example/provider-1')""")
+    await db.commit()
+   renewal_id,_=await __import__('app.db',fromlist=['add_representative_renewal_order']).add_representative_renewal_order(
+    f,9901,1,1)
+   async with connect(f) as db:
+    renewal=await (await db.execute("""SELECT native_panel_instance_id,native_plan_code,
+     renewal_account_id,representative_id FROM orders WHERE id=?""",(renewal_id,))).fetchone()
+   self.assertEqual((renewal['native_panel_instance_id'],renewal['native_plan_code'],
+    renewal['renewal_account_id'],renewal['representative_id']),
+    ('rep-native-node','native-vless',1,rid))
    os.unlink(f)
   asyncio.run(go())
 
