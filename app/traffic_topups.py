@@ -63,6 +63,19 @@ async def create_topup_order(path, telegram_id, account_id, gigabytes):
         if rep_id is not None:
             if account["customer_representative_id"] is None or int(account["customer_representative_id"]) != int(rep_id):
                 raise ValueError("مالکیت مشتری و اکانت با نمایندگی یکسان نیست.")
+        native_link = await (await db.execute(
+            "SELECT panel_type,panel_instance_id FROM panel_account_links WHERE account_id=?",
+            (int(account_id),),
+        )).fetchone()
+        native_instance_id = str(native_link["panel_instance_id"]) if native_link else None
+        if native_link and rep_id is not None:
+            assignment = await (await db.execute("""
+                SELECT n.enabled FROM representative_native_panel_links l
+                JOIN native_panel_instances n ON n.instance_id=l.panel_instance_id
+                WHERE l.representative_id=? AND l.panel_instance_id=?
+            """, (int(rep_id), native_instance_id))).fetchone()
+            if not assignment or not assignment["enabled"]:
+                raise ValueError("اتصال Native این حساب به نماینده تخصیص داده نشده یا غیرفعال است.")
         price = await topup_price_per_gb(path, int(rep_id) if rep_id is not None else None)
         total = gb * price
         if total <= 0 or total > 2**63 - 1:
@@ -75,13 +88,13 @@ async def create_topup_order(path, telegram_id, account_id, gigabytes):
             )
         cur = await db.execute(
             """INSERT INTO orders
-            (telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,
-             amount,base_amount,renewal_account_id,transport,representative_id,
+            (telegram_id,plan_code,username,protocol,inbound_id,panel_id,native_panel_instance_id,
+             volume_gb,months,amount,base_amount,renewal_account_id,transport,representative_id,
              order_type,topup_gb,price_per_gb)
-            VALUES(?,?,?,?,?,?,0,?,?,?,?,?,'topup',?,?)""",
+            VALUES(?,?,?,?,?,?,?, ?,0,?,?,?,?,?,'topup',?,?)""",
             (int(telegram_id), "traffic-topup", account["username"], account["protocol"],
-             int(account["inbound_id"]), gb, total, total, int(account_id),
-             account["transport"], rep_id, gb, price),
+             int(account["inbound_id"]), account["panel_id"], native_instance_id,
+             gb, total, total, int(account_id), account["transport"], rep_id, gb, price),
         )
         order_id = int(cur.lastrowid)
         await db.commit()
