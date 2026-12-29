@@ -1427,17 +1427,23 @@ def _schedule_restore_restart():
 @bp.get("/backup")
 @auth
 def database_backup():
-    from .backup_restore import build_archive
+    from .backup_restore import build_archive, environment_is_native_only
     _audit("backup.create","full migration backup requested")
-    client=_panel_client()
-    async def fetch():
-        try:
-            return await client.list_inbounds()
-        finally:
-            await client.close()
     try:
-        inbounds=asyncio.run(fetch())
-        data=build_archive(dbpath(),Path(__file__).resolve().parent.parent/".env",inbounds)
+        env_path=Path(__file__).resolve().parent.parent/".env"
+        env_data=env_path.read_bytes()
+        if environment_is_native_only(env_data):
+            # Native-only installations have no X-UI endpoint to query or export.
+            inbounds=[]
+        else:
+            client=_panel_client()
+            async def fetch():
+                try:
+                    return await client.list_inbounds()
+                finally:
+                    await client.close()
+            inbounds=asyncio.run(fetch())
+        data=build_archive(dbpath(),env_path,inbounds)
     except Exception as exc:
         app.logger.exception("full AMIN SALES backup failed")
         flash("ساخت بکاپ کامل ناموفق بود: "+str(exc)[:300])
@@ -1452,14 +1458,14 @@ def database_backup():
 def restore_page():
     body=(
         '<section class="glass panel"><h3>بازیابی کامل روی سرور جدید</h3>'
-        '<p>فایل ZIP ساخته‌شده از بخش بکاپ را انتخاب کن. دیتابیس فروش، تنظیمات محرمانه و Inboundها و کاربران VPN-UI بازیابی می‌شوند.</p>'
+        '<p>فایل ZIP ساخته‌شده از بخش بکاپ را انتخاب کن. دیتابیس، تنظیمات محرمانه و در صورت وجود Inboundهای VPN-UI بازیابی می‌شوند؛ نصب Native-only به پنل X-UI نیاز ندارد.</p>'
         '<form method="post" action="/restore" enctype="multipart/form-data">'
         f'<input type="hidden" name="_csrf" value="{token()}">'
-        '<div><label>فایل بکاپ کامل AMIN SALES</label>'
+        '<div><label>فایل بکاپ کامل Multi-Bot</label>'
         '<input class="field" type="file" name="backup_file" accept=".zip,application/zip" required></div>'
         '<p class="muted">برای جلوگیری از ساخت Inbound تکراری، پنل VPN-UI مقصد باید تازه نصب شده و فاقد Inbound باشد. آدرس و نام کاربری/رمز پنل VPN-UI سرور جدید حفظ می‌شود.</p>'
         '<p class="muted">این عملیات اطلاعات فعلی دیتابیس و تنظیمات را جایگزین می‌کند. پیش از اجرا از اطلاعات فعلی بکاپ ایمنی گرفته می‌شود؛ سرویس ربات و وب‌پنل پس از بازیابی خودکار راه‌اندازی مجدد می‌شوند.</p>'
-        '<p class="muted">فایل بکاپ شامل توکن ربات، کلید رمزنگاری، رمز پنل و اطلاعات اتصال مشتریان است؛ آن را مانند رمز root محرمانه نگه دار.</p>'
+        '<p class="muted">فایل بکاپ شامل توکن ربات، کلید رمزنگاری، اطلاعات اتصال پنل‌ها و داده‌های مشتریان است؛ آن را مانند رمز root محرمانه نگه دار.</p>'
         '<button class="btn" type="submit" onclick="return confirm(&quot;تمام اطلاعات فعلی با نسخه داخل بکاپ جایگزین شود؟&quot;)">بازیابی کامل اطلاعات</button>'
         '</form></section>'
     )
@@ -1471,7 +1477,8 @@ def restore_page():
 def restore_upload():
     check()
     from .backup_restore import (
-        read_archive,prepare_environment,remap_inbound_ids,atomic_install,BackupError
+        read_archive,prepare_environment,remap_inbound_ids,atomic_install,
+        environment_is_native_only,BackupError
     )
     import tempfile
     import subprocess
@@ -1491,8 +1498,9 @@ def restore_upload():
             "VPNUI_BASE_URL","VPNUI_USERNAME","VPNUI_PASSWORD","VPNUI_VERIFY_TLS",
             "VPN_PUBLIC_HOST","DATABASE_PATH"
         )}
-        if not all(current_env.get(k) for k in ("VPNUI_BASE_URL","VPNUI_USERNAME","VPNUI_PASSWORD")):
-            raise BackupError("اطلاعات اتصال پنل VPN-UI سرور جدید در .env کامل نیست؛ ابتدا VPNUI_BASE_URL و نام کاربری و رمز پنل مقصد را تنظیم کن.")
+        backup_native_only=environment_is_native_only(bundle["env"])
+        if not backup_native_only and not all(current_env.get(k) for k in ("VPNUI_BASE_URL","VPNUI_USERNAME","VPNUI_PASSWORD")):
+            raise BackupError("این بکاپ شامل پیکربندی X-UI است؛ ابتدا آدرس، نام کاربری و رمز پنل VPN-UI مقصد را در .env تنظیم کن. برای بکاپ Native-only نیازی به این اتصال نیست.")
         # Pause Telegram sales before importing clients or replacing the SQLite file.
         if Path("/run/systemd/system").exists():
             active=subprocess.run(
