@@ -178,6 +178,8 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)),
             protocol TEXT NOT NULL,
             inbound_id INTEGER NOT NULL,
+            native_panel_instance_id TEXT,
+            native_plan_code TEXT,
             volume_gb INTEGER NOT NULL CHECK(volume_gb >= 0),
             months INTEGER NOT NULL CHECK(months BETWEEN 1 AND 120),
             min_gb INTEGER NOT NULL DEFAULT 1 CHECK(min_gb >= 1),
@@ -229,6 +231,14 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_rep_plans_catalog
         ON representative_plans(representative_id,enabled,id)
     """)
+    # A legacy table may be rebuilt above to widen its max_gb CHECK constraint.
+    # Re-add Native identity after that rebuild so the migration never drops it.
+    plan_columns = {row[1] for row in conn.execute(
+        "PRAGMA table_info(representative_plans)"
+    ).fetchall()}
+    for column in ("native_panel_instance_id", "native_plan_code"):
+        if column not in plan_columns:
+            conn.execute("ALTER TABLE representative_plans ADD COLUMN %s TEXT" % column)
     order_columns = {row[1] for row in conn.execute(
         "PRAGMA table_info(orders)"
     ).fetchall()}
