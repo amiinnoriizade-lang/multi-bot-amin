@@ -221,6 +221,71 @@ async def finish_panel_operation(
 
 
 
+async def reconcile_panel_operation_not_applied(
+    path: str,
+    operation_id: int,
+    *,
+    actor: str,
+    note: str,
+) -> bool:
+    """Resolve an unknown operation only after an operator confirms no remote mutation.
+
+    This does not call the provider and never guesses from a timeout. For a
+    create operation it returns the paid order to review only after the
+    operation journal is atomically marked failed, allowing a controlled retry.
+    """
+    actor = str(actor or "").strip()
+    note = str(note or "").strip()
+    if not actor or len(actor) > 128:
+        raise ValueError("A valid reconciliation actor is required.")
+    if len(note) < 12 or len(note) > 1000:
+        raise ValueError("Reconciliation note must be between 12 and 1000 characters.")
+    from .db import connect
+    async with connect(path) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        row = await (await db.execute(
+            "SELECT id,order_id,operation_type,status FROM panel_operations WHERE id=?",
+            (int(operation_id),),
+        )).fetchone()
+        if row is None:
+            await db.rollback()
+            raise ValueError("Panel operation was not found.")
+        if row["status"] != "unknown":
+            await db.rollback()
+            raise ValueError("Only an unknown operation can be reconciled as not applied.")
+        if row["operation_type"] == "create":
+            order = await (await db.execute(
+                "SELECT status FROM orders WHERE id=?", (int(row["order_id"]),)
+            )).fetchone()
+            if order is None or order["status"] != "provisioning_unknown":
+                await db.rollback()
+                raise ValueError("Create order is not in the expected unknown state.")
+        result = _json_dump({
+            "reconciliation": "provider_confirmed_not_applied",
+            "actor": actor,
+            "note": note,
+        })
+        cur = await db.execute("""
+            UPDATE panel_operations
+            SET status='failed',result_json=?,error=NULL,
+                updated_at=CURRENT_TIMESTAMP,completed_at=CURRENT_TIMESTAMP
+            WHERE id=? AND status='unknown'
+        """, (result, int(operation_id)))
+        if cur.rowcount != 1:
+            await db.rollback()
+            return False
+        if row["operation_type"] == "create":
+            order_cur = await db.execute("""
+                UPDATE orders SET status='review',error=NULL,updated_at=CURRENT_TIMESTAMP
+                WHERE id=? AND status='provisioning_unknown'
+            """, (int(row["order_id"]),))
+            if order_cur.rowcount != 1:
+                await db.rollback()
+                raise ValueError("Create order changed during reconciliation; no state was changed.")
+        await db.commit()
+        return True
+
+
 async def list_unresolved_panel_operations(
     path: str,
     *,
