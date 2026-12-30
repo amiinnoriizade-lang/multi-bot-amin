@@ -1,3 +1,14 @@
+## [0.13.13] - 2026-12-30
+
+### Fixed
+- Marzban renewals no longer force every account to `active`. An administrator-disabled user remains disabled; only a provider-reported `expired` user is reactivated by a successful renewal.
+
+### Tests
+- Added regression coverage for disabled, expired and already-active Marzban renewal states.
+
+### Validation
+- GitHub Actions validation for this release is pending. Native-provider real-panel staging remains a separate release gate.
+
 ## [0.13.12] - 2026-12-29
 
 ### Added
