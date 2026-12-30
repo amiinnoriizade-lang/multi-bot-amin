@@ -250,6 +250,18 @@ async def reconcile_panel_operation_not_applied(
         if row is None:
             await db.rollback()
             raise ValueError("Panel operation was not found.")
+        if row["status"] == "failed":
+            prior = await (await db.execute(
+                "SELECT result_json FROM panel_operations WHERE id=?", (int(operation_id),)
+            )).fetchone()
+            try:
+                prior_result = json.loads(prior["result_json"] or "{}") if prior else {}
+            except (TypeError, ValueError):
+                prior_result = {}
+            await db.rollback()
+            if prior_result.get("reconciliation") == "provider_confirmed_not_applied":
+                return False
+            raise ValueError("Only an unknown operation can be reconciled as not applied.")
         if row["status"] != "unknown":
             await db.rollback()
             raise ValueError("Only an unknown operation can be reconciled as not applied.")
