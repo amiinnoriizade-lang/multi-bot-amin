@@ -20,7 +20,8 @@
 
 ### Limitations
 - Native representative operations still require a real provider staging run for each supported driver/version before being considered production-ready.
-- Administrator assignment/revocation of Native instances is currently available in the web admin; matching Telegram administrator controls and full failure-reconciliation testing remain outstanding.
+- Administrator assignment/revocation of Native instances is available in both web admin and Telegram. The Telegram unknown-operation queue supports only audited confirmation that a provider mutation was not applied; automatic success reconciliation and retry are intentionally not provided.
+- Native provider staging against exact real panel versions remains mandatory; passing mocked/unit tests is not a production compatibility result.
 
 ## [0.13.11] - 2026-12-29
 
