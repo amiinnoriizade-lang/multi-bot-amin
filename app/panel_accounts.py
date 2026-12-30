@@ -265,13 +265,13 @@ async def reconcile_panel_operation_not_applied(
         if row["status"] != "unknown":
             await db.rollback()
             raise ValueError("Only an unknown operation can be reconciled as not applied.")
-        if row["operation_type"] == "create":
+        if row["order_id"] is not None:
             order = await (await db.execute(
                 "SELECT status FROM orders WHERE id=?", (int(row["order_id"]),)
             )).fetchone()
             if order is None or order["status"] != "provisioning_unknown":
                 await db.rollback()
-                raise ValueError("Create order is not in the expected unknown state.")
+                raise ValueError("Related order is not in the expected unknown state.")
         result = _json_dump({
             "reconciliation": "provider_confirmed_not_applied",
             "actor": actor,
@@ -286,14 +286,14 @@ async def reconcile_panel_operation_not_applied(
         if cur.rowcount != 1:
             await db.rollback()
             return False
-        if row["operation_type"] == "create":
+        if row["order_id"] is not None:
             order_cur = await db.execute("""
                 UPDATE orders SET status='review',error=NULL,updated_at=CURRENT_TIMESTAMP
                 WHERE id=? AND status='provisioning_unknown'
             """, (int(row["order_id"]),))
             if order_cur.rowcount != 1:
                 await db.rollback()
-                raise ValueError("Create order changed during reconciliation; no state was changed.")
+                raise ValueError("Related order changed during reconciliation; no state was changed.")
         await db.commit()
         return True
 
