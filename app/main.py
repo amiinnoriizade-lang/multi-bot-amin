@@ -8,7 +8,8 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from html import escape
 from .config import load_config
-from .panel_accounts import get_panel_account_link
+from .panel_accounts import (get_panel_account_link, list_unresolved_panel_operations,
+    reconcile_panel_operation_not_applied)
 from .native_panels import (build_native_panel_adapter, list_native_panel_instances, set_native_panel_instance_enabled,
     list_representative_native_panel_instances, list_representative_native_plan_choices,
     assign_native_panel_instance_to_representative, unassign_native_panel_instance_from_representative)
@@ -1453,6 +1454,7 @@ async def main():
    [('🎨 شخصی‌سازی برند','admin:branding')],[('💳 تنظیمات پرداخت','admin:payment')],
    [('📋 سفارش‌های در انتظار','admin:orders'),('👥 کاربران','admin:users')],
    [('🧾 مدیریت حساب‌های VPN','admin:accounts')],
+   [('⚠️ عملیات Native نیازمند تطبیق','admin:panelops')],
    [('📊 گزارش فروش','admin:stats'),('💾 پشتیبان دیتابیس','admin:backup')],
    [('📢 پیام همگانی','admin:broadcast')],[('🏢 مدیریت نمایندگان','admin:representatives')],
    [('📑 پلن‌های قرارداد نمایندگی','admin:repcontracts')],[('💸 درخواست‌های تسویه','admin:settlements')],
@@ -1607,6 +1609,57 @@ async def main():
    await state.update_data(topup_price_owner='admin')
    await state.set_state(Flow.topup_price)
    return await c.message.answer('قیمت هر گیگ افزایش حجم مشتریان مدیر را به تومان وارد کنید. قیمت فعلی: '+(f'{int(current):,}' if str(current).isdigit() else 'تنظیم نشده')+'\nبرای لغو /cancel بزنید.')
+  if action=='panelops':
+   try:
+    items=await list_unresolved_panel_operations(cfg.database_path,limit=100)
+    buttons=[]
+    for item in items:
+     username=item.get('account_username') or item.get('order_username') or 'بدون نام'
+     route=item.get('panel_instance_id') or item.get('panel_type') or 'پنل نامشخص'
+     buttons.append([(f"#{item['id']} · {item['operation_type']} · {username} · {route}"[:64],
+       f"admin:panelop:{item['id']}")])
+    buttons.append([('⬅️ بازگشت','admin:home')])
+    return await c.message.answer(
+     '⚠️ <b>عملیات پنل نیازمند تطبیق</b>\\n'
+     'این عملیات‌ها پس از timeout یا قطع ارتباط، نتیجه قطعی ندارند و تا بررسی دستی قفل می‌مانند. '
+     'هیچ‌کدام را بدون بررسی مستقیم پنل، ناموفق اعلام نکنید.\\n\\n'
+     +(f'تعداد موارد: {len(items)}' if items else 'عملیات حل‌نشده‌ای وجود ندارد.'),
+     reply_markup=kb(buttons))
+   except Exception as exc:
+    logging.exception('unresolved native operation listing failed')
+    return await c.message.answer('خواندن عملیات‌های نیازمند تطبیق ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('panelop:'):
+   try:
+    op_id=int(action.split(':',1)[1])
+    items=await list_unresolved_panel_operations(cfg.database_path,limit=500)
+    item=next((x for x in items if int(x['id'])==op_id),None)
+    if item is None: raise ValueError('عملیات پیدا نشد یا قبلاً تعیین تکلیف شده است.')
+    username=item.get('account_username') or item.get('order_username') or 'نامشخص'
+    details=(f"شناسه عملیات: #{op_id}\\nنوع: {escape(str(item['operation_type']))}\\n"
+      f"وضعیت: {escape(str(item['status']))}\\nنام کاربر: {escape(str(username))}\\n"
+      f"پنل: {escape(str(item.get('panel_type') or 'نامشخص'))}\\n"
+      f"شناسه اتصال: {escape(str(item.get('panel_instance_id') or 'نامشخص'))}\\n"
+      f"آخرین خطا: {escape(str(item.get('error') or 'ثبت نشده')[:500])}")
+    return await c.message.answer(
+     '⚠️ <b>بررسی دستی عملیات</b>\\n'+details+'\\n\\n'
+     'فقط اگر در پنل مقصد، نبودن حساب/تغییر را شخصاً تأیید کرده‌اید، گزینه زیر را بزنید. '
+     'اگر نتیجه مبهم است، این عملیات را باز بگذارید.',
+     reply_markup=kb([[('تأیید کردم در پنل هیچ تغییری انجام نشده',f'admin:panelopnotapplied:{op_id}')],
+                      [('⬅️ فهرست عملیات‌ها','admin:panelops')]]))
+   except Exception as exc:
+    return await c.message.answer('نمایش عملیات ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('panelopnotapplied:'):
+   try:
+    op_id=int(action.split(':',1)[1])
+    changed=await reconcile_panel_operation_not_applied(
+     cfg.database_path,op_id,actor=str(c.from_user.id),
+     note='Admin verified directly in the provider panel that this operation was not applied.')
+    if not changed: raise ValueError('عملیات تغییر نکرد؛ احتمالاً قبلاً تعیین تکلیف شده است.')
+    return await c.message.answer(
+     'تطبیق ثبت شد. عملیات در ژورنال ناموفق علامت خورد؛ اگر سفارش ساخت بود، به وضعیت بررسی برگشت و اکنون می‌توان پس از کنترل مجدد آن را دوباره پردازش کرد.',
+     reply_markup=kb([[('⚠️ سایر عملیات‌های نیازمند تطبیق','admin:panelops')],[('⚙️ مدیریت ربات','admin:home')]]))
+   except Exception as exc:
+    return await c.message.answer('ثبت تطبیق انجام نشد: '+escape(str(exc)[:220]))
   if action=='accounts':
    rows=await all_accounts(cfg.database_path); buttons=[]
    for a in rows:
