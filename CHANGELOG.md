@@ -1,3 +1,13 @@
+## [0.13.0] - 2026-12-30
+### Added
+- Persist Telegram numeric ID, username, first name and last name for every user who interacts with the bot.
+- Track first entry and last activity with a non-destructive migration that preserves existing users.
+- Add daily, 7-day and 30-day acquisition counts plus 24-hour and 30-day active-user metrics to the web CRM and Telegram admin menu.
+- Show user identity and last activity in customer search and the Telegram admin directory.
+### Safety
+- Activity recording is best-effort and does not interrupt purchase, payment or support workflows.
+- Only people who interact with the bot are counted; raw profile visits are not available through the Bot API.
+
 ## [0.12.1] - 2026-12-28
 ### Fixed
 - Require an exact provider user ID match during unresolved-operation inspection whenever the journal already records that ID; missing provider IDs now fail closed.
