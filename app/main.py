@@ -1656,7 +1656,7 @@ async def main():
      note='Admin verified directly in the provider panel that this operation was not applied.')
     if not changed: raise ValueError('عملیات تغییر نکرد؛ احتمالاً قبلاً تعیین تکلیف شده است.')
     return await c.message.answer(
-     'تطبیق ثبت شد. عملیات در ژورنال ناموفق علامت خورد؛ اگر سفارش ساخت بود، به وضعیت بررسی برگشت و اکنون می‌توان پس از کنترل مجدد آن را دوباره پردازش کرد.',
+     'تطبیق ثبت شد. عملیات در ژورنال ناموفق علامت خورد؛ سفارش مرتبط به وضعیت بررسی برگشت. فقط پس از کنترل مجدد پنل مقصد می‌توان سفارش را دوباره پردازش کرد.',
      reply_markup=kb([[('⚠️ سایر عملیات‌های نیازمند تطبیق','admin:panelops')],[('⚙️ مدیریت ربات','admin:home')]]))
    except Exception as exc:
     return await c.message.answer('ثبت تطبیق انجام نشد: '+escape(str(exc)[:220]))
