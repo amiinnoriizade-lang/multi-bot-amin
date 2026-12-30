@@ -75,9 +75,9 @@ When enabled, only plan codes listed in `PASARGUARD_PLAN_MAP_JSON` are sent to t
 Before production use, test create, subscription URL retrieval, traffic read, top-up, same-quota renewal, enable/disable and delete on the exact PasarGuard version, including interrupted requests and recovery of `unknown` journal entries. PasarGuard is available in the multi-panel installer as a staging-only driver; this does not waive the real-panel staging gate.
 
 
-### Unresolved operation inspection (0.7.6)
+### Unresolved operation inspection and reconciliation (current)
 
-Administrators can open `/panel-operations` in the web admin panel to inspect pending and unknown provider operations. The page is read-only, bounded to 200 rows, and deliberately omits request/result payloads and idempotency keys. It does not call provider APIs, retry writes, or change journal state. Before resolving an uncertain operation, verify the actual provider-side user/account and order state. Automated reconciliation and safe resolution actions are not implemented yet.
+Administrators can open `/panel-operations` in the web admin panel to inspect pending and unknown provider operations. The page is bounded and deliberately omits request/result payloads and idempotency keys. The Telegram admin queue also exposes unresolved operations. A manager may mark an operation `unknown` as not applied only after checking the exact provider-side account and confirming no remote mutation occurred. The action records the administrator ID and an audit note; for create operations it atomically returns the order to `review`. Repeating the same confirmed reconciliation is idempotent. Pending operations cannot be reconciled this way. The action never calls the provider and never retries automatically. A separate verified-success recovery flow is not implemented; such cases require manual provider-side review and must not be retried blindly.
 
 
 ### Per-plan PasarGuard routing (0.7.7)
