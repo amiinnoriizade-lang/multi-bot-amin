@@ -25,8 +25,12 @@ class TestPanelOperationReconciliation(unittest.IsolatedAsyncioTestCase):
                 );
             """)
             await ensure_panel_account_schema(db)
+            await db.execute("INSERT INTO accounts(id,username) VALUES(1,'safe-user')")
             await db.execute(
                 "INSERT INTO orders(id,username,status) VALUES(1,'safe-user','processing')"
+            )
+            await db.execute(
+                "INSERT INTO orders(id,username,status) VALUES(2,'safe-user','processing')"
             )
             await db.commit()
 
@@ -72,6 +76,36 @@ class TestPanelOperationReconciliation(unittest.IsolatedAsyncioTestCase):
             self.path, operation["id"], actor="admin-1",
             note="Provider account lookup confirmed the username is absent.",
         ))
+
+    async def test_unknown_topup_returns_related_order_to_review_after_provider_absence_confirmed(self):
+        operation, created = await begin_panel_operation(
+            self.path, account_id=1, order_id=2, operation_type="topup",
+            idempotency_key="order:2:topup",
+            request={"panel_type": "marzban", "panel_instance_id": "mb-east"},
+        )
+        self.assertTrue(created)
+        async with connect(self.path) as db:
+            await db.execute(
+                "UPDATE orders SET status='provisioning_unknown' WHERE id=2"
+            )
+            await db.commit()
+        self.assertTrue(await finish_panel_operation(
+            self.path, operation["id"], status="unknown",
+            error="Provider request timed out; remote result unknown.",
+        ))
+        self.assertTrue(await reconcile_panel_operation_not_applied(
+            self.path, operation["id"], actor="admin-1",
+            note="Provider user lookup confirms quota was not modified.",
+        ))
+        async with connect(self.path) as db:
+            order = await (await db.execute(
+                "SELECT status FROM orders WHERE id=2"
+            )).fetchone()
+            journal = await (await db.execute(
+                "SELECT status FROM panel_operations WHERE id=?", (operation["id"],)
+            )).fetchone()
+        self.assertEqual(order["status"], "review")
+        self.assertEqual(journal["status"], "failed")
 
     async def test_pending_operation_cannot_be_marked_not_applied(self):
         operation, _ = await begin_panel_operation(
