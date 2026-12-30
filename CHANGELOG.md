@@ -14,6 +14,7 @@
 - Representative Native renewals validate that the account, representative, assigned instance, provider plan mapping, and protocol all match.
 - Native representative top-up orders now snapshot the exact account instance and require that instance to remain assigned and enabled.
 - Both representative schema migration paths preserve panel ID, Native instance ID, provider plan code, and plan ordering when rebuilding legacy tables.
+- Confirmed-not-applied reconciliation now returns every linked Native create, renewal and top-up order from `provisioning_unknown` to `review`; previously the recovery transition covered create orders only.
 
 ### Tests
 - Added coverage for Native instance assignment isolation, representative Native plan creation, Native order and renewal routing, Native top-up instance pinning, and legacy migration preservation.
