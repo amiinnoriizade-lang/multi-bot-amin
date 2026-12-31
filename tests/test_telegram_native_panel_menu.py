@@ -58,6 +58,13 @@ class TestTelegramNativePanelMenu(unittest.TestCase):
         self.assertIn("INSERT INTO accounts(telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,volume_gb,expiry_ms,status,order_id,panel_id)", source)
         self.assertIn("existing_usernames_for_route", source)
 
+    def test_native_sales_checks_duplicate_usernames_on_the_exact_provider(self):
+        source = Path("app/main.py").read_text(encoding="utf-8")
+        self.assertIn("await native_user_exists(", source)
+        self.assertIn("selected['native_panel_instance_id']", source)
+        self.assertIn("native_route['instance_id']", source)
+        self.assertIn("این نام کاربری از قبل در همین پنل Native وجود دارد", source)
+
     def test_pasarguard_telegram_connection_test_checks_read_permissions(self):
         source = Path("app/main.py").read_text(encoding="utf-8")
         self.assertIn("if row['panel_type']=='pasarguard':", source)
