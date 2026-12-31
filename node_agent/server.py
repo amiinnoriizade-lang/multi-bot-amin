@@ -1,0 +1,302 @@
+"""Minimal, authenticated WireGuard node agent for Multi-Bot.
+
+This service exposes only fixed peer-management operations; it never accepts
+shell commands, private keys, arbitrary paths, or arbitrary interface names.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import ipaddress
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import threading
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+import ssl
+
+NAME_RE = re.compile(r"^[A-Za-z0-9_.@-]{1,64}$")
+PUBKEY_RE = re.compile(r"^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$")
+
+
+class AgentError(Exception):
+    pass
+
+
+class Settings:
+    def __init__(self) -> None:
+        self.token = os.environ.get("NODE_AGENT_TOKEN", "")
+        self.listen = os.environ.get("NODE_AGENT_LISTEN", "127.0.0.1:8787")
+        self.cert = os.environ.get("NODE_AGENT_TLS_CERT", "")
+        self.key = os.environ.get("NODE_AGENT_TLS_KEY", "")
+        self.db = os.environ.get("NODE_AGENT_DB", "/var/lib/multi-bot-node/agent.sqlite3")
+        self.interface = os.environ.get("NODE_AGENT_WG_INTERFACE", "wg0")
+        self.allowed = [
+            ipaddress.ip_network(x.strip(), strict=False)
+            for x in os.environ.get("NODE_AGENT_ALLOWED_CIDRS", "").split(",")
+            if x.strip()
+        ]
+        self.endpoint = os.environ.get("NODE_AGENT_WG_ENDPOINT", "")
+        self.server_address = os.environ.get("NODE_AGENT_WG_SERVER_ADDRESS", "")
+        self.dns = os.environ.get("NODE_AGENT_WG_DNS", "1.1.1.1")
+
+        if len(self.token) < 32:
+            raise AgentError("NODE_AGENT_TOKEN must contain at least 32 characters.")
+        if not self.cert or not self.key or not Path(self.cert).is_file() or not Path(self.key).is_file():
+            raise AgentError("A readable TLS certificate and private key are required.")
+        if not self.allowed:
+            raise AgentError("NODE_AGENT_ALLOWED_CIDRS must restrict access to panel source IPs.")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", self.interface):
+            raise AgentError("Invalid WireGuard interface name.")
+        if not self.endpoint or not self.server_address:
+            raise AgentError("WireGuard endpoint and server address are required.")
+        host, sep, port = self.listen.rpartition(":")
+        if not sep or not host or not port.isdigit() or not 1 <= int(port) <= 65535:
+            raise AgentError("NODE_AGENT_LISTEN must be host:port.")
+        self.host, self.port = host.strip("[]"), int(port)
+
+
+class Store:
+    def __init__(self, path: str):
+        self.path = path
+        Path(path).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with self.connect() as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS wg_peers(
+                    peer_id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+                    public_key TEXT NOT NULL UNIQUE, allowed_ip TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+    def connect(self):
+        db = sqlite3.connect(self.path, timeout=10)
+        db.row_factory = sqlite3.Row
+        return db
+
+    def list(self) -> list[dict[str, Any]]:
+        with self.connect() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT peer_id,name,public_key,allowed_ip,created_at FROM wg_peers ORDER BY created_at"
+            )]
+
+    def by_id(self, peer_id: str):
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM wg_peers WHERE peer_id=?", (peer_id,)).fetchone()
+            return dict(row) if row else None
+
+    def insert(self, name: str, public_key: str, allowed_ip: str):
+        with self.connect() as db:
+            existing = db.execute(
+                "SELECT * FROM wg_peers WHERE public_key=?", (public_key,)
+            ).fetchone()
+            if existing:
+                row = dict(existing)
+                if row["name"] != name or row["allowed_ip"] != allowed_ip:
+                    raise AgentError("Public key is already registered with different peer data.")
+                return row, False
+            if db.execute("SELECT 1 FROM wg_peers WHERE name=? OR allowed_ip=?",
+                          (name, allowed_ip)).fetchone():
+                raise AgentError("Peer name or allowed IP is already allocated.")
+            peer_id = str(uuid.uuid4())
+            db.execute(
+                "INSERT INTO wg_peers(peer_id,name,public_key,allowed_ip) VALUES(?,?,?,?)",
+                (peer_id, name, public_key, allowed_ip),
+            )
+            row = db.execute("SELECT * FROM wg_peers WHERE peer_id=?", (peer_id,)).fetchone()
+            return dict(row), True
+
+    def delete(self, peer_id: str) -> dict[str, Any] | None:
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM wg_peers WHERE peer_id=?", (peer_id,)).fetchone()
+            if not row:
+                return None
+            value = dict(row)
+            db.execute("DELETE FROM wg_peers WHERE peer_id=?", (peer_id,))
+            return value
+
+
+class WireGuard:
+    def __init__(self, settings: Settings, store: Store):
+        self.settings, self.store = settings, store
+        self.lock = threading.RLock()
+
+    def run(self, *args: str) -> str:
+        result = subprocess.run(
+            ["wg", *args], check=True, capture_output=True, text=True, timeout=10
+        )
+        return result.stdout.strip()
+
+    def ensure_ready(self) -> None:
+        self.run("show", self.settings.interface, "public-key")
+
+    def capabilities(self) -> dict[str, Any]:
+        self.ensure_ready()
+        return {"wireguard": {"available": True, "operations": ["list", "create", "delete"]},
+                "openvpn": {"available": False, "reason": "not implemented"},
+                "ssh": {"available": False, "reason": "not implemented"}}
+
+    def list_peers(self):
+        self.ensure_ready()
+        return self.store.list()
+
+    def create_peer(self, payload: dict[str, Any]):
+        name = str(payload.get("name", "")).strip()
+        public_key = str(payload.get("public_key", "")).strip()
+        allowed_ip = str(payload.get("allowed_ip", "")).strip()
+        if not NAME_RE.fullmatch(name):
+            raise AgentError("Peer name must be 1-64 safe characters.")
+        if not PUBKEY_RE.fullmatch(public_key):
+            raise AgentError("Invalid WireGuard public key.")
+        try:
+            key = base64.b64decode(public_key, validate=True)
+        except Exception as exc:
+            raise AgentError("Invalid WireGuard public key.") from exc
+        if len(key) != 32:
+            raise AgentError("WireGuard public key must decode to 32 bytes.")
+        try:
+            parsed = ipaddress.ip_interface(allowed_ip)
+        except ValueError as exc:
+            raise AgentError("Invalid peer allowed_ip.") from exc
+        if parsed.network.prefixlen not in (32, 128) or str(parsed) != allowed_ip:
+            raise AgentError("allowed_ip must be a single IPv4 /32 or IPv6 /128 address.")
+        with self.lock:
+            self.ensure_ready()
+            existing = next((p for p in self.store.list() if p["public_key"] == public_key), None)
+            if existing:
+                if existing["name"] == name and existing["allowed_ip"] == allowed_ip:
+                    return existing, False
+                raise AgentError("Public key is already registered with different peer data.")
+            # Apply to kernel first. If persistence fails, remove the kernel peer.
+            self.run("set", self.settings.interface, "peer", public_key,
+                     "allowed-ips", allowed_ip, "persistent-keepalive", "25")
+            try:
+                row, created = self.store.insert(name, public_key, allowed_ip)
+            except Exception:
+                self.run("set", self.settings.interface, "peer", public_key, "remove")
+                raise
+            return row, created
+
+    def delete_peer(self, peer_id: str):
+        with self.lock:
+            self.ensure_ready()
+            row = self.store.by_id(peer_id)
+            if not row:
+                return False
+            # Remove from kernel before deleting durable state; failure leaves state intact.
+            self.run("set", self.settings.interface, "peer", row["public_key"], "remove")
+            self.store.delete(peer_id)
+            return True
+
+
+def build_handler(settings: Settings, store: Store, wg: WireGuard):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "MultiBotNode/0.1"
+
+        def log_message(self, fmt, *args):
+            # Avoid logging authorization headers or request bodies.
+            print("node-agent:", self.client_address[0], self.command, self.path.split("?")[0])
+
+        def send_json(self, status: int, data: dict[str, Any]):
+            body = json.dumps(data, separators=(",", ":")).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def authorized(self):
+            try:
+                remote = ipaddress.ip_address(self.client_address[0])
+            except ValueError:
+                return False
+            if not any(remote in network for network in settings.allowed):
+                return False
+            supplied = self.headers.get("Authorization", "")
+            expected = "Bearer " + settings.token
+            return hmac.compare_digest(supplied.encode(), expected.encode())
+
+        def body_json(self):
+            raw_length = self.headers.get("Content-Length", "")
+            if not raw_length.isdigit() or int(raw_length) > 8192:
+                raise AgentError("Invalid or oversized request body.")
+            try:
+                value = json.loads(self.rfile.read(int(raw_length)))
+            except Exception as exc:
+                raise AgentError("Request body must be valid JSON.") from exc
+            if not isinstance(value, dict):
+                raise AgentError("Request body must be a JSON object.")
+            return value
+
+        def do_GET(self):
+            if not self.authorized():
+                return self.send_json(403, {"error": "forbidden"})
+            try:
+                if self.path == "/v1/health":
+                    wg.ensure_ready()
+                    return self.send_json(200, {"ok": True, "agent": "multi-bot-node", "version": "0.1.0"})
+                if self.path == "/v1/capabilities":
+                    return self.send_json(200, wg.capabilities())
+                if self.path == "/v1/wireguard/peers":
+                    return self.send_json(200, {"items": wg.list_peers()})
+                return self.send_json(404, {"error": "not_found"})
+            except (AgentError, subprocess.SubprocessError, OSError) as exc:
+                return self.send_json(503, {"error": str(exc)})
+
+        def do_POST(self):
+            if not self.authorized():
+                return self.send_json(403, {"error": "forbidden"})
+            if self.path != "/v1/wireguard/peers":
+                return self.send_json(404, {"error": "not_found"})
+            try:
+                row, created = wg.create_peer(self.body_json())
+                return self.send_json(201 if created else 200, {"peer": row, "created": created})
+            except AgentError as exc:
+                return self.send_json(400, {"error": str(exc)})
+            except (subprocess.SubprocessError, OSError) as exc:
+                return self.send_json(503, {"error": "WireGuard operation failed: " + str(exc)})
+
+        def do_DELETE(self):
+            if not self.authorized():
+                return self.send_json(403, {"error": "forbidden"})
+            prefix = "/v1/wireguard/peers/"
+            if not self.path.startswith(prefix):
+                return self.send_json(404, {"error": "not_found"})
+            peer_id = self.path[len(prefix):]
+            if not re.fullmatch(r"[0-9a-f-]{36}", peer_id):
+                return self.send_json(400, {"error": "invalid_peer_id"})
+            try:
+                removed = wg.delete_peer(peer_id)
+                return self.send_json(200, {"deleted": removed})
+            except (AgentError, subprocess.SubprocessError, OSError) as exc:
+                return self.send_json(503, {"error": str(exc)})
+
+        def do_PUT(self):
+            return self.send_json(405, {"error": "method_not_allowed"})
+
+    return Handler
+
+
+def main():
+    settings = Settings()
+    store = Store(settings.db)
+    wg = WireGuard(settings, store)
+    wg.ensure_ready()
+    server = ThreadingHTTPServer((settings.host, settings.port),
+                                 build_handler(settings, store, wg))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(settings.cert, settings.key)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

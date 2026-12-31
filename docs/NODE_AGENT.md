@@ -1,0 +1,67 @@
+# Multi-Bot Linux Node Agent
+
+This is an independently implemented, narrow-scope agent for a Linux node. It
+does not reuse ShopVPN source code. Release 0.13.36 introduces the first real
+node operation: WireGuard peer create/list/delete.
+
+## Security model
+
+- HTTPS is mandatory (TLS 1.2 minimum); plaintext HTTP is never served.
+- Every endpoint requires a Bearer token of at least 32 characters.
+- Requests are additionally restricted by `NODE_AGENT_ALLOWED_CIDRS`; use
+  only the exact Multi-Bot server address/CIDR.
+- The service accepts fixed JSON operations only. There is no shell endpoint,
+  arbitrary command, arbitrary path, or client private-key endpoint.
+- Keep the agent bound to a private interface/VPN where possible. If it must
+  be internet-facing, enforce the same source restriction in the host firewall.
+- Store the token in a root-readable environment file (mode 0600), not in shell
+  history or source control. Use a dedicated TLS certificate and protect its key.
+
+## WireGuard prerequisites
+
+The target node must already have a configured, active WireGuard interface.
+The agent does not install WireGuard, create server keys, alter routing/firewall
+rules, or change the server's interface configuration. The peer public key and
+single-host AllowedIP are validated before use. Peer state is stored in SQLite;
+the kernel operation is performed before persistence and rolled back if the
+database write fails.
+
+## Configuration
+
+Required environment:
+- `NODE_AGENT_TOKEN`: random secret, at least 32 characters.
+- `NODE_AGENT_LISTEN`: host:port (default 127.0.0.1:8787).
+- `NODE_AGENT_TLS_CERT`, `NODE_AGENT_TLS_KEY`: TLS files.
+- `NODE_AGENT_ALLOWED_CIDRS`: comma-separated panel source CIDRs (required).
+- `NODE_AGENT_WG_INTERFACE`: existing interface (default wg0).
+- `NODE_AGENT_WG_ENDPOINT`: public endpoint of the WireGuard server.
+- `NODE_AGENT_WG_SERVER_ADDRESS`: server tunnel address/prefix.
+- `NODE_AGENT_DB`: persistent database path (default /var/lib/multi-bot-node/agent.sqlite3).
+
+Run from the repository root with Python 3.11:
+```sh
+python -m node_agent.server
+```
+
+## API
+
+All endpoints require the Bearer token and an allowed source IP:
+- `GET /v1/health`
+- `GET /v1/capabilities`
+- `GET /v1/wireguard/peers`
+- `POST /v1/wireguard/peers` with `{"name":"client-1","public_key":"...","allowed_ip":"10.8.0.2/32"}`
+- `DELETE /v1/wireguard/peers/{peer_id}`
+
+Creation is idempotent for the same public key/name/AllowedIP tuple. A public
+key cannot be reused with different peer data. The agent never generates or
+returns client private keys.
+
+## Explicitly not implemented in 0.13.36
+
+OpenVPN certificate lifecycle, SSH/Linux-user lifecycle, quota/expiry accounting,
+traffic sampling, QR/client configuration delivery, node registration UI,
+credential vault integration, and Telegram/web operation parity remain
+unavailable. The capability endpoint reports OpenVPN and SSH as unavailable;
+Multi-Bot must not advertise these as active until their independent drivers and
+tests exist. This release is a first node-agent vertical slice, not completion
+of every ShopVPN capability.

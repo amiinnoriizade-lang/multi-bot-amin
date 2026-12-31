@@ -1,3 +1,15 @@
+## [0.13.36] - 2026-12-31
+### Added
+- Introduce an independently implemented Linux Node Agent service with mandatory TLS, bearer authentication, source-CIDR allowlisting, bounded JSON requests, and a fixed operation surface.
+- Implement real WireGuard peer create/list/delete against an existing interface, with input validation, idempotent create, SQLite persistence, and rollback if persistence fails.
+- Expose explicit capability reporting; OpenVPN and SSH remain marked unavailable until their drivers are implemented.
+
+### Security
+- No arbitrary shell execution endpoint, private-key generation/return, arbitrary interface selection, or unauthenticated mutation endpoint.
+- Require a 32-character minimum node token, TLS 1.2+, and a configured panel-source CIDR allowlist.
+
+### Limitations
+- This is the first Node Agent vertical slice. OpenVPN/SSH lifecycle, quota and expiry accounting, traffic sampling, node registration and web/Telegram integration remain unimplemented and are not advertised as supported.
 ## [0.13.35] - 2026-12-31
 ### Added
 - Add a narrowly scoped recovery utility for legacy Sanaei top-up order #7 on the isolated test host.
