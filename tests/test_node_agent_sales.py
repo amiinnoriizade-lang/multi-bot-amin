@@ -51,7 +51,7 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
             )
             await db.commit()
         self.cfg = SimpleNamespace(database_path=self.path, encryption_key="test-key")
-        self.account = {"id": 7, "protocol": "wg-c"}
+        self.account = {"id": 7, "protocol": "wg-c", "status": "active"}
         self.link = {
             "panel_type": "node_agent", "panel_instance_id": "wg-eu",
             "provider_user_id": "peer-uuid",

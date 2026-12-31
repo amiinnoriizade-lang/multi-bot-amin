@@ -1,3 +1,7 @@
+## [0.13.45] - 2026-12-31
+### Fixed
+- Align the Node Agent sales test account fixture with the production account schema by including its status field; the prior CI run correctly exposed the incomplete fixture.
+
 ## [0.13.44] - 2026-12-31
 ### Fixed
 - Reject Node Agent enable/disable/delete requests for locally deleted accounts before any remote API call, preventing stale mappings from mutating a peer after deletion.
