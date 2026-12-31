@@ -49,6 +49,20 @@ def kb(rows): return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton
 async def _verify_topup_target(cfg, account):
  """Verify the existing account is reachable on its exact panel before checkout."""
  native_link=await get_panel_account_link(cfg.database_path,int(account['id']))
+ if native_link and str(native_link.get('panel_type','')).lower()=='node_agent':
+  from .node_registry import build_node_agent_client
+  from .node_agent_sales import node_agent_peer_usage
+  _node,node_client=build_node_agent_client(
+   cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
+  try:
+   peer=await node_agent_peer_usage(node_client,native_link['provider_user_id'])
+   if int(peer.get('expires_at_ms') or 0)<=int(__import__('time').time()*1000):
+    raise ValueError('مهلت اکانت WireGuard تمام شده است؛ ابتدا تمدید کنید.')
+   if int(peer.get('quota_bytes') or 0)<=0:
+    raise ValueError('افزایش حجم برای اشتراک نامحدود مجاز نیست.')
+  finally:
+   await node_client.close()
+  return
  if native_link:
   _,account_panel,native_adapter=build_native_panel_adapter(
    cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
@@ -1191,9 +1205,9 @@ async def main():
    aid=int(c.data.split(':',1)[1])
    async with connect(cfg.database_path) as db:
     account=await (await db.execute(
-     "SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status='active'",
+     "SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status IN ('active','expired')",
      (aid,int(c.from_user.id)))).fetchone()
-   if not account: return await c.message.answer('اکانت فعال متعلق به شما پیدا نشد.')
+   if not account: return await c.message.answer('اکانت متعلق به شما پیدا نشد.')
    if int(account['volume_gb'] or 0)<=0:
     return await c.message.answer('افزایش حجم فقط برای اکانت‌های حجمی امکان‌پذیر است.')
    if int(account['expiry_ms'] or 0)<=int(__import__('time').time()*1000):

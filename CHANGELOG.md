@@ -1,3 +1,14 @@
+## [0.13.61] - 2026-12-31
+### Added
+- Support Node Agent WireGuard renewal and traffic top-up using authenticated, verified remote limit updates.
+- Renewal extends expiry, resets usage against a fresh kernel-counter baseline, and reactivates a quota/expiry-disabled peer.
+- Top-up increases the existing cumulative quota ceiling without changing expiry or resetting consumed traffic.
+- Allow quota-exhausted Node Agent accounts to purchase top-ups while their time expiry is still valid.
+- Reissue updated WireGuard .conf files after renewal/top-up and verify the exact peer identity before changing local account state.
+
+### Documentation
+- Document Node Agent quota/expiry provisioning and limit-update API.
+
 ## [0.13.60] - 2026-12-31
 ### Added
 - Add authenticated Node Agent quota/expiry update operations, including safe reactivation of expired peers after renewal.

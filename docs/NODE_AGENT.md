@@ -53,7 +53,8 @@ All endpoints require the Bearer token and an allowed source IP:
 - `GET /v1/capabilities`
 - `GET /v1/wireguard/peers`
 - `POST /v1/wireguard/peers` with `{"name":"client-1","public_key":"...","allowed_ip":"10.8.0.2/32"}`
-- `POST /v1/wireguard/provision` with `{"name":"client-1","public_key":"..."}`; the response returns peer ID, address, endpoint, DNS and server public key only.
+- `POST /v1/wireguard/provision` with `{"name":"client-1","public_key":"...","quota_bytes":5368709120,"expires_at_ms":2000000000000}`; the response returns peer ID, address, endpoint, DNS, server public key and counters/limits only.
+- `PATCH /v1/wireguard/peers/{peer_id}` with `{"quota_bytes":10737418240,"expires_at_ms":2000000000000,"reset_usage":false}` to update limits; set `reset_usage=true` only for a renewal that intentionally resets consumed quota.
 - `DELETE /v1/wireguard/peers/{peer_id}`
 
 Provisioning is idempotent by public key and name. A retry returns the existing
