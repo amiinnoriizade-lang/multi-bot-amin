@@ -64,6 +64,35 @@ class TestMultiVPNUIRegistry(unittest.TestCase):
             api_token="sanaei-private-token",
         )
 
+    def test_legacy_registry_schema_gets_additive_token_column(self):
+        with sqlite3.connect(self.path) as db:
+            db.execute("""CREATE TABLE vpnui_panels(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                base_url TEXT NOT NULL, username TEXT NOT NULL, password_enc TEXT NOT NULL,
+                verify_tls INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1,
+                inbound_ids_json TEXT NOT NULL DEFAULT '[]',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                panel_type TEXT NOT NULL DEFAULT 'vpn_ui'
+            )""")
+            db.execute("""INSERT INTO vpnui_panels(name,base_url,username,password_enc,panel_type)
+                VALUES('Old Sanaei','https://old.example','api','encrypted-password','sanaei')""")
+        rows = list_panels(self.path)
+        self.assertEqual(rows[0]["name"], "Old Sanaei")
+        with sqlite3.connect(self.path) as db:
+            columns = {row[1] for row in db.execute("PRAGMA table_info(vpnui_panels)")}
+            token_value = db.execute("SELECT api_token_enc FROM vpnui_panels").fetchone()[0]
+        self.assertIn("api_token_enc", columns)
+        self.assertEqual(token_value, "")
+
+    def test_non_sanaei_registry_rejects_bearer_token(self):
+        with self.assertRaisesRegex(ValueError, "فقط برای Sanaei"):
+            save_panel(
+                self.path, self.key, name="Wrong token type", base_url="https://xui.example",
+                username="", password="", api_token="not-for-xui", verify_tls=True,
+                inbound_ids=[1], panel_type="3x_ui",
+            )
+
     def test_inbound_lookup_without_panel_id_fails_closed_when_ids_overlap(self):
         save_panel(
             self.path, self.key, name="Node A", base_url="https://vpn-a.example.com",
