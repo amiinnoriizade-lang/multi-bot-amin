@@ -316,28 +316,36 @@ for choice in "${selected_panels[@]}"; do
     pasarguard) echo "PasarGuard: API Key مستقل با هدر X-Api-Key یا ورود مدیر از /api/admin/token و Bearer JWT. برای API Key مجوز users.read/create/update/delete و groups.read با scope=all لازم است.";;
     marzban) echo "Marzban: ورود مدیر از POST /api/admin/token (OAuth2 password form) و Bearer access_token؛ کلید ثابت API در این درایور پشتیبانی رسمی/تأییدشده ندارد.";;
     marzneshin) echo "Marzneshin: ورود مدیر از POST /api/admins/token (OAuth2 password form) و Bearer access_token؛ کلید ثابت API در این درایور پشتیبانی رسمی/تأییدشده ندارد.";;
-    remnawave) echo "Remnawave: POST /api/auth/login و Bearer JWT؛ در صورت استفاده از Caddy Auth، کلید درگاه X-Api-Key نیز جداگانه ارسال می‌شود.";;
+    remnawave) echo "Remnawave: API Token مستقل با هدر Authorization: Bearer (از Remnawave Settings → API Tokens). کلید Caddy Auth در صورت فعال بودن درگاه، جداگانه با X-Api-Key ارسال می‌شود. ورود مدیر با JWT نیز برای سازگاری حفظ شده است.";;
   esac
   default_id="${native_type}-primary"
   ask_value "شناسه یکتای اتصال $native_name" "$default_id" yes; native_id="$REPLY"
   ask_panel_endpoint "$native_name" "" yes; native_url="$REPLY"
   native_auth_mode=password; native_user=""; native_password=""; native_api_key=""; native_caddy_key=""
-  if [[ "$native_type" == "pasarguard" ]]; then
-    echo "روش احراز هویت را انتخاب کنید: 1) API Key مستقل (پیشنهادی)  2) نام کاربری و رمز مدیر"
+  if [[ "$native_type" == "pasarguard" || "$native_type" == "remnawave" ]]; then
+    if [[ "$native_type" == "pasarguard" ]]; then
+      echo "روش احراز هویت: 1) API Key مستقل (پیشنهادی)  2) نام کاربری و رمز مدیر"
+    else
+      echo "روش احراز هویت: 1) Remnawave API Token (پیشنهادی)  2) نام کاربری و رمز مدیر (JWT)"
+    fi
     ask_value "روش احراز هویت [1]" "1" yes; native_auth_choice="$REPLY"
     if [[ "$native_auth_choice" == "1" ]]; then
       native_auth_mode=api_key
-      ask_secret "PasarGuard API Key (از بخش API Keys پنل)" "" yes; native_api_key="$REPLY"
+      if [[ "$native_type" == "pasarguard" ]]; then
+        ask_secret "PasarGuard API Key (از بخش API Keys پنل)" "" yes; native_api_key="$REPLY"
+      else
+        ask_secret "Remnawave API Token (از Remnawave Settings → API Tokens)" "" yes; native_api_key="$REPLY"
+      fi
     else
-      ask_value "نام کاربری مدیر PasarGuard" "" yes; native_user="$REPLY"
-      ask_secret "رمز عبور مدیر PasarGuard" "" yes; native_password="$REPLY"
+      ask_value "نام کاربری مدیر پنل $native_name" "" yes; native_user="$REPLY"
+      ask_secret "رمز عبور مدیر پنل $native_name" "" yes; native_password="$REPLY"
     fi
   else
     ask_value "نام کاربری مدیر پنل $native_name" "" yes; native_user="$REPLY"
     ask_secret "رمز عبور مدیر پنل $native_name" "" yes; native_password="$REPLY"
-    if [[ "$native_type" == "remnawave" ]]; then
-      ask_secret "کلید اختیاری Caddy Auth برای هدر X-Api-Key (در صورت نداشتن Enter)" "" no; native_caddy_key="$REPLY"
-    fi
+  fi
+  if [[ "$native_type" == "remnawave" ]]; then
+    ask_secret "کلید اختیاری Caddy Auth برای هدر X-Api-Key (در صورت نداشتن Enter)" "" no; native_caddy_key="$REPLY"
   fi
   NATIVE_PANEL_ID="$native_id" NATIVE_PANEL_NAME="$native_name" NATIVE_PANEL_TYPE="$native_type" \
   NATIVE_PANEL_URL="$native_url" NATIVE_PANEL_USER="$native_user" NATIVE_PANEL_PASSWORD="$native_password" \
@@ -360,11 +368,15 @@ async def verify():
         client = MarzneshinClient(os.environ["NATIVE_PANEL_URL"], os.environ["NATIVE_PANEL_USER"], os.environ["NATIVE_PANEL_PASSWORD"], verify_tls=True)
     elif kind == "remnawave":
         from app.panels.remnawave import RemnawaveClient
-        client = RemnawaveClient(os.environ["NATIVE_PANEL_URL"], os.environ["NATIVE_PANEL_USER"], os.environ["NATIVE_PANEL_PASSWORD"], caddy_auth_key=os.environ["NATIVE_CADDY_KEY"], verify_tls=True)
+        client = RemnawaveClient(os.environ["NATIVE_PANEL_URL"], os.environ["NATIVE_PANEL_USER"], os.environ["NATIVE_PANEL_PASSWORD"], api_token=os.environ["NATIVE_API_KEY"] if os.environ["NATIVE_AUTH_MODE"] == "api_key" else "", caddy_auth_key=os.environ["NATIVE_CADDY_KEY"], verify_tls=True)
     else:
         raise RuntimeError(f"Unsupported native panel type: {kind}")
     try:
         await client.login()
+        if kind == "remnawave":
+            # Validate the credential against a real API route. API-token mode
+            # intentionally does not treat local token presence as verification.
+            await client.request("GET", "/api/users")
         if kind == "pasarguard":
             await client.list_groups()
             await client.list_users(offset=0, limit=1, load_sub=False)
