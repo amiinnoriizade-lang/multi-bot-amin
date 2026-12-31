@@ -87,6 +87,13 @@ class TestTelegramNativePanelMenu(unittest.TestCase):
         self.assertIn("normalize_native_account_status(native_link['panel_type'],provider_user)", handler)
         self.assertIn("پنل Native مصرف را گزارش نکرد", handler)
 
+    def test_representative_native_renewal_uses_native_instance_before_xui_catalog(self):
+        source = Path("app/main.py").read_text(encoding="utf-8")
+        handler = source.split("@dp.callback_query(F.data.startswith('renew:'))", 1)[1].split("@dp.callback_query(F.data.startswith('renewplan:'))", 1)[0]
+        self.assertLess(handler.index("if native_link:"), handler.index("elif a['representative_id'] is not None:"))
+        self.assertIn("route['instance_id']==native_link['panel_instance_id']", handler)
+        self.assertIn("renewplan:{aid}:{p['code']}", handler)
+
     def test_native_panel_callback_handler_exists(self):
         source = Path("app/main.py").read_text(encoding="utf-8")
         self.assertIn("if action=='nativepanels':", source)
