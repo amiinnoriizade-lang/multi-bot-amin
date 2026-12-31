@@ -207,6 +207,48 @@ class TestRemnawaveClient(unittest.TestCase):
                 await client.close()
         asyncio.run(run())
 
+    def test_api_token_is_used_as_bearer_without_admin_jwt_login(self):
+        async def run():
+            calls = []
+            user = {"id": 7, "username": "amin_user"}
+            def handler(request):
+                calls.append((request.method, request.url.path,
+                              request.headers.get("authorization"),
+                              request.headers.get("x-api-key")))
+                if request.url.path == "/api/users/7":
+                    return httpx.Response(200, json={"response": user})
+                return httpx.Response(404, json={"message": "not found"})
+            client = RemnawaveClient(
+                "https://rw.example", api_token="rw_api_secret",
+                caddy_auth_key="caddy-secret",
+                transport=httpx.MockTransport(handler),
+            )
+            try:
+                await client.get_user(7)
+                self.assertEqual(calls, [("GET", "/api/users/7",
+                    "Bearer rw_api_secret", "caddy-secret")])
+            finally:
+                await client.close()
+        asyncio.run(run())
+
+    def test_api_token_401_does_not_fallback_to_admin_password(self):
+        async def run():
+            calls = []
+            def handler(request):
+                calls.append(request.url.path)
+                return httpx.Response(401, json={"message": "invalid token"})
+            client = RemnawaveClient(
+                "https://rw.example", api_token="invalid-token",
+                transport=httpx.MockTransport(handler),
+            )
+            try:
+                with self.assertRaisesRegex(RemnawaveError, "HTTP 401"):
+                    await client.get_user(7)
+                self.assertEqual(calls, ["/api/users/7"])
+            finally:
+                await client.close()
+        asyncio.run(run())
+
     def test_caddy_auth_key_is_sent_alongside_jwt(self):
         async def run():
             calls = []
