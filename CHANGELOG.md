@@ -1,3 +1,8 @@
+## [0.13.40] - 2026-12-31
+### Fixed
+- Make the standalone Node Agent installer use the host Python 3 runtime directly; the agent server uses only the standard library, so no unnecessary virtual environment or third-party package installation is required.
+- Include the Node Agent installer in CI shell syntax checks and compile the Node Agent package in CI.
+
 ## [0.13.39] - 2026-12-31
 ### Added
 - Add an admin-only Web Admin page to register, inspect, enable and disable independent Linux Node Agents; node credentials are submitted only over the authenticated web UI and never through Telegram.

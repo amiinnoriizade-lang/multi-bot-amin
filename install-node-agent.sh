@@ -83,7 +83,6 @@ install -d -o "$NODE_USER" -g "$NODE_USER" -m 0700 "$STATE_DIR"
 install -d -o root -g root -m 0700 "$CONFIG_DIR"
 install -m 0644 "$NODE_SOURCE" "$APP_DIR/node_agent/server.py"
 printf '%s\n' '"""Multi-Bot standalone Linux node agent."""' > "$APP_DIR/node_agent/__init__.py"
-python3 -m venv "$APP_DIR/venv"
 
 TOKEN="$(openssl rand -hex 32)"
 if python3 - "$NODE_PUBLIC_HOST" <<'PY'
@@ -125,7 +124,7 @@ User=$NODE_USER
 Group=$NODE_USER
 WorkingDirectory=$APP_DIR
 EnvironmentFile=$CONFIG_DIR/agent.env
-ExecStart=$APP_DIR/venv/bin/python -m node_agent.server
+ExecStart=/usr/bin/python3 -m node_agent.server
 Restart=on-failure
 RestartSec=3
 UMask=0077
