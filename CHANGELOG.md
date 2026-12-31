@@ -1,3 +1,7 @@
+## [0.13.49] - 2026-12-31
+### Fixed
+- Correct the Python test's multi-line context-manager continuation in the Node Agent provisioning regression test; the prior test file contained a doubled trailing backslash and failed to import.
+
 ## [0.13.48] - 2026-12-31
 ### Fixed
 - Correct the newline passed to `wg pubkey` during one-shot client key generation and assert the exact stdin payload in the provisioning regression test.

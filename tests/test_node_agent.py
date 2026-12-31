@@ -106,8 +106,8 @@ class NodeAgentTests(unittest.TestCase):
             if args == ("show", "wg0", "public-key"):
                 return "server-public-key"
             return ""
-        with patch.object(self.wg, "ensure_ready"), \\
-             patch.object(self.wg, "run", side_effect=fake_run), \\
+        with patch.object(self.wg, "ensure_ready"), \
+             patch.object(self.wg, "run", side_effect=fake_run), \
              patch("node_agent.server.subprocess.run", side_effect=[
                  type("Result", (), {"stdout": private})(),
                  type("Result", (), {"stdout": public})(),
