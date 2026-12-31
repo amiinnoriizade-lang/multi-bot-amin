@@ -41,12 +41,24 @@ Hiddify Manager, S-UI, Rebecca, WGDashboard, MikroTik RouterOS and IBSng remain 
 ## Install
 
 Run `bash bootstrap.sh` as root on Ubuntu/Debian. The installer accepts a comma-separated selection:
-- Choose one X-UI-compatible driver (VPN-UI, Sanaei, 3X-UI or Alireza X-UI), optionally together with any combination of native drivers.
-- Or choose only native drivers (PasarGuard, Marzban, Marzneshin and/or Remnawave); a legacy X-UI URL is not required in this mode.
-- `all` selects all four native drivers and asks which single X-UI-compatible variant to add (or `0` for native-only). The X-UI forks are alternatives and cannot currently be selected together because the legacy router uses provider Inbound IDs as global route keys.
+- Select one or multiple currently implemented drivers: VPN-UI, Sanaei, 3X-UI, Alireza X-UI, PasarGuard, Marzban, Marzneshin and Remnawave.
+- Every selected panel gets its own endpoint/location prompts and credentials; the installer does not assume that panels share a host or authentication.
+- `all` selects every currently implemented driver. The installer configures each selected X-UI-compatible connection independently and also registers every selected Native instance.
+- Or choose only Native drivers; a legacy X-UI URL is not required in Native-only mode.
 - Hiddify, S-UI, Rebecca, WGDashboard, MikroTik and IBSng are not offered until their drivers are implemented.
 
-For a selected Sanaei primary panel, the installer asks for its HTTPS base URL and API Token; it encrypts the token with `APP_ENCRYPTION_KEY` before writing `.env`. Other X-UI-compatible primary panels continue to use username/password session authentication. For every selected native panel, the installer asks for a unique instance ID, HTTPS URL and API credentials. Credentials are encrypted in the local registry. Plan maps start empty and must be completed in **Web Admin → Native Panels** before selling through that panel. The sales catalog now has a separate **Add Native Plan** form that creates a local plan using an exact mapped provider plan code (with no X-UI Inbound ID). The Telegram catalog can display/sell such plans, while creating/editing the native plan map remains a web-admin action. The Telegram admin menu can list, enable/disable and test native connections; adding/editing connection credentials remains a web-admin action.
+For every selected panel, the installer separately asks whether the service is already running on the Multi-Bot host or on another server, then collects that panel's own base URL (scheme, port and Base Path). This is endpoint selection only: the third-party panel must already be installed and reachable; Multi-Bot does not silently install, upgrade or overwrite panel software.
+
+Authentication is driver-specific:
+- VPN-UI uses its username/password session login at `/login`.
+- Sanaei uses its API Token in `Authorization: Bearer`; the primary token is encrypted in `.env`, and additional connection tokens are encrypted in the panel registry.
+- 3X-UI and Alireza X-UI use their username/password session login and X-UI API compatibility checks.
+- PasarGuard uses admin username/password at `/api/admin/token`.
+- Marzban uses admin username/password at `/api/admin/token`.
+- Marzneshin uses admin username/password at `/api/admins/token`.
+- Remnawave uses admin username/password at `/api/auth/login` to obtain its JWT.
+
+The installer performs the relevant authentication request before accepting a connection. X-UI-compatible connections also read the Inbound list; native connections are saved only after their driver's login succeeds. For every selected native panel, the installer asks for a unique instance ID, endpoint and that driver's credentials. Credentials are encrypted in the local registry. Plan maps start empty and must be completed in **Web Admin → Native Panels** before selling through that panel. The sales catalog now has a separate **Add Native Plan** form that creates a local plan using an exact mapped provider plan code (with no X-UI Inbound ID). The Telegram catalog can display/sell such plans, while creating/editing the native plan map remains a web-admin action. The Telegram admin menu can list, enable/disable and test native connections; adding/editing connection credentials remains a web-admin action.
 
 The web installer asks for a custom admin username and password without an artificial length restriction. Leaving either blank generates a cryptographically random value. At the end it prints the web login URL and credentials. Protect that terminal output and keep the `.env` file private.
 
