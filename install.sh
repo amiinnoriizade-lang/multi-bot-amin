@@ -147,6 +147,8 @@ if (( legacy_count > 0 )); then
     VPNUI_USERNAME=""
     VPNUI_PASSWORD=""
   else
+    PANEL_API_TOKEN_ENC=""
+    PANEL_API_TOKEN=""
     ask_value 'نام کاربری پنل' "$PANEL_USERNAME" yes; PANEL_USERNAME="$REPLY"
     ask_secret 'رمز عبور پنل' "$PANEL_PASSWORD" yes; PANEL_PASSWORD="$REPLY"
     VPNUI_USERNAME="$PANEL_USERNAME"; VPNUI_PASSWORD="$PANEL_PASSWORD"
@@ -154,6 +156,8 @@ if (( legacy_count > 0 )); then
   VPNUI_BASE_URL="$PANEL_BASE_URL"
 else
   PANEL_NATIVE_ONLY=true
+  PANEL_API_TOKEN_ENC=""
+  PANEL_API_TOKEN=""
   echo "نصب native-only انتخاب شد؛ اتصال X-UI اجباری نیست."
 fi
 ask_value 'IP یا دامنه عمومی اتصال VPN (اختیاری)' "$(old_value VPN_PUBLIC_HOST)" no; VPN_PUBLIC_HOST="$REPLY"
