@@ -11,7 +11,7 @@
 - Existing Sanaei token support for the primary/default connection remains unchanged.
 
 ### Validation
-- CI validation pending for this commit. Real Sanaei API validation currently confirms read-only Bearer access (HTTP 200 and a valid Inbound list); no live account mutation has been performed.
+- GitHub Actions push run #744 passed on commit `14f6033c04cb415858ab2390aadbb815e8ce058b`: **513 unit tests**, Shell syntax and Python compilation all succeeded. Real Sanaei API validation confirms read-only Bearer access (HTTP 200 and a valid Inbound list); no live account mutation has been performed.
 
 ## [0.13.14] - 2026-12-31
 
