@@ -1,3 +1,10 @@
+## [0.13.84] - 2026-12-31
+### Security
+- Make customer WireGuard config retrieval read-only: it now looks up the exact stored peer ID/public key instead of calling the provisioning endpoint, so a missing/deleted remote peer cannot be silently recreated by a config-download request.
+- Return the public endpoint, DNS and server public key with the authenticated peer-list response for validated client config rendering.
+- Refuse config delivery for missing, mismatched, disabled, expired or quota-exhausted peers.
+- Add a Node Agent regression test for read-only peer listing and connection metadata.
+
 ## [0.13.83] - 2026-12-31
 ### Fixed
 - Correct the paid-order retry regression fixture so the first attempt journals the baseline expiry and the retry simulates a later clock-derived expiry.

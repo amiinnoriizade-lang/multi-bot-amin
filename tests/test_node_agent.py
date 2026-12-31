@@ -26,6 +26,24 @@ class NodeAgentTests(unittest.TestCase):
     def public_key(self):
         return base64.b64encode(b"x" * 32).decode()
 
+    def test_list_peers_returns_connection_details_without_mutating_peer_state(self):
+        public = self.public_key()
+        with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run") as run:
+            peer, _ = self.wg.create_peer({
+                "name": "read-only-client", "public_key": public,
+                "allowed_ip": "10.8.0.2/32",
+            })
+            run.return_value = "server-public-key"
+            listed = self.wg.list_peers()
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0]["peer_id"], peer["peer_id"])
+        self.assertEqual(listed[0]["endpoint"], "vpn.example.test:51820")
+        self.assertEqual(listed[0]["dns"], "1.1.1.1")
+        self.assertEqual(listed[0]["server_public_key"], "server-public-key")
+        self.assertEqual(len(self.store.list()), 1)
+        self.assertEqual(run.call_args.args,
+                         ("show", "wg0", "public-key"))
+
     def test_create_peer_is_idempotent(self):
         payload = {"name": "customer-1", "public_key": self.public_key(),
                    "allowed_ip": "10.8.0.2/32"}

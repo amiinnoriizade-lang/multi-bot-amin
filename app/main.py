@@ -1133,12 +1133,21 @@ async def main():
     _node,node_client=build_node_agent_client(cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
     metadata=native_link.get('metadata') or {}
     private_key=box.dec(a['credential_enc'])
-    peer=await node_client.provision_wireguard_peer(
-     name=a['username'],public_key=str(metadata.get('public_key') or ''),
-     quota_bytes=int(metadata.get('quota_bytes') or 0),
-     expires_at_ms=int(metadata.get('expires_at_ms') or 0))
-    if peer.get('expired'):
-     return await c.message.answer('این اشتراک به پایان رسیده است؛ برای تمدید با پشتیبانی تماس بگیرید.')
+    peers=await node_client.list_wireguard_peers()
+    peer_id=str(native_link.get('provider_user_id') or '')
+    expected_key=str(metadata.get('public_key') or '')
+    peer=next((item for item in peers if str(item.get('peer_id') or '')==peer_id),None)
+    if peer is None:
+     return await c.message.answer('همتای این اشتراک در نود پیدا نشد؛ برای بررسی با پشتیبانی تماس بگیرید.')
+    if str(peer.get('public_key') or '')!=expected_key:
+     raise RuntimeError('Remote WireGuard peer public key does not match the stored account.')
+    if (not bool(peer.get('enabled')) or bool(peer.get('expired'))
+        or int(peer.get('expires_at_ms') or 0)<=int(__import__('time').time()*1000)):
+     return await c.message.answer('این اشتراک غیرفعال یا منقضی شده است؛ برای تمدید با پشتیبانی تماس بگیرید.')
+    quota=int(peer.get('quota_bytes') or 0)
+    used=int(peer.get('rx_bytes_total') or 0)+int(peer.get('tx_bytes_total') or 0)
+    if quota>0 and used>=quota:
+     return await c.message.answer('حجم این اشتراک به پایان رسیده است؛ برای افزایش حجم اقدام کنید.')
     config=render_wireguard_client_config(private_key,peer)
     await bot.send_document(c.from_user.id,BufferedInputFile(config.encode('utf-8'),filename=f"{a['username']}.conf"),caption=f"WireGuard | {escape(a['username'])}")
     return

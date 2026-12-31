@@ -227,8 +227,14 @@ class WireGuard:
                     self.run("set", self.settings.interface, "peer", peer["public_key"], "remove")
 
     def list_peers(self):
+        """Return persisted peers plus the public connection fields needed for config delivery."""
         self.ensure_ready()
-        return self.store.list()
+        server_public_key = self.run("show", self.settings.interface, "public-key")
+        return [
+            {**peer, "endpoint": self.settings.endpoint, "dns": self.settings.dns,
+             "server_public_key": server_public_key}
+            for peer in self.store.list()
+        ]
 
     def _allocate_client_ip(self) -> str:
         try:
