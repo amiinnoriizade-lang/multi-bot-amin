@@ -1,3 +1,12 @@
+## [0.13.50] - 2026-12-31
+### Security
+- Move WireGuard client key generation to the Multi-Bot panel host. The Node Agent now receives only the client public key and never generates, receives, stores or returns a client private key.
+- Make the WireGuard provisioning endpoint idempotent by public key/name, returning the existing peer identity and address after a retried request so a lost response cannot orphan a private key.
+- Add panel-side X25519 keypair generation and strict WireGuard client configuration rendering helpers with regression tests.
+
+### Limitations
+- Secure provisioning and config helpers are not yet wired into paid-order finalization or encrypted account credential storage. Quota and expiry enforcement remain unavailable; do not sell Node Agent WireGuard plans until those lifecycle controls are implemented and tested.
+
 ## [0.13.49] - 2026-12-31
 ### Fixed
 - Correct the Python test's multi-line context-manager continuation in the Node Agent provisioning regression test; the prior test file contained a doubled trailing backslash and failed to import.

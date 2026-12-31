@@ -53,18 +53,19 @@ All endpoints require the Bearer token and an allowed source IP:
 - `GET /v1/capabilities`
 - `GET /v1/wireguard/peers`
 - `POST /v1/wireguard/peers` with `{"name":"client-1","public_key":"...","allowed_ip":"10.8.0.2/32"}`
+- `POST /v1/wireguard/provision` with `{"name":"client-1","public_key":"..."}`; the response returns peer ID, address, endpoint, DNS and server public key only.
 - `DELETE /v1/wireguard/peers/{peer_id}`
 
-Creation is idempotent for the same public key/name/AllowedIP tuple. A public
-key cannot be reused with different peer data. The agent never generates or
-returns client private keys.
+Provisioning is idempotent by public key and name. A retry returns the existing
+peer and address, so a lost response does not lose a client secret. The panel
+host generates and retains the private key; the Node Agent receives only the
+public key and never generates, stores or returns client private keys.
 
 ## Explicitly not implemented in 0.13.36
 
 OpenVPN certificate lifecycle, SSH/Linux-user lifecycle, quota/expiry accounting,
-traffic sampling, QR/client configuration delivery, node registration UI,
-credential vault integration, and Telegram/web operation parity remain
-unavailable. The capability endpoint reports OpenVPN and SSH as unavailable;
+traffic sampling, QR/client configuration delivery, paid-order integration, expiry/quota enforcement,
+traffic sampling and Telegram/web operation parity remain unavailable. The capability endpoint reports OpenVPN and SSH as unavailable;
 Multi-Bot must not advertise these as active until their independent drivers and
 tests exist. This release is a first node-agent vertical slice, not completion
 of every ShopVPN capability.
