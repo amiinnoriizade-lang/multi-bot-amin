@@ -85,13 +85,31 @@ class TestMultiVPNUIRegistry(unittest.TestCase):
         self.assertIn("api_token_enc", columns)
         self.assertEqual(token_value, "")
 
-    def test_non_sanaei_registry_rejects_bearer_token(self):
+    def test_alireza_xui_registry_rejects_bearer_token(self):
         with self.assertRaisesRegex(ValueError, "فقط برای Sanaei"):
             save_panel(
                 self.path, self.key, name="Wrong token type", base_url="https://xui.example",
                 username="", password="", api_token="not-for-xui", verify_tls=True,
-                inbound_ids=[1], panel_type="3x_ui",
+                inbound_ids=[1], panel_type="alireza_xui",
             )
+
+    def test_3x_ui_registry_encrypts_bearer_token_and_constructs_token_client(self):
+        pid = save_panel(
+            self.path, self.key, name="Token 3X-UI", base_url="https://3x-token.example",
+            api_token="3x-private-token", verify_tls=True, inbound_ids=[12], panel_type="3x_ui",
+        )
+        self.assertNotIn("3x-private-token", str(list_panels(self.path)))
+        with sqlite3.connect(self.path) as db:
+            encrypted = db.execute("SELECT api_token_enc,password_enc FROM vpnui_panels WHERE id=?", (pid,)).fetchone()
+        self.assertEqual(SecretBox(self.key).dec(encrypted[0]), "3x-private-token")
+        self.assertEqual(encrypted[1], "")
+        cfg = SimpleNamespace(
+            database_path=self.path, encryption_key=self.key, panel_base_url="",
+            panel_username="", panel_password="", verify_tls=True, dry_run=False,
+        )
+        with patch("app.panels.factory.create_vpnui_client", return_value=object()) as factory:
+            panel_client(cfg, panel_id=pid)
+        factory.assert_called_once_with("3x_ui", "https://3x-token.example", "", "", True, False, api_token="3x-private-token")
 
     def test_inbound_lookup_without_panel_id_fails_closed_when_ids_overlap(self):
         save_panel(
