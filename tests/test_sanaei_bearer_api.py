@@ -42,6 +42,20 @@ class TestSanaeiBearerAPI(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.close()
 
+    async def test_3x_ui_client_uses_the_same_documented_bearer_header(self):
+        from app.panels.xui import ThreeXUIClient
+        client = ThreeXUIClient(
+            "https://3x-ui.example/base", "", "",
+            verify_tls=False, dry_run=False, api_token="3x-token",
+        )
+        try:
+            self.assertEqual(client.http.headers["Authorization"], "Bearer 3x-token")
+            self.assertTrue(client._logged_in)
+            result = await client.login()
+            self.assertEqual(result["auth"], "bearer")
+        finally:
+            await client.close()
+
     async def test_token_is_attached_to_mutation_requests_too(self):
         seen = []
 
