@@ -1,4 +1,4 @@
-"""Native Remnawave v3.4.x API client (JWT login, numeric user IDs)."""
+"""Native Remnawave v3.4.x API client (API token or admin JWT, numeric user IDs)."""
 from __future__ import annotations
 
 import re
@@ -13,12 +13,15 @@ class RemnawaveError(RuntimeError):
 
 
 class RemnawaveClient:
-    def __init__(self, base_url: str, username: str, password: str, *,
-                 verify_tls: bool = True, timeout: float = 25.0,
+    def __init__(self, base_url: str, username: str = "", password: str = "", *,
+                 api_token: str = "", verify_tls: bool = True, timeout: float = 25.0,
                  caddy_auth_key: str = "", transport: httpx.AsyncBaseTransport | None = None):
         self.base_url = str(base_url).strip().rstrip("/")
         self.username, self.password = str(username), str(password)
+        self.api_token = str(api_token).strip()
         self.caddy_auth_key = str(caddy_auth_key).strip()
+        if not self.api_token and (not self.username or not self.password):
+            raise ValueError("Remnawave requires an API token or admin username and password.")
         if not self.base_url.startswith("https://") or not self.base_url[8:].split("/", 1)[0]:
             raise ValueError("Remnawave base URL must use HTTPS.")
         if not verify_tls:
@@ -68,6 +71,11 @@ class RemnawaveClient:
         return user
 
     async def login(self) -> str:
+        # API tokens are created in Dashboard → Remnawave Settings → API Tokens.
+        # They are distinct from admin JWTs returned by /api/auth/login.
+        if self.api_token:
+            self._token = self.api_token
+            return self._token
         response = await self.http.post(
             self.base_url + "/api/auth/login",
             json={"username": self.username, "password": self.password},
@@ -89,7 +97,7 @@ class RemnawaveClient:
             headers["X-Api-Key"] = self.caddy_auth_key
         response = await self.http.request(method, self.base_url + path,
                                            headers=headers, **kwargs)
-        if response.status_code == 401:
+        if response.status_code == 401 and not self.api_token:
             self._token = None
             await self.login()
             headers["Authorization"] = f"Bearer {self._token}"
