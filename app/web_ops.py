@@ -263,6 +263,7 @@ async def _approve_order_async(order_id):
                         expiry_base = max(int(existing["expiry_ms"] or 0), int(__import__("time").time()*1000))
                         expiry = add_months_ms(int(order["months"]), from_ms=expiry_base)
                         new_quota = gb_bytes(int(order["volume_gb"])) if int(order["volume_gb"]) else 0
+                        write_started = True
                         operation_id, verified, config_peer = await update_node_agent_account_limits(
                             cfg, int(existing["id"]), existing, source_native_link,
                             order_id=int(order_id), operation_type="renewal",

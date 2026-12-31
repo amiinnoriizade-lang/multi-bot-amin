@@ -1,3 +1,7 @@
+## [0.13.64] - 2026-12-31
+### Fixed
+- Mark Node Agent renewal as a remote write before issuing the limit update, ensuring an uncertain response locks the paid order instead of releasing it for an unsafe retry.
+
 ## [0.13.63] - 2026-12-31
 ### Tests
 - Add regression coverage for Node Agent renewal limit updates, exact peer identity verification, and persisted account mapping metadata.
