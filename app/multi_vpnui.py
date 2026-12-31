@@ -169,7 +169,7 @@ async def list_all_inbounds(cfg):
     clients = []
     # Native-only installations intentionally have no legacy X-UI endpoint.
     # Do not attempt a request against an empty URL.
-    if cfg.panel_base_url and cfg.panel_username and cfg.panel_password:
+    if cfg.panel_base_url and (getattr(cfg, "panel_api_token", None) or (cfg.panel_username and cfg.panel_password)):
         from .panels.factory import create_vpnui_client
         legacy = create_vpnui_client(getattr(cfg,"panel_type","vpn_ui"),cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,False,api_token=getattr(cfg,"panel_api_token",None))
         clients.append((legacy, None, None, "پیش‌فرض", getattr(cfg,"panel_type","vpn_ui")))
