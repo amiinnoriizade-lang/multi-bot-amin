@@ -156,25 +156,32 @@ if (( legacy_count > 0 )); then
   ask_panel_endpoint "$primary_title" "$PANEL_BASE_URL" yes; PANEL_BASE_URL="$REPLY"
   case "$PANEL_TYPE" in
     vpn_ui) echo "روش VPN-UI: ورود نشست پنل با نام کاربری/رمز از مسیر /login و سپس بررسی Inboundها.";;
-    sanaei) echo "روش Sanaei: API Token با هدر Authorization: Bearer؛ بدون ورود نام کاربری/رمز.";;
-    3x_ui) echo "روش 3X-UI: ورود نشست با نام کاربری/رمز و بررسی Inboundها از API.";;
+    sanaei) echo "روش Sanaei: API Token با هدر Authorization: Bearer یا ورود نشست با نام کاربری/رمز.";;
+    3x_ui) echo "روش 3X-UI: API Token با هدر Authorization: Bearer یا ورود نشست با نام کاربری/رمز؛ هر دو روش مستند شده‌اند.";;
     alireza_xui) echo "روش Alireza X-UI: ورود نشست با نام کاربری/رمز و بررسی سازگاری API.";;
   esac
-  if [[ "$PANEL_TYPE" == "sanaei" ]]; then
-    echo "Sanaei می‌تواند روی همین سرور یا سرور جداگانه باشد؛ در این مرحله فقط اتصال API تنظیم می‌شود."
-    echo "احراز هویت فقط با API Token و Bearer انجام می‌شود؛ نام کاربری/رمز پنل درخواست نمی‌شود."
-    if [[ -n "$PANEL_API_TOKEN_ENC" ]]; then
-      read -r -s -u 3 -p 'API Token سنایی [Enter = حفظ توکن قبلی]: ' PANEL_API_TOKEN; echo >&2
+  if [[ "$PANEL_TYPE" == "sanaei" || "$PANEL_TYPE" == "3x_ui" ]]; then
+    echo "$primary_title می‌تواند روی همین سرور یا سرور جداگانه باشد؛ در این مرحله فقط اتصال API تنظیم می‌شود."
+    echo "روش احراز هویت را انتخاب کنید: 1) API Token (پیشنهادی)  2) نام کاربری و رمز عبور"
+    ask_value "روش احراز هویت $primary_title [1]" "1" yes; primary_auth_choice="$REPLY"
+    if [[ "$primary_auth_choice" == "1" ]]; then
+      if [[ -n "$PANEL_API_TOKEN_ENC" ]]; then
+        read -r -s -u 3 -p "API Token $primary_title [Enter = حفظ توکن قبلی]: " PANEL_API_TOKEN; echo >&2
+      else
+        ask_secret "API Token $primary_title" "" yes; PANEL_API_TOKEN="$REPLY"
+      fi
+      if [[ -z "$PANEL_API_TOKEN" && -z "$PANEL_API_TOKEN_ENC" ]]; then
+        echo "[ERROR] API Token is required." >&2; exit 1
+      fi
+      PANEL_USERNAME=""; PANEL_PASSWORD=""; VPNUI_USERNAME=""; VPNUI_PASSWORD=""
     else
-      ask_secret 'API Token سنایی' "" yes; PANEL_API_TOKEN="$REPLY"
+      PANEL_API_TOKEN_ENC=""; PANEL_API_TOKEN=""
+      ask_value "نام کاربری پنل $primary_title" "$PANEL_USERNAME" yes; PANEL_USERNAME="$REPLY"
+      ask_secret "رمز عبور پنل $primary_title" "$PANEL_PASSWORD" yes; PANEL_PASSWORD="$REPLY"
+      VPNUI_USERNAME="$PANEL_USERNAME"; VPNUI_PASSWORD="$PANEL_PASSWORD"
     fi
-    PANEL_USERNAME=""
-    PANEL_PASSWORD=""
-    VPNUI_USERNAME=""
-    VPNUI_PASSWORD=""
   else
-    PANEL_API_TOKEN_ENC=""
-    PANEL_API_TOKEN=""
+    PANEL_API_TOKEN_ENC=""; PANEL_API_TOKEN=""
     ask_value 'نام کاربری پنل' "$PANEL_USERNAME" yes; PANEL_USERNAME="$REPLY"
     ask_secret 'رمز عبور پنل' "$PANEL_PASSWORD" yes; PANEL_PASSWORD="$REPLY"
     VPNUI_USERNAME="$PANEL_USERNAME"; VPNUI_PASSWORD="$PANEL_PASSWORD"
@@ -232,8 +239,15 @@ for choice in "${selected_panels[@]}"; do
   ask_value "نام نمایشی اتصال $extra_name" "$extra_name" yes; extra_display_name="$REPLY"
   ask_panel_endpoint "$extra_name" "" yes; extra_url="$REPLY"
   extra_user=""; extra_password=""; extra_api_token=""
-  if [[ "$extra_type" == "sanaei" ]]; then
-    ask_secret "API Token سنایی $extra_name" "" yes; extra_api_token="$REPLY"
+  if [[ "$extra_type" == "sanaei" || "$extra_type" == "3x_ui" ]]; then
+    echo "روش احراز هویت $extra_name: 1) API Token (پیشنهادی)  2) نام کاربری و رمز"
+    ask_value "روش احراز هویت $extra_name [1]" "1" yes; extra_auth_choice="$REPLY"
+    if [[ "$extra_auth_choice" == "1" ]]; then
+      ask_secret "API Token $extra_name" "" yes; extra_api_token="$REPLY"
+    else
+      ask_value "نام کاربری پنل $extra_name" "" yes; extra_user="$REPLY"
+      ask_secret "رمز عبور پنل $extra_name" "" yes; extra_password="$REPLY"
+    fi
   else
     ask_value "نام کاربری پنل $extra_name" "" yes; extra_user="$REPLY"
     ask_secret "رمز عبور پنل $extra_name" "" yes; extra_password="$REPLY"
