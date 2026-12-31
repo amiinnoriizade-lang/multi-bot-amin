@@ -236,3 +236,78 @@ async def node_agent_peer_usage(client, peer_id: str) -> dict:
         except (TypeError, ValueError) as exc:
             raise RuntimeError("Node Agent returned invalid usage or limit data.") from exc
     return match
+
+async def update_node_agent_account_limits(
+    cfg, account_id: int, account, link, *, order_id: int,
+    operation_type: str, quota_bytes: int, expires_at_ms: int,
+    reset_usage: bool,
+):
+    """Update limits on the exact mapped peer and verify remote state before local finalization."""
+    operation_type = str(operation_type).strip().lower()
+    if operation_type not in {"renewal", "topup"}:
+        raise ValueError("Unsupported Node Agent account limit operation.")
+    if str(link.get("panel_type", "")).lower() != "node_agent":
+        raise ValueError("Account is not linked to a Node Agent.")
+    node_id = str(link.get("panel_instance_id") or "").strip()
+    peer_id = str(link.get("provider_user_id") or "").strip()
+    metadata = link.get("metadata") or {}
+    if isinstance(metadata, str):
+        metadata = json.loads(metadata)
+    expected_key = str(metadata.get("public_key") or "").strip()
+    if not node_id or not peer_id or not expected_key:
+        raise ValueError("Node Agent account mapping is incomplete.")
+    if type(quota_bytes) is not int or quota_bytes < 0 or type(expires_at_ms) is not int:
+        raise ValueError("Node Agent quota or expiry is invalid.")
+    operation, created = await begin_panel_operation(
+        cfg.database_path, account_id=int(account_id), order_id=int(order_id),
+        operation_type=operation_type,
+        idempotency_key=f"order:{int(order_id)}:node-agent:{operation_type}",
+        request={"panel_type":"node_agent","panel_instance_id":node_id,
+                 "peer_id":peer_id,"quota_bytes":quota_bytes,
+                 "expires_at_ms":expires_at_ms,"reset_usage":bool(reset_usage)},
+    )
+    if not created:
+        raise RuntimeError("A prior Node Agent limit update is already journaled.")
+    client = None
+    try:
+        _node, client = build_node_agent_client(
+            cfg.database_path, cfg.encryption_key, node_id
+        )
+        peers = await client.list_wireguard_peers()
+        current = next((p for p in peers if str(p.get("peer_id")) == peer_id), None)
+        if current is None or str(current.get("public_key")) != expected_key:
+            raise RuntimeError("Remote WireGuard peer identity does not match the stored account mapping.")
+        await client.update_wireguard_peer_limits(
+            peer_id, quota_bytes=quota_bytes, expires_at_ms=expires_at_ms,
+            reset_usage=bool(reset_usage),
+        )
+        readback = await client.list_wireguard_peers()
+        verified = next((p for p in readback if str(p.get("peer_id")) == peer_id), None)
+        if (verified is None or str(verified.get("public_key")) != expected_key
+                or not bool(verified.get("enabled")) or bool(verified.get("expired"))
+                or int(verified.get("quota_bytes") or 0) != quota_bytes
+                or int(verified.get("expires_at_ms") or 0) != expires_at_ms):
+            raise RuntimeError("Node Agent did not confirm the requested WireGuard limits.")
+        metadata.update({"quota_bytes":quota_bytes,"expires_at_ms":expires_at_ms})
+        from .db import connect
+        async with connect(cfg.database_path) as db:
+            cur = await db.execute(
+                """UPDATE panel_account_links SET metadata_json=?,updated_at=CURRENT_TIMESTAMP
+                   WHERE account_id=? AND panel_type='node_agent'
+                     AND panel_instance_id=? AND provider_user_id=?""",
+                (json.dumps(metadata,ensure_ascii=False,sort_keys=True),
+                 int(account_id),node_id,peer_id),
+            )
+            await db.commit()
+            if cur.rowcount != 1:
+                raise RuntimeError("Node Agent account metadata could not be updated.")
+        return int(operation["id"]), verified
+    except Exception as exc:
+        await finish_panel_operation(
+            cfg.database_path, int(operation["id"]), status="unknown",
+            error=str(exc)[:1000],
+        )
+        raise
+    finally:
+        if client is not None:
+            await client.close()

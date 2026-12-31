@@ -959,13 +959,15 @@ async def finish_topup(path, order_id, account_id, gigabytes, *, panel_operation
    (int(order_id),int(account_id))
   )).fetchone()
   account=await (await db.execute(
-   "SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status='active'",
+   "SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status IN ('active','expired')",
    (int(account_id),int(order['telegram_id']) if order else 0)
   )).fetchone()
   if not order or not account or int(order['topup_gb'] or 0)!=int(gigabytes):
    raise ValueError('وضعیت سفارش افزایش حجم یا حساب مقصد تغییر کرده است.')
+  if int(account['expiry_ms'] or 0) <= int(__import__('time').time()*1000):
+   raise ValueError('افزایش حجم پس از پایان انقضا مجاز نیست؛ ابتدا تمدید کنید.')
   new_volume=int(account['volume_gb'] or 0)+int(gigabytes)
-  await db.execute("UPDATE accounts SET volume_gb=? WHERE id=?",(new_volume,int(account_id)))
+  await db.execute("UPDATE accounts SET volume_gb=?,status='active' WHERE id=?",(new_volume,int(account_id)))
   if panel_operation_id is not None:
    op=await db.execute("""
     UPDATE panel_operations SET status='succeeded',result_json='{"confirmed":true}',
