@@ -1,3 +1,11 @@
+## [0.13.30] - 2026-12-31
+### Fixed
+- Add a dedicated Sanaei 3.13.5 Clients API adapter: create with JSON `/panel/api/clients/add`, update by client email, and delete by resolving the stored legacy identity to the exact client email and inbound.
+- Verify a newly-created Sanaei client can be read back and is attached to the requested inbound before allowing order finalization.
+- Keep the legacy inbounds/addClient contract unchanged for VPN-UI, upstream 3X-UI and Alireza X-UI.
+### Tests
+- Add mocked API-contract tests for Sanaei create, read-back verification, update, delete and fail-closed inbound/identity matching.
+
 ## [0.13.29] - 2026-12-31
 ### Fixed
 - Explicitly isolate the legacy VPN-UI config test from inherited PANEL_* settings in the server environment, preventing a Sanaei host configuration from changing the test's target provider.
