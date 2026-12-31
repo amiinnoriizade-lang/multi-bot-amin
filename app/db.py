@@ -1170,8 +1170,11 @@ async def add_renewal_order(path,uid,account_id,plan_code,encryption_key=None):
   a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status='active'",(account_id,uid))).fetchone()
   p=await (await db.execute('SELECT * FROM plans WHERE code=? AND enabled=1',(plan_code,))).fetchone()
   if not a or not p: raise ValueError('حساب یا پلن معتبر نیست.')
-  if a['protocol'] != p['protocol']: raise ValueError('پروتکل پلن با حساب یکسان نیست.')
-  if p['inbound_id'] and int(a['inbound_id']) != int(p['inbound_id']): raise ValueError('Inbound پلن با حساب یکسان نیست؛ پلن همان Inbound را انتخاب کنید.')
+  if normalize_protocol(a['protocol']) != normalize_protocol(p['protocol']):
+   raise ValueError('پروتکل پلن با حساب یکسان نیست.')
+  # The selected plan defines sale volume, duration and price only. The order
+  # is pinned to the existing account's panel and inbound below, so a catalog
+  # plan must not be tied to the same server/inbound as the account.
   native_link=await (await db.execute(
    "SELECT panel_type,panel_instance_id FROM panel_account_links WHERE account_id=?",(int(account_id),)
   )).fetchone()
@@ -1183,12 +1186,8 @@ async def add_renewal_order(path,uid,account_id,plan_code,encryption_key=None):
    native_plan=resolve_catalog_native_plan(path,key,p)
    if not native_plan or native_plan['instance_id']!=native_link['panel_instance_id']:
     raise ValueError('پلن انتخابی متعلق به اتصال Native حساب نیست.')
-  else:
-   from .panel_routing import resolve_vpnui_panel_id_async
-   account_route=await resolve_vpnui_panel_id_async(db,int(a['inbound_id']),a['panel_id'])
-   plan_route=await resolve_vpnui_panel_id_async(db,int(p['inbound_id'] or a['inbound_id']),p['panel_id'])
-   if account_route!=plan_route:
-    raise ValueError('پلن انتخابی متعلق به سرور دیگری است؛ برای تمدید باید پلنی از همان اتصال و Inbound حساب انتخاب کنید.')
+  # Non-Native renewals are routed to the original account connection via
+  # account.panel_id and account.inbound_id in the order INSERT below.
   base_amount=int(p['price'])
   amount=await _representative_price(db,uid,base_amount,plan_code=plan_code,protocol=a['protocol'],inbound_id=a['inbound_id'])
   await _validate_representative_sale(db,uid,a['protocol'],a['inbound_id'],renewal=True,amount=amount,volume_gb=p['volume_gb'])
