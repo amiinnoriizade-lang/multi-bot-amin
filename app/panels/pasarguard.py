@@ -20,8 +20,9 @@ class PasarGuardClient:
         self,
         base_url: str,
         username: str,
-        password: str,
+        password: str = "",
         *,
+        api_key: str = "",
         verify_tls: bool = True,
         timeout: float = 25.0,
         transport: httpx.AsyncBaseTransport | None = None,
@@ -29,6 +30,7 @@ class PasarGuardClient:
         self.base_url = str(base_url).strip().rstrip("/")
         self.username = str(username)
         self.password = str(password)
+        self.api_key = str(api_key).strip()
         if not self.base_url.startswith(("https://", "http://")):
             raise ValueError("PasarGuard URL must include http:// or https://")
         if self.base_url.startswith("http://") and verify_tls:
@@ -76,6 +78,11 @@ class PasarGuardClient:
             raise PasarGuardError("PasarGuard returned malformed JSON.") from exc
 
     async def login(self) -> str:
+        if self.api_key:
+            self._token = self.api_key
+            return self.api_key
+        if not self.username or not self.password:
+            raise PasarGuardError("PasarGuard requires an API key or admin username/password.")
         response = await self.http.post(
             self.base_url + "/api/admin/token",
             data={
@@ -96,12 +103,18 @@ class PasarGuardClient:
         if not self._token:
             await self.login()
         headers = dict(kwargs.pop("headers", {}) or {})
-        headers["Authorization"] = f"Bearer {self._token}"
+        if self.api_key:
+            headers["X-Api-Key"] = self.api_key
+        else:
+            headers["Authorization"] = f"Bearer {self._token}"
         response = await self.http.request(method, self.base_url + path, headers=headers, **kwargs)
         if response.status_code == 401:
             self._token = None
             await self.login()
-            headers["Authorization"] = f"Bearer {self._token}"
+            if self.api_key:
+                headers["X-Api-Key"] = self.api_key
+            else:
+                headers["Authorization"] = f"Bearer {self._token}"
             response = await self.http.request(method, self.base_url + path, headers=headers, **kwargs)
         return await self._decode(response)
 
