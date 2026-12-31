@@ -1164,8 +1164,11 @@ def native_panels_page():
             '<label>نام نمایشی<input class="field" name="name" required maxlength="80" placeholder="Marzban اروپا"></label>'
             '<label>نوع پنل<select class="field" name="panel_type" required><option value="marzban">Marzban</option><option value="marzneshin">Marzneshin</option><option value="remnawave">Remnawave</option><option value="pasarguard">PasarGuard</option></select></label>'
             '<label>آدرس HTTPS پنل<input class="field" name="base_url" type="url" required placeholder="https://panel.example.com"></label>'
-            '<label>نام کاربری API<input class="field" name="username" required autocomplete="username"></label>'
-            '<label>رمز عبور API<input class="field" name="password" type="password" required autocomplete="new-password"></label>'
+            '<label>روش احراز هویت<select class="field" name="auth_mode"><option value="password">نام کاربری و رمز / دریافت توکن</option><option value="api_key">PasarGuard API Key مستقل</option></select></label>'
+            '<label>نام کاربری مدیر (برای حالت رمز عبور)<input class="field" name="username" autocomplete="username"></label>'
+            '<label>رمز عبور مدیر (برای حالت رمز عبور)<input class="field" name="password" type="password" autocomplete="new-password"></label>'
+            '<label>PasarGuard API Key (برای حالت API Key)<input class="field" name="api_key" type="password" autocomplete="new-password"></label>'
+            '<label>Remnawave Caddy Auth Key اختیاری (X-Api-Key)<input class="field" name="caddy_auth_key" type="password" autocomplete="new-password"></label>'
             '<label style="grid-column:1/-1">نقشه پلن‌ها (JSON)<textarea class="field" name="plan_map_json" rows="9" required placeholder=\'{ "plan-code": { ... } }\'></textarea></label></div>'
             '<button class="btn" type="submit">ذخیره اتصال رمزنگاری‌شده</button></form></section>')
     body += '<section class="glass panel"><h3>اتصال‌های ثبت‌شده</h3>'
@@ -1209,8 +1212,11 @@ def native_panels_edit(instance_id):
             '<label>نام نمایشی<input class="field" name="name" required maxlength="80" value="' + escape(str(row["name"])) + '"></label>'
             '<label>نوع پنل<input class="field" name="panel_type" readonly value="' + escape(str(row["panel_type"])) + '"></label>'
             '<label>آدرس HTTPS پنل<input class="field" name="base_url" type="url" readonly value="' + escape(str(row["base_url"])) + '"></label>'
-            '<label>نام کاربری API<input class="field" name="username" required value="' + escape(str(row["username"])) + '"></label>'
-            '<label>رمز عبور API<input class="field" name="password" type="password" required autocomplete="new-password"></label>'
+            '<label>روش احراز هویت<select class="field" name="auth_mode"><option value="password" ' + ('selected' if row.get("auth_mode", "password") == "password" else '') + '>نام کاربری و رمز / دریافت توکن</option><option value="api_key" ' + ('selected' if row.get("auth_mode") == "api_key" else '') + '>PasarGuard API Key مستقل</option></select></label>'
+            '<label>نام کاربری مدیر<input class="field" name="username" value="' + escape(str(row["username"])) + '"></label>'
+            '<label>رمز عبور مدیر<input class="field" name="password" type="password" autocomplete="new-password"></label>'
+            '<label>PasarGuard API Key (در صورت انتخاب API Key)<input class="field" name="api_key" type="password" autocomplete="new-password"></label>'
+            '<label>Remnawave Caddy Auth Key اختیاری<input class="field" name="caddy_auth_key" type="password" autocomplete="new-password"></label>'
             '<label style="grid-column:1/-1">نقشه پلن‌ها (JSON)<textarea class="field" name="plan_map_json" rows="10" required>' + plan_json + '</textarea></label></div>'
             '<button class="btn" type="submit">ذخیره تغییرات</button> <a class="btn" href="/native-panels">بازگشت</a></form></section>')
     return page("ویرایش اتصال پنل بومی", body)
@@ -1233,6 +1239,9 @@ def native_panels_save():
             base_url=request.form.get("base_url", ""),
             username=request.form.get("username", ""),
             password=request.form.get("password", ""),
+            auth_mode=request.form.get("auth_mode", "password"),
+            api_key=request.form.get("api_key", ""),
+            caddy_auth_key=request.form.get("caddy_auth_key", ""),
             plan_map=plan_map, verify_tls=True, enabled=request.form.get("enabled", "1") == "1",
             panel_row_id=int(row_id) if row_id else None,
         )
@@ -1274,7 +1283,7 @@ def native_panels_test(instance_id):
                 await client.close()
         asyncio.run(verify())
         client = None
-        flash("ورود API موفق بود. این آزمایش فقط احراز هویت را تأیید می‌کند، نه صحت تمام عملیات فروش.")
+        flash("اتصال API موفق بود. این آزمایش فقط احراز هویت را تأیید می‌کند، نه صحت تمام عملیات فروش.")
     except Exception as exc:
         flash("آزمایش API ناموفق بود: " + str(exc)[:240])
     finally:
