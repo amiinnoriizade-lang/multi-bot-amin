@@ -51,5 +51,35 @@ class TestConfig(unittest.TestCase):
                 else:
                     os.environ[key] = value
 
+
+    def test_sanaei_accepts_encrypted_bearer_token_without_password(self):
+        from cryptography.fernet import Fernet
+        key = Fernet.generate_key()
+        encrypted = Fernet(key).encrypt(b"test-sanaei-token").decode()
+        values = {
+            "BOT_TOKEN": "123456:TEST_TOKEN",
+            "ADMIN_IDS": "123456789",
+            "PANEL_TYPE": "sanaei",
+            "PANEL_BASE_URL": "https://sanaei.example.com/base",
+            "PANEL_USERNAME": "",
+            "PANEL_PASSWORD": "",
+            "PANEL_API_TOKEN_ENC": encrypted,
+            "APP_ENCRYPTION_KEY": key.decode(),
+        }
+        old = {name: os.environ.get(name) for name in values}
+        try:
+            os.environ.update(values)
+            cfg = load_config()
+            self.assertEqual(cfg.panel_api_token, "test-sanaei-token")
+            self.assertEqual(cfg.panel_username, "")
+            self.assertEqual(cfg.panel_password, "")
+        finally:
+            for name, value in old.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
+
 if __name__ == "__main__":
     unittest.main()
