@@ -32,7 +32,7 @@ ask_secret() {
       REPLY="$(openssl rand -hex 32)"
       return
     fi
-    if [[ "${#value}" -ge 32 ]]; then REPLY="$value"; return; fi
+    if [[ "${#value}" -ge 32 && "${#value}" -le 256 && "$value" =~ ^[A-Za-z0-9._~-]+$ ]]; then REPLY="$value"; return; fi
     echo "Token must contain at least 32 characters." >&2
   done
 }
@@ -71,8 +71,17 @@ valid_hostport "$WG_ENDPOINT" || { echo "Invalid endpoint host:port." >&2; exit 
 ask "WireGuard server tunnel address/prefix" ""
 WG_SERVER_ADDRESS="$REPLY"
 valid_ip_interface "$WG_SERVER_ADDRESS" || { echo "Invalid server address/prefix." >&2; exit 1; }
-ask "DNS for client configs" "1.1.1.1"; WG_DNS="$REPLY"
-[[ -n "$WG_DNS" && "$WG_DNS" != *$'\n'* && "$WG_DNS" != *$'\r'* ]] || { echo "Invalid DNS value." >&2; exit 1; }
+ask "DNS for client configs (comma-separated IP addresses)" "1.1.1.1"; WG_DNS="$REPLY"
+python3 - "$WG_DNS" <<'PY'
+import ipaddress,sys
+try:
+    values=[x.strip() for x in sys.argv[1].split(",")]
+    if not values or any(not x for x in values): raise ValueError()
+    for value in values: ipaddress.ip_address(value)
+except ValueError:
+    print("DNS must be a comma-separated list of valid IPv4/IPv6 addresses.",file=sys.stderr)
+    raise SystemExit(1)
+PY
 ask "Multi-Bot panel source IP/CIDR (required)" ""
 PANEL_CIDR="$REPLY"
 valid_ipv4_or_cidr "$PANEL_CIDR" || { echo "A valid panel source IP/CIDR is required." >&2; exit 1; }
@@ -137,6 +146,10 @@ chmod 0640 "$KEY"
 install -m 0644 "$TMP/src/deploy/multi-bot-node-agent.service" "/etc/systemd/system/$SERVICE.service"
 # The service has a dedicated account; it needs access to its TLS key.
 sed -i 's|^ReadOnlyPaths=/etc/multi-bot-node$|ReadOnlyPaths=/etc/multi-bot-node|' "/etc/systemd/system/$SERVICE.service"
+PORT="${LISTEN##*:}"
+if command -v ufw >/dev/null 2>&1 && ufw status | grep -q '^Status: active'; then
+  ufw allow from "$PANEL_CIDR" to any port "$PORT" proto tcp
+fi
 systemctl daemon-reload
 systemctl enable --now "$SERVICE"
 sleep 2
@@ -147,10 +160,6 @@ if ! systemctl is-active --quiet "$SERVICE"; then
 fi
 
 FINGERPRINT="$(openssl x509 -in "$CERT" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-PORT="${LISTEN##*:}"
-if command -v ufw >/dev/null 2>&1 && ufw status | grep -q '^Status: active'; then
-  ufw allow from "$PANEL_CIDR" to any port "$PORT" proto tcp
-fi
 
 echo
 echo "Node Agent installed and active."

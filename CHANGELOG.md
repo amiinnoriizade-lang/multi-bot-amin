@@ -1,3 +1,9 @@
+## [0.13.69] - 2026-12-31
+### Hardened
+- Validate Node Agent DNS entries as comma-separated IP addresses and restrict custom API tokens to safe environment-file characters.
+- Apply the UFW panel-source allow rule before starting the Node Agent service.
+- Document authenticated certificate transfer and safe panel-side node registration requirements.
+
 ## [0.13.68] - 2026-12-31
 ### Added
 - Add a dedicated, repeatable Node Agent installer for a preconfigured WireGuard node.

@@ -120,7 +120,20 @@ sudo bash install-node-agent.sh
 
 The installer creates a dedicated service user, a TLS certificate, a random
 API token (unless one is supplied interactively), a restricted systemd unit,
-and a persistent SQLite state directory. It displays the token and certificate
-SHA-256 fingerprint once; register those values with the Multi-Bot panel and
-store the token securely. The node's WireGuard interface, routes, forwarding,
-and NAT must already be configured and are not changed by this installer.
+and a persistent SQLite state directory. DNS values must be valid IP addresses
+and custom tokens are restricted to safe environment-file characters. When UFW
+is active, the installer adds an allow rule for the panel source CIDR before
+starting the service.
+
+It displays the token and certificate SHA-256 fingerprint once. Copy the
+certificate to the Multi-Bot host over an authenticated channel, for example:
+
+```sh
+scp root@NODE_HOST:/etc/multi-bot-node/agent.crt ./node-agent-NODE_ID.crt
+```
+
+Then place it in a protected absolute path on the bot host and register the
+Node Agent using its HTTPS URL, token, certificate path and displayed
+fingerprint. Never send the token through chat or commit it to source control.
+The node's WireGuard interface, routes, forwarding, and NAT must already be
+configured and are not changed by this installer.
