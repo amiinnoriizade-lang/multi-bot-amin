@@ -99,27 +99,31 @@ class NodeAgentTests(unittest.TestCase):
             with self.assertRaises(AgentError):
                 self.wg._allocate_client_ip()
 
-    def test_provision_peer_returns_private_key_once_and_persists_only_public_key(self):
-        private = base64.b64encode(b"p" * 32).decode()
-        public = base64.b64encode(b"q" * 32).decode()
-        def fake_run(*args):
-            if args == ("show", "wg0", "public-key"):
-                return "server-public-key"
-            return ""
-        with patch.object(self.wg, "ensure_ready"), \
-             patch.object(self.wg, "run", side_effect=fake_run), \
-             patch("node_agent.server.subprocess.run", side_effect=[
-                 type("Result", (), {"stdout": private})(),
-                 type("Result", (), {"stdout": public})(),
-             ]) as run_mock:
-            result = self.wg.provision_peer("customer-1")
-        self.assertEqual(result["private_key"], private)
-        self.assertEqual(result["public_key"], public)
-        self.assertEqual(result["address"], "10.8.0.2/32")
-        self.assertEqual(run_mock.call_args_list[1].kwargs["input"], private + "\n")
-        stored = self.store.list()[0]
-        self.assertEqual(stored["public_key"], public)
-        self.assertNotIn("private_key", stored)
+    def test_provision_peer_is_idempotent_and_never_handles_private_key(self):
+        public = self.public_key()
+        with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run") as run:
+            first = self.wg.provision_peer("customer-1", public)
+            second = self.wg.provision_peer("customer-1", public)
+        self.assertEqual(first["peer_id"], second["peer_id"])
+        self.assertEqual(first["address"], second["address"])
+        self.assertEqual(first["public_key"], public)
+        self.assertNotIn("private_key", first)
+        self.assertEqual(len(self.store.list()), 1)
+        adds = [call for call in run.call_args_list
+                if call.args[:3] == ("set", "wg0", "peer")]
+        self.assertEqual(len(adds), 1)
+
+    def test_provision_peer_rejects_reusing_public_key_with_different_name(self):
+        public = self.public_key()
+        with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run"):
+            self.wg.provision_peer("customer-1", public)
+            with self.assertRaisesRegex(AgentError, "different peer name"):
+                self.wg.provision_peer("customer-2", public)
+
+    def test_provision_peer_rejects_invalid_public_key(self):
+        with patch.object(self.wg, "ensure_ready"):
+            with self.assertRaises(AgentError):
+                self.wg.provision_peer("customer-1", "invalid")
 
     def test_delete_is_safe_for_unknown_peer(self):
         with patch.object(self.wg, "ensure_ready"):

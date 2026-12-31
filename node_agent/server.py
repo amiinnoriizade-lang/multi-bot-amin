@@ -190,52 +190,48 @@ class WireGuard:
                 return f"{value}/{network.max_prefixlen}"
         raise AgentError("No free WireGuard client address is available in the configured subnet.")
 
-    def provision_peer(self, name: str) -> dict[str, Any]:
-        """Generate a client keypair in memory, allocate an address and add its public key.
+    def provision_peer(self, name: str, public_key: str) -> dict[str, Any]:
+        """Register a panel-generated public key and return only non-secret config.
 
-        The private key is returned once over the authenticated TLS channel and is
-        never written to the agent database or command logs.
+        Repeating the same name/public-key request returns the same peer and
+        address, so a lost HTTP response cannot orphan a newly generated key.
         """
         name = str(name or "").strip()
+        public_key = str(public_key or "").strip()
         if not NAME_RE.fullmatch(name):
             raise AgentError("Peer name must be 1-64 safe characters.")
+        if not PUBKEY_RE.fullmatch(public_key):
+            raise AgentError("Invalid WireGuard public key.")
+        try:
+            public_raw = base64.b64decode(public_key, validate=True)
+        except Exception as exc:
+            raise AgentError("Invalid WireGuard public key.") from exc
+        if len(public_raw) != 32:
+            raise AgentError("WireGuard public key must decode to 32 bytes.")
         endpoint = str(getattr(self.settings, "endpoint", "") or "").strip()
         dns = str(getattr(self.settings, "dns", "1.1.1.1") or "1.1.1.1").strip()
         if not endpoint or any(ch.isspace() for ch in endpoint):
             raise AgentError("A valid WireGuard endpoint is not configured.")
+        if not dns or any(ch in dns for ch in "\r\n"):
+            raise AgentError("A valid WireGuard DNS value is not configured.")
         with self.lock:
             self.ensure_ready()
-            try:
-                private_result = subprocess.run(
-                    ["wg", "genkey"], check=True, capture_output=True,
-                    text=True, timeout=10,
-                )
-                private_key = private_result.stdout.strip()
-                public_result = subprocess.run(
-                    ["wg", "pubkey"], input=private_key + "\n",
-                    check=True, capture_output=True, text=True, timeout=10,
-                )
-                public_key = public_result.stdout.strip()
-            except (subprocess.SubprocessError, OSError) as exc:
-                raise AgentError("WireGuard key generation failed.") from exc
-            try:
-                private_raw = base64.b64decode(private_key, validate=True)
-                public_raw = base64.b64decode(public_key, validate=True)
-            except Exception as exc:
-                raise AgentError("WireGuard returned an invalid keypair.") from exc
-            if len(private_raw) != 32 or len(public_raw) != 32:
-                raise AgentError("WireGuard returned an invalid keypair length.")
-            allowed_ip = self._allocate_client_ip()
-            peer, created = self.create_peer({
-                "name": name, "public_key": public_key, "allowed_ip": allowed_ip,
-            })
-            if not created:
-                raise AgentError("Generated WireGuard public key unexpectedly already exists.")
+            peer = next((p for p in self.store.list()
+                         if p["public_key"] == public_key), None)
+            if peer is not None:
+                if peer["name"] != name:
+                    raise AgentError("Public key is already registered under a different peer name.")
+            else:
+                allowed_ip = self._allocate_client_ip()
+                peer, _created = self.create_peer({
+                    "name": name, "public_key": public_key,
+                    "allowed_ip": allowed_ip,
+                })
             server_public_key = self.run("show", self.settings.interface, "public-key")
             return {
                 "peer_id": peer["peer_id"], "name": name,
-                "private_key": private_key, "public_key": public_key,
-                "address": allowed_ip, "endpoint": endpoint, "dns": dns,
+                "public_key": public_key, "address": peer["allowed_ip"],
+                "endpoint": endpoint, "dns": dns,
                 "server_public_key": server_public_key,
             }
 
@@ -378,7 +374,7 @@ def build_handler(settings: Settings, store: Store, wg: WireGuard):
             if self.path == "/v1/wireguard/provision":
                 try:
                     payload = self.body_json()
-                    result = wg.provision_peer(str(payload.get("name", "")))
+                    result = wg.provision_peer(str(payload.get("name", "")), str(payload.get("public_key", "")))
                     return self.send_json(201, {"peer": result})
                 except AgentError as exc:
                     return self.send_json(400, {"error": str(exc)})
