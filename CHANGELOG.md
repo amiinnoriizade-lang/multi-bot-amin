@@ -1,3 +1,9 @@
+## [0.13.42] - 2026-12-31
+### Added
+- Route deletion of accounts linked to an exact independent Node Agent through its pinned HTTPS client, verify the peer identity and remote absence, and atomically update the account plus operation journal.
+- Keep enable/disable, renewal and quota top-ups explicitly unavailable for Node Agent accounts until WireGuard policy and traffic/lease enforcement are implemented.
+- Add tests for exact-node deletion, peer-key mismatch fail-closed behavior, local status persistence and unresolved-operation journaling.
+
 ## [0.13.41] - 2026-12-31
 ### Fixed
 - Limit Node Agent IDs to 32 safe characters so Telegram callback payloads remain within platform limits.

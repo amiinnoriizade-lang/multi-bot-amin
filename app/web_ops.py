@@ -506,6 +506,14 @@ async def _account_action_async(account_id, action):
         if not account:
             raise ValueError("حساب پیدا نشد.")
         native_link = await get_panel_account_link(cfg.database_path, int(account_id))
+        if native_link and str(native_link.get("panel_type", "")).lower() == "node_agent":
+            if action != "delete":
+                raise ValueError(
+                    "برای Node Agent فقط حذف حساب WireGuard عملیاتی است؛ "
+                    "فعال/غیرفعال‌سازی، تمدید و افزایش حجم تا تکمیل کنترل ترافیک پشتیبانی نمی‌شوند."
+                )
+            from .node_agent_sales import delete_node_agent_account
+            return await delete_node_agent_account(cfg, int(account_id), account, native_link)
         if native_link:
             if account["status"] == "deleted":
                 raise ValueError("این حساب قبلاً حذف شده است.")
