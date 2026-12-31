@@ -154,6 +154,12 @@ if (( legacy_count > 0 )); then
   PANEL_API_TOKEN_ENC="$(old_value PANEL_API_TOKEN_ENC)"
   case "$PANEL_TYPE" in vpn_ui) primary_title="VPN-UI";; sanaei) primary_title="Sanaei";; 3x_ui) primary_title="3X-UI";; alireza_xui) primary_title="Alireza X-UI";; esac
   ask_panel_endpoint "$primary_title" "$PANEL_BASE_URL" yes; PANEL_BASE_URL="$REPLY"
+  case "$PANEL_TYPE" in
+    vpn_ui) echo "روش VPN-UI: ورود نشست پنل با نام کاربری/رمز از مسیر /login و سپس بررسی Inboundها.";;
+    sanaei) echo "روش Sanaei: API Token با هدر Authorization: Bearer؛ بدون ورود نام کاربری/رمز.";;
+    3x_ui) echo "روش 3X-UI: ورود نشست با نام کاربری/رمز و بررسی Inboundها از API.";;
+    alireza_xui) echo "روش Alireza X-UI: ورود نشست با نام کاربری/رمز و بررسی سازگاری API.";;
+  esac
   if [[ "$PANEL_TYPE" == "sanaei" ]]; then
     echo "Sanaei می‌تواند روی همین سرور یا سرور جداگانه باشد؛ در این مرحله فقط اتصال API تنظیم می‌شود."
     echo "احراز هویت فقط با API Token و Bearer انجام می‌شود؛ نام کاربری/رمز پنل درخواست نمی‌شود."
@@ -292,6 +298,12 @@ for choice in "${selected_panels[@]}"; do
   esac
   echo
   echo "=== تنظیم اتصال $native_name ==="
+  case "$native_type" in
+    pasarguard) echo "احراز هویت PasarGuard: نام کاربری/رمز مدیر از مسیر /api/admin/token و دریافت Bearer token.";;
+    marzban) echo "احراز هویت Marzban: نام کاربری/رمز مدیر از مسیر /api/admin/token و دریافت Bearer token.";;
+    marzneshin) echo "احراز هویت Marzneshin: نام کاربری/رمز مدیر از مسیر /api/admins/token و دریافت Bearer token.";;
+    remnawave) echo "احراز هویت Remnawave: نام کاربری/رمز مدیر از مسیر /api/auth/login و دریافت JWT.";;
+  esac
   default_id="${native_type}-primary"
   ask_value "شناسه یکتای اتصال $native_name" "$default_id" yes; native_id="$REPLY"
   ask_panel_endpoint "$native_name" "" yes; native_url="$REPLY"
