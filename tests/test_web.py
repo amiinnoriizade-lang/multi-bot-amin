@@ -76,6 +76,24 @@ class TestWebAdmin(unittest.TestCase):
         except FileNotFoundError:
             pass
 
+    def test_web_session_secret_fallback_is_shared_and_persisted(self):
+        import app.web as web
+        with tempfile.TemporaryDirectory() as directory:
+            secret_path = os.path.join(directory, "web_session_secret.key")
+            with patch.dict(os.environ, {"WEB_SESSION_SECRET": ""}):
+                first = web._load_web_session_secret(secret_path)
+                second = web._load_web_session_secret(secret_path)
+            self.assertGreaterEqual(len(first), 40)
+            self.assertEqual(first, second)
+            with open(secret_path, encoding="utf-8") as secret_file:
+                self.assertEqual(secret_file.read(), first)
+            self.assertEqual(os.stat(secret_path).st_mode & 0o777, 0o600)
+
+    def test_login_html_is_not_cached(self):
+        response = self.app.test_client().get("/login")
+        self.assertIn("no-store", response.headers.get("Cache-Control", ""))
+        self.assertEqual(response.headers.get("Pragma"), "no-cache")
+
     def test_native_panel_registry_page_is_admin_only_and_visible(self):
         response = self.client.get("/native-panels")
         self.assertEqual(response.status_code, 200)
