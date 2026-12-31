@@ -44,6 +44,8 @@ def save_panel(path,key,*,panel_id=None,name,base_url,username="",password="",ap
     if spec.key == "sanaei":
         if not api_token and not (username and password):
             raise ValueError("برای Sanaei باید API Token یا نام کاربری و رمز عبور وارد شود.")
+    elif api_token:
+        raise ValueError("API Token در این نسخه فقط برای Sanaei پشتیبانی می‌شود.")
     elif not (username and password):
         raise ValueError("نام کاربری و رمز عبور الزامی است.")
     u=urlparse(base_url)
