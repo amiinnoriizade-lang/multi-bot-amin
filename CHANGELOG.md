@@ -4,6 +4,7 @@
 - Reconcile an already-applied 15 GB remote quota without sending a second increment; when remote quota is exactly 10 GB, apply one 5 GB increment and verify quota, expiry, enable state, Inbound identity and non-decreasing traffic counters before finalizing the local order/account.
 ### Safety
 - Require exact order, account, username, panel route, identity, expiry, matched payment and expected 10/15 GB remote state; all mismatches fail closed.
+- Journal the recovery with a stable idempotency key and block conflicting prior account/order operations.
 - The utility never resets traffic or expiry, never reuses normal approval, and leaves uncertain remote writes locked for read-only reconciliation.
 
 ## [0.13.34] - 2026-12-31
