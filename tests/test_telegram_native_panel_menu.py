@@ -78,6 +78,15 @@ class TestTelegramNativePanelMenu(unittest.TestCase):
         self.assertIn('await client.request("GET", "/api/users")', source)
         self.assertIn("دسترسی خواندن API کاربران نیز تأیید شد", source)
 
+    def test_customer_account_menu_shows_topup_for_active_unexpired_quota_accounts(self):
+        source = Path("app/main.py").read_text(encoding="utf-8")
+        handler = source.split("@dp.callback_query(F.data=='account')", 1)[1].split("@dp.callback_query(F.data.startswith('getconfig:'))", 1)[0]
+        self.assertIn("topup_eligible=(a['status']=='active' and int(a['volume_gb'] or 0)>0", handler)
+        self.assertIn("if topup_eligible:", handler)
+        self.assertIn("('➕ افزایش حجم',f'topup:{a[\"id\"]}')", handler)
+        self.assertNotIn("used>=quota", handler)
+        self.assertNotIn("used>=int(a['volume_gb'])*1024**3", handler)
+
     def test_customer_topup_preflights_exact_provider_without_exhaustion_gate(self):
         source = Path("app/main.py").read_text(encoding="utf-8")
         helper = source.split("async def _verify_topup_target", 1)[1].split("async def main", 1)[0]
