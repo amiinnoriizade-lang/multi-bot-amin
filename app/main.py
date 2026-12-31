@@ -597,19 +597,37 @@ async def main():
    else:
     ps=await plans(cfg.database_path); p=next((x for x in ps if x['code']==data.get('plan')),None)
     if not p: await state.clear(); return await m.answer('پلن منقضی شده؛ دوباره از فروشگاه انتخاب کنید.')
-    from .native_panels import resolve_catalog_native_plan
-    native_route=resolve_catalog_native_plan(
-     cfg.database_path,cfg.encryption_key,p)
     sale_rep_id=(int(rep_context['id']) if rep_context else representative_for_bot(cfg.database_path,m.bot.id))
-    if native_route:
-     from .native_panels import native_user_exists
-     if await native_user_exists(
-      cfg.database_path,cfg.encryption_key,native_route['instance_id'],name):
-      return await m.answer('این نام کاربری از قبل در همین پنل Native وجود دارد؛ نام دیگری انتخاب کنید.')
+    node_agent_route=str(p['native_plan_code'] or '')=='__node_agent_wireguard__'
+    if node_agent_route:
      if sale_rep_id is not None:
-      raise ValueError('فروش پلن Native مدیر از مسیر نمایندگی مجاز نیست؛ نماینده باید پلن اختصاصی خود را از اتصال Native تخصیص‌یافته بسازد.')
+      raise ValueError('فروش Node Agent از مسیر نمایندگی تا زمان تخصیص نود به نماینده فعال نیست.')
+     from .node_registry import build_node_agent_client, get_node_agent
+     node_id=str(p['native_panel_instance_id'] or '').strip()
+     node=get_node_agent(cfg.database_path,cfg.encryption_key,node_id)
+     if 'wireguard' not in {str(x).lower() for x in node.get('protocols',[])}:
+      raise ValueError('نود انتخاب‌شده قابلیت WireGuard ندارد.')
+     _,node_client=build_node_agent_client(cfg.database_path,cfg.encryption_key,node_id)
+     try:
+      node_peers=await node_client.list_wireguard_peers()
+      if any(str(x.get('name','')).casefold()==name.casefold() for x in node_peers):
+       return await m.answer('این نام کاربری از قبل روی نود WireGuard استفاده شده؛ نام دیگری انتخاب کنید.')
+     finally:
+      await node_client.close()
      iid=0
     else:
+     from .native_panels import resolve_catalog_native_plan
+     native_route=resolve_catalog_native_plan(
+      cfg.database_path,cfg.encryption_key,p)
+     if native_route:
+      from .native_panels import native_user_exists
+      if await native_user_exists(
+       cfg.database_path,cfg.encryption_key,native_route['instance_id'],name):
+       return await m.answer('این نام کاربری از قبل در همین پنل Native وجود دارد؛ نام دیگری انتخاب کنید.')
+      if sale_rep_id is not None:
+       raise ValueError('فروش پلن Native مدیر از مسیر نمایندگی مجاز نیست؛ نماینده باید پلن اختصاصی خود را از اتصال Native تخصیص‌یافته بسازد.')
+      iid=0
+     else:
      iid=int(p['inbound_id'] or inbound(p['protocol']))
      from .multi_vpnui import existing_usernames_for_route
      remote=await existing_usernames_for_route(

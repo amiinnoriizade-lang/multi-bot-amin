@@ -1,3 +1,8 @@
+## [0.13.54] - 2026-12-31
+### Fixed
+- Route Telegram plan selection for Node Agent WireGuard plans without passing their Node Agent identity into the Native panel resolver.
+- Check the exact selected Node Agent for an existing peer username before allowing a WireGuard order to proceed.
+
 ## [0.13.53] - 2026-12-31
 ### Fixed
 - Update Node Agent idempotency regression tests to provide the required expiry limit introduced with per-peer enforcement.
