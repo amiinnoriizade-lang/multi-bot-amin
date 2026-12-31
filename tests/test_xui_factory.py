@@ -32,10 +32,21 @@ class TestTypedXUIFactory(unittest.TestCase):
         import asyncio
         asyncio.run(client.close())
 
-    def test_factory_rejects_bearer_token_for_non_sanaei_driver(self):
-        with self.assertRaisesRegex(RuntimeError, "فقط برای Sanaei"):
+    def test_factory_passes_bearer_token_to_3x_ui_client(self):
+        client = create_vpnui_client(
+            "3x_ui", "https://panel.example", "", "", True, False,
+            api_token="3x-bearer-secret",
+        )
+        self.assertIsInstance(client, ThreeXUIClient)
+        self.assertEqual(client.api_token, "3x-bearer-secret")
+        self.assertEqual(client.http.headers["Authorization"], "Bearer 3x-bearer-secret")
+        import asyncio
+        asyncio.run(client.close())
+
+    def test_factory_rejects_bearer_token_for_alireza_xui(self):
+        with self.assertRaisesRegex(RuntimeError, "فقط برای Sanaei و 3X-UI"):
             create_vpnui_client(
-                "3x_ui", "https://panel.example", "", "", True, False,
+                "alireza_xui", "https://panel.example", "", "", True, False,
                 api_token="wrong-panel-token",
             )
 
