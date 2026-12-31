@@ -12,6 +12,7 @@ class TestConfig(unittest.TestCase):
             "VPNUI_USERNAME": "admin",
             "VPNUI_PASSWORD": "not-a-real-password",
             "APP_ENCRYPTION_KEY": Fernet.generate_key().decode(),
+            "PANEL_API_TOKEN_ENC": "",
             "DRY_RUN": "true",
         }
         old = {key: os.environ.get(key) for key in keys}
@@ -37,6 +38,7 @@ class TestConfig(unittest.TestCase):
             "PANEL_USERNAME": "admin",
             "PANEL_PASSWORD": "not-a-real-password",
             "APP_ENCRYPTION_KEY": Fernet.generate_key().decode(),
+            "PANEL_API_TOKEN_ENC": "",
         }
         old = {key: os.environ.get(key) for key in keys}
         try:
