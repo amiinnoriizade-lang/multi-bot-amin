@@ -95,3 +95,14 @@ For a separate Ubuntu/Debian node with an already active WireGuard interface, us
 ## WireGuard peer state operations
 
 The agent supports per-peer enable/disable. A disabled peer remains in the agent's SQLite registry but is removed from the live WireGuard interface; startup reconciliation does not re-add disabled peers. Re-enable reapplies the stored public key and allowed IP. Multi-Bot verifies the peer identity and reads the state back before changing the local account status. Quota top-ups and expiry enforcement are not yet supported by this agent.
+
+
+## Quota and expiry enforcement
+
+For provisioned peers the Node Agent samples `wg show <interface> transfer`
+every 10 seconds, persists cumulative received/sent bytes, and disables peers
+when their quota ceiling or expiry timestamp is reached. A top-up raises the
+cumulative quota ceiling without resetting consumption or changing expiry.
+Renewal updates the expiry and quota, resets cumulative usage, and establishes
+the current kernel counters as the new baseline. The authenticated peer PATCH
+endpoint accepts either an enable/disable request or quota/expiry updates.

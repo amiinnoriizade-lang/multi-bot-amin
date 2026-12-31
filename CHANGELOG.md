@@ -1,3 +1,10 @@
+## [0.13.62] - 2026-12-31
+### Fixed
+- Permit the customer renewal callback to load expired Node Agent accounts so quota-expired or time-expired WireGuard peers can be renewed through their exact assigned Node Agent plan.
+
+### Documentation
+- Clarify Node Agent transfer-counter sampling, quota enforcement, top-up and renewal behavior.
+
 ## [0.13.61] - 2026-12-31
 ### Added
 - Support Node Agent WireGuard renewal and traffic top-up using authenticated, verified remote limit updates.

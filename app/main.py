@@ -1123,7 +1123,7 @@ async def main():
   except Exception: return await c.message.answer('شناسه حساب نامعتبر است.')
   async with connect(cfg.database_path) as db:
    a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status IN ('active','expired')",(aid,c.from_user.id))).fetchone()
-  if not a: return await c.message.answer('حساب فعال پیدا نشد.')
+  if not a: return await c.message.answer('حساب پیدا نشد.')
   native_link=await get_panel_account_link(cfg.database_path,int(a['id']))
   if native_link and str(native_link.get('panel_type','')).lower()=='node_agent':
    node_client=None
@@ -1351,7 +1351,7 @@ async def main():
   try: aid=int(c.data.split(':',1)[1])
   except Exception: return await c.message.answer('شناسه حساب نامعتبر است.')
   async with connect(cfg.database_path) as db:
-   a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status='active'",(aid,c.from_user.id))).fetchone()
+   a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status IN ('active','expired')",(aid,c.from_user.id))).fetchone()
   if not a: return await c.message.answer('حساب فعال پیدا نشد.')
   async with connect(cfg.database_path) as db:
    native_link=await (await db.execute(
