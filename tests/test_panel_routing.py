@@ -122,7 +122,7 @@ class TestProviderQualifiedVPNUIRouting(unittest.TestCase):
                 self.assertEqual(row["panel_id"], panel_id)
         asyncio.run(go())
 
-    def test_renewal_rejects_plan_from_another_server_with_same_inbound_id(self):
+    def test_renewal_catalog_plan_can_be_used_across_servers_with_same_protocol(self):
         async def go():
             await init_db(self.path, [{
                 "code": "renew-plan", "protocol": "vless",
@@ -148,8 +148,15 @@ class TestProviderQualifiedVPNUIRouting(unittest.TestCase):
                 account_id = int(cur.lastrowid)
                 await db.commit()
             from app.db import add_renewal_order
-            with self.assertRaisesRegex(ValueError, "سرور دیگری"):
-                await add_renewal_order(self.path, 20, account_id, "renew-plan")
+            renewal_id, _ = await add_renewal_order(
+                self.path, 20, account_id, "renew-plan")
+            async with connect(self.path) as db:
+                order = await (await db.execute(
+                    "SELECT panel_id,inbound_id,renewal_account_id FROM orders WHERE id=?",
+                    (renewal_id,)
+                )).fetchone()
+            self.assertEqual((order["panel_id"], order["inbound_id"],
+                              order["renewal_account_id"]), (east, 4, account_id))
         asyncio.run(go())
 
     def test_duplicate_numeric_inbounds_can_be_disambiguated_explicitly(self):
