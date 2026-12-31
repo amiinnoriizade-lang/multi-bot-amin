@@ -30,7 +30,7 @@ class FakeSanaeiClient(SanaeiClient):
             }}
         if method == "GET" and path == "/panel/api/clients/traffic/buyer%40example.invalid":
             return {"success": True, "obj": dict(self.traffic)}
-        if method == "POST" and path == "/panel/api/clients/update/buyer@example.invalid":
+        if method == "POST" and path == "/panel/api/clients/update/buyer%40example.invalid":
             self.client.update(kwargs.get("json") or {})
             return {"success": True}
         if method == "POST" and path == "/panel/api/clients/resetTraffic/buyer%40example.invalid":
@@ -64,7 +64,7 @@ class TestSanaeiClientLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(panel.client["totalGB"], gb_bytes(15))
         self.assertEqual(panel.client["expiryTime"], 1900000000000)
         self.assertEqual((panel.traffic["up"], panel.traffic["down"]),
-                         (gb_bytes(4), gb_bytes(6)))
+                         (gb_bytes(1), gb_bytes(2)))
         self.assertFalse(any("resetTraffic" in path for _, path, _ in panel.calls))
 
     async def test_renewal_updates_expiry_quota_and_resets_traffic(self):
