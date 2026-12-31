@@ -15,9 +15,10 @@ class RemnawaveError(RuntimeError):
 class RemnawaveClient:
     def __init__(self, base_url: str, username: str, password: str, *,
                  verify_tls: bool = True, timeout: float = 25.0,
-                 transport: httpx.AsyncBaseTransport | None = None):
+                 caddy_auth_key: str = "", transport: httpx.AsyncBaseTransport | None = None):
         self.base_url = str(base_url).strip().rstrip("/")
         self.username, self.password = str(username), str(password)
+        self.caddy_auth_key = str(caddy_auth_key).strip()
         if not self.base_url.startswith("https://") or not self.base_url[8:].split("/", 1)[0]:
             raise ValueError("Remnawave base URL must use HTTPS.")
         if not verify_tls:
@@ -70,6 +71,7 @@ class RemnawaveClient:
         response = await self.http.post(
             self.base_url + "/api/auth/login",
             json={"username": self.username, "password": self.password},
+            headers={"X-Api-Key": self.caddy_auth_key} if self.caddy_auth_key else None,
         )
         payload = await self._decode(response)
         token = (payload.get("response") or {}).get("accessToken") if isinstance(payload, dict) else None
@@ -83,12 +85,16 @@ class RemnawaveClient:
             await self.login()
         headers = dict(kwargs.pop("headers", {}) or {})
         headers["Authorization"] = f"Bearer {self._token}"
+        if self.caddy_auth_key:
+            headers["X-Api-Key"] = self.caddy_auth_key
         response = await self.http.request(method, self.base_url + path,
                                            headers=headers, **kwargs)
         if response.status_code == 401:
             self._token = None
             await self.login()
             headers["Authorization"] = f"Bearer {self._token}"
+            if self.caddy_auth_key:
+                headers["X-Api-Key"] = self.caddy_auth_key
             response = await self.http.request(method, self.base_url + path,
                                                headers=headers, **kwargs)
         return await self._decode(response)
