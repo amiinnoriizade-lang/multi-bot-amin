@@ -326,6 +326,32 @@ async def update_node_agent_account_limits(
         raise ValueError("Node Agent account mapping is incomplete.")
     if type(quota_bytes) is not int or quota_bytes < 0 or type(expires_at_ms) is not int:
         raise ValueError("Node Agent quota or expiry is invalid.")
+    # If a previous attempt reached the node but failed before local order
+    # finalization, the original expiry is authoritative. This matters when a
+    # renewal starts from an already-expired account: recalculating from "now"
+    # on retry would change the idempotency request and strand the operation.
+    from .db import connect
+    async with connect(cfg.database_path) as db:
+        prior = await (await db.execute("""
+            SELECT request_json FROM panel_operations
+            WHERE account_id=? AND order_id=? AND operation_type=?
+              AND status IN ('pending','unknown')
+            ORDER BY id DESC LIMIT 1
+        """, (int(account_id), int(order_id), operation_type))).fetchone()
+    if prior:
+        try:
+            stored_request = json.loads(prior["request_json"] or "{}")
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("Stored Node Agent limit operation is invalid.") from exc
+        identity = {"panel_type":"node_agent","panel_instance_id":node_id,
+                    "peer_id":peer_id,"quota_bytes":quota_bytes,
+                    "reset_usage":bool(reset_usage)}
+        if any(stored_request.get(key) != value for key, value in identity.items()):
+            raise RuntimeError("Unresolved Node Agent limit operation does not match this order and account.")
+        stored_expiry = stored_request.get("expires_at_ms")
+        if type(stored_expiry) is not int or stored_expiry <= 0:
+            raise RuntimeError("Stored Node Agent limit operation has an invalid expiry.")
+        expires_at_ms = stored_expiry
     operation, created = await begin_panel_operation(
         cfg.database_path, account_id=int(account_id), order_id=int(order_id),
         operation_type=operation_type,

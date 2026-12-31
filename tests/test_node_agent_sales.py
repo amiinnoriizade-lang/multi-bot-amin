@@ -153,6 +153,7 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
             await db.commit()
         class LimitClient(FakeNodeClient):
             async def update_wireguard_peer_limits(self, peer_id, **kwargs):
+                self.last_limits = dict(kwargs)
                 peer=next(p for p in self.peers if p["peer_id"]==peer_id)
                 peer.update({"quota_bytes":kwargs["quota_bytes"],
                              "expires_at_ms":kwargs["expires_at_ms"],
@@ -202,8 +203,9 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
                    return_value=({"node_id":"wg-eu"},fake_retry)):
             retry_id,retry_verified,retry_peer=await update_node_agent_account_limits(
                 self.cfg,7,account,link,order_id=88,operation_type="renewal",
-                quota_bytes=5*1024**3,expires_at_ms=2000000000000,reset_usage=True)
+                quota_bytes=5*1024**3,expires_at_ms=2000003600000,reset_usage=True)
         self.assertEqual(retry_id,operation_id)
+        self.assertEqual(fake_retry.last_limits["expires_at_ms"],2000000000000)
         self.assertTrue(retry_verified["enabled"])
         self.assertEqual(retry_peer["peer_id"],"peer-uuid")
         self.assertTrue(fake_retry.closed)

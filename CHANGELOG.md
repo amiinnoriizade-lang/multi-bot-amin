@@ -1,3 +1,9 @@
+## [0.13.81] - 2026-12-31
+### Reliability
+- Resume interrupted Node Agent renewal/top-up operations with the exact journaled expiry, quota and reset semantics instead of recalculating a changed renewal expiry on retry.
+- Validate the unresolved operation's account, node, peer and requested limits before reusing its stored expiry.
+- Add a regression test that retries renewal with a later calculated expiry and confirms the original journaled expiry is sent to the node.
+
 ## [0.13.80] - 2026-12-31
 ### Reliability
 - Persist the exact WireGuard Node Agent provisioning expiry and quota in the encrypted create-operation journal before any remote write.
