@@ -1,3 +1,11 @@
+## [0.13.35] - 2026-12-31
+### Added
+- Add a narrowly scoped recovery utility for legacy Sanaei top-up order #7 on the isolated test host.
+- Reconcile an already-applied 15 GB remote quota without sending a second increment; when remote quota is exactly 10 GB, apply one 5 GB increment and verify quota, expiry, enable state, Inbound identity and non-decreasing traffic counters before finalizing the local order/account.
+### Safety
+- Require exact order, account, username, panel route, identity, expiry, matched payment and expected 10/15 GB remote state; all mismatches fail closed.
+- The utility never resets traffic or expiry, never reuses normal approval, and leaves uncertain remote writes locked for read-only reconciliation.
+
 ## [0.13.34] - 2026-12-31
 ### Fixed
 - Normalize numeric client IDs returned by Sanaei's independent Clients GET API to strings only in the /clients/update/{email} payload, matching the endpoint's Go clientPayloadWithHwid.id contract.
