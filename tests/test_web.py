@@ -122,6 +122,8 @@ class TestWebAdmin(unittest.TestCase):
         self.assertIn(b'id="theme-toggle"', response.data)
         self.assertIn(b'multi-bot-theme', response.data)
         self.assertIn(b':root[data-theme="light"]', response.data)
+        self.assertIn(b'class="multibot-app"', response.data)
+        self.assertIn(b'body.multibot-app .side', response.data)
 
     def test_theme_toggle_is_also_available_on_login_page(self):
         client = self.app.test_client()
@@ -139,6 +141,7 @@ class TestWebAdmin(unittest.TestCase):
         self.assertIn(b"ALL PANELS.", response.data)
         self.assertIn(b"multibot-orbit", response.data)
         self.assertIn(b"multibot-core", response.data)
+        self.assertIn(b'class="multibot-app multibot-login-body"', response.data)
         self.assertNotIn(b"AMIN SALES", response.data)
         self.assertNotIn(b"amin-sales-theme", response.data)
 
