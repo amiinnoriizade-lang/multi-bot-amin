@@ -1022,7 +1022,32 @@ async def main():
    provider_state=''
    topup_eligible=(a['status']=='active' and int(a['volume_gb'] or 0)>0 and int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000))
    native_link=await get_panel_account_link(cfg.database_path,int(a['id']))
-   if native_link:
+   if native_link and str(native_link.get('panel_type','')).lower()=='node_agent':
+    node_client=None
+    topup_eligible=False
+    try:
+     from .node_registry import build_node_agent_client
+     from .node_agent_sales import node_agent_peer_usage
+     _node,node_client=build_node_agent_client(cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
+     peer=await node_agent_peer_usage(node_client,native_link['provider_user_id'])
+     used=int(peer.get('rx_bytes_total') or 0)+int(peer.get('tx_bytes_total') or 0)
+     quota=int(peer.get('quota_bytes') or 0)
+     usage=f"\nمصرف: {used/1024**3:.2f} GB"
+     if quota:
+      usage+=f" از {quota/1024**3:.2f} GB | باقی‌مانده: {max(0,quota-used)/1024**3:.2f} GB"
+     provider_state='\nوضعیت واقعی نود: '+('منقضی/غیرفعال' if peer.get('expired') else ('فعال' if peer.get('enabled') else 'غیرفعال'))
+     if peer.get('expired'):
+      async with connect(cfg.database_path) as db:
+       await db.execute("UPDATE accounts SET status='expired' WHERE id=? AND status='active'",(int(a['id']),))
+       await db.commit()
+      a=dict(a); a['status']='expired'
+    except Exception as e:
+     provider_state='\nوضعیت واقعی نود: نامشخص'
+     logging.warning('Node Agent usage lookup failed for account %s: %s',a['id'],e)
+    finally:
+     if node_client is not None:
+      await node_client.close()
+   elif native_link:
     pg_client=None
     try:
      _,pg_client,pg_adapter=build_native_panel_adapter(cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
@@ -1066,7 +1091,8 @@ async def main():
    buttons=[]
    if a['status']=='active':
     buttons.append([('📥 دریافت تنظیمات اتصال',f'getconfig:{a["id"]}')])
-    buttons.append([('🔄 تمدید سرویس',f'renew:{a["id"]}')])
+    if not (native_link and str(native_link.get('panel_type','')).lower()=='node_agent'):
+     buttons.append([('🔄 تمدید سرویس',f'renew:{a["id"]}')])
     if topup_eligible:
      buttons.append([('➕ افزایش حجم',f'topup:{a["id"]}')])
    native_subscription=(f"\nاشتراک: <code>{escape(native_link['subscription_url'])}</code>" if native_link and native_link.get('subscription_url') else "")
@@ -1083,6 +1109,29 @@ async def main():
    a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status='active'",(aid,c.from_user.id))).fetchone()
   if not a: return await c.message.answer('حساب فعال پیدا نشد.')
   native_link=await get_panel_account_link(cfg.database_path,int(a['id']))
+  if native_link and str(native_link.get('panel_type','')).lower()=='node_agent':
+   node_client=None
+   try:
+    from .node_registry import build_node_agent_client
+    from .wireguard import render_wireguard_client_config
+    _node,node_client=build_node_agent_client(cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
+    metadata=native_link.get('metadata') or {}
+    private_key=box.dec(a['credential_enc'])
+    peer=await node_client.provision_wireguard_peer(
+     name=a['username'],public_key=str(metadata.get('public_key') or ''),
+     quota_bytes=int(metadata.get('quota_bytes') or 0),
+     expires_at_ms=int(metadata.get('expires_at_ms') or 0))
+    if peer.get('expired'):
+     return await c.message.answer('این اشتراک به پایان رسیده است؛ برای تمدید با پشتیبانی تماس بگیرید.')
+    config=render_wireguard_client_config(private_key,peer)
+    await bot.send_document(c.from_user.id,BufferedInputFile(config.encode('utf-8'),filename=f"{a['username']}.conf"),caption=f"WireGuard | {escape(a['username'])}")
+    return
+   except Exception as e:
+    logging.exception('Node Agent config retrieval failed for account %s',aid)
+    return await c.message.answer('دریافت کانفیگ WireGuard از نود ناموفق بود: '+escape(str(e)[:220]))
+   finally:
+    if node_client is not None:
+     await node_client.close()
   if native_link:
    if not native_link.get('subscription_url'):
     return await c.message.answer('لینک اشتراک از پنل دریافت نشده است؛ با پشتیبانی تماس بگیرید.')

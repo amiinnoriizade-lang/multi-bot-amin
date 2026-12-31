@@ -1,3 +1,9 @@
+## [0.13.55] - 2026-12-31
+### Added
+- Add customer-side Node Agent usage/status display from the Node Agent's persisted WireGuard counters.
+- Allow customers to re-download their WireGuard .conf from the encrypted private key and exact Node Agent mapping.
+- Hide unsupported Node Agent renewal and top-up actions; mark local account expired when the Node Agent confirms expiry.
+
 ## [0.13.54] - 2026-12-31
 ### Fixed
 - Route Telegram plan selection for Node Agent WireGuard plans without passing their Node Agent identity into the Native panel resolver.
