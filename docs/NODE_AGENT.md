@@ -106,3 +106,21 @@ cumulative quota ceiling without resetting consumption or changing expiry.
 Renewal updates the expiry and quota, resets cumulative usage, and establishes
 the current kernel counters as the new baseline. The authenticated peer PATCH
 endpoint accepts either an enable/disable request or quota/expiry updates.
+
+
+## Independent node installation
+
+From a clean Ubuntu/Debian node that already has an active WireGuard interface,
+run the installer from this repository:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/amiinnoriizade-lang/multi-bot-amin/feature/multi-panel-installer-v2/deploy/install-node-agent.sh -o install-node-agent.sh
+sudo bash install-node-agent.sh
+```
+
+The installer creates a dedicated service user, a TLS certificate, a random
+API token (unless one is supplied interactively), a restricted systemd unit,
+and a persistent SQLite state directory. It displays the token and certificate
+SHA-256 fingerprint once; register those values with the Multi-Bot panel and
+store the token securely. The node's WireGuard interface, routes, forwarding,
+and NAT must already be configured and are not changed by this installer.

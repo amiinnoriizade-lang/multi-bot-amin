@@ -1,3 +1,9 @@
+## [0.13.68] - 2026-12-31
+### Added
+- Add a dedicated, repeatable Node Agent installer for a preconfigured WireGuard node.
+- Installer validates the active interface, endpoint, server subnet, panel source CIDR and listen address; generates a high-entropy token and TLS certificate when needed; installs a least-privilege systemd service and applies a UFW source-restricted rule when UFW is active.
+- Installer does not reconfigure WireGuard, IP forwarding, NAT, or existing VPN firewall rules.
+
 ## [0.13.67] - 2026-12-31
 ### Updated
 - Advertise WireGuard provisioning, limit updates, traffic counters, quota enforcement and expiry enforcement in the Node Agent capability response.
