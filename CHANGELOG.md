@@ -7,7 +7,7 @@
 - Added configuration, registry-encryption and client tests for 3X-UI Bearer authentication.
 
 ### Validation
-- The previous CI run #837 passed with 522? tests on commit `540622de1aa7cb1b9a59bfdd267b66193b96ee00`; the 3X-UI token changes and their new tests require the latest CI run. Real-panel staging remains required.
+- The previous CI run #837 passed with 519 tests on commit `540622de1aa7cb1b9a59bfdd267b66193b96ee00`; the 3X-UI token changes and their new tests require the latest CI run. Real-panel staging remains required.
 
 ## [0.13.20] - 2026-12-31
 ### Added
