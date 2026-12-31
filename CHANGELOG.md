@@ -1,3 +1,14 @@
+## [0.13.22] - 2026-12-31
+### Added
+- Added Remnawave's native API Token authentication using the Bearer token created in Remnawave Settings → API Tokens; administrator JWT login remains available as a compatibility mode.
+- Reused the encrypted native credential vault for Remnawave API tokens; API tokens are never exposed in registry listings and the optional Caddy Auth key remains a separate X-Api-Key header.
+- Updated the installer and web admin to offer Remnawave API Token or admin username/password authentication and to verify the credential with a real users API request before accepting the connection.
+- Added tests proving token requests do not call the admin login endpoint, do not fall back to password login after 401, and route encrypted tokens to the exact Remnawave instance.
+
+### Validation and limitations
+- Automated CI for this commit is pending. No real Remnawave staging credential was available in this repository workflow; provider-specific live verification and lifecycle operations remain part of staging acceptance.
+- This change does not merge the Draft PR or deploy to Production.
+
 ## [0.13.21] - 2026-12-31
 ### Added
 - Extended encrypted Bearer API-token authentication to upstream 3X-UI, based on the official Sanaei/3x-ui API authentication documentation; 3X-UI now supports API Token or username/password session login.
