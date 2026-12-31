@@ -99,9 +99,10 @@ async def _approve_order_async(order_id):
         native_instance_id = None
         native_panel_type = None
         node_agent_instance_id = None
+        native_route = None
         if not order["renewal_account_id"]:
-            if str(order.get("native_plan_code") or "") == "__node_agent_wireguard__":
-                node_agent_instance_id = str(order.get("native_panel_instance_id") or "").strip()
+            if str(order["native_plan_code"] or "") == "__node_agent_wireguard__":
+                node_agent_instance_id = str(order["native_panel_instance_id"] or "").strip()
                 from .node_registry import get_node_agent
                 node = get_node_agent(cfg.database_path, cfg.encryption_key, node_agent_instance_id)
                 if "wireguard" not in {str(x).lower() for x in node.get("protocols", [])}:
@@ -114,7 +115,8 @@ async def _approve_order_async(order_id):
                 from .native_panels import resolve_catalog_native_plan
                 native_route = resolve_catalog_native_plan(
                     cfg.database_path, cfg.encryption_key, order)
-            _reject_duplicate_legacy_native_mapping(order, cfg, pg_adapter, native_route)
+            if not node_agent_instance_id:
+                _reject_duplicate_legacy_native_mapping(order, cfg, pg_adapter, native_route)
             if native_route is not None:
                 native_instance_id = native_route["instance_id"]
                 native_panel_type = native_route["panel_type"]
@@ -123,7 +125,7 @@ async def _approve_order_async(order_id):
                 _, pg_client, pg_adapter = build_native_panel_adapter(
                     cfg.database_path, cfg.encryption_key, native_instance_id)
         legacy_pasarguard_route = bool(
-            native_instance_id is None
+            native_instance_id is None and not node_agent_instance_id
             and _uses_legacy_pasarguard_order(order, cfg, pg_adapter)
         )
         if order["representative_id"] is not None:

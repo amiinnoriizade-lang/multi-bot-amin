@@ -61,6 +61,40 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         os.unlink(self.path)
 
+    async def test_paid_order_provisioning_keeps_private_key_encrypted_and_returns_config(self):
+        import base64
+        from cryptography.fernet import Fernet
+        self.cfg.encryption_key = Fernet.generate_key().decode()
+        public = base64.b64encode(b"p" * 32).decode()
+        server_key = base64.b64encode(b"s" * 32).decode()
+        peer = {"peer_id":"peer-new","public_key":public,"address":"10.8.0.2/32",
+                "endpoint":"vpn.example.test:51820","server_public_key":server_key,
+                "dns":"1.1.1.1","quota_bytes":5*1024**3,"expires_at_ms":2000000000000}
+        class ProvisionClient(FakeNodeClient):
+            async def health(self): return {"ok":True}
+            async def capabilities(self): return {"wireguard":{"available":True}}
+            async def provision_wireguard_peer(self, **kwargs): self.request=kwargs; return peer
+        fake=ProvisionClient([])
+        order={"id":77,"telegram_id":123,"username":"wg-user","protocol":"wg-c",
+               "native_panel_instance_id":"wg-eu","volume_gb":5,"months":1}
+        with patch("app.node_agent_sales.build_node_agent_client",return_value=({"node_id":"wg-eu"},fake)), \\
+             patch("app.node_agent_sales.add_months_ms",return_value=peer["expires_at_ms"]), \\
+             patch("app.node_agent_sales.generate_wireguard_keypair",return_value=(base64.b64encode(b"k"*32).decode(),public)), \\
+             patch("app.node_agent_sales.finish_order") as finish:
+            result=await provision_node_agent_order(self.cfg,order,9)
+        finish.assert_awaited_once()
+        args,kwargs=finish.await_args
+        self.assertEqual(args[1:3],(77,"peer-new"))
+        self.assertEqual(kwargs["panel_operation_id"],9)
+        self.assertEqual(kwargs["provider_link"]["panel_type"],"node_agent")
+        self.assertEqual(kwargs["provider_link"]["metadata"]["public_key"],public)
+        self.assertNotIn("private_key",kwargs["provider_link"]["metadata"])
+        from app.security import SecretBox
+        self.assertEqual(SecretBox(self.cfg.encryption_key).dec(args[3][5]),base64.b64encode(b"k"*32).decode())
+        self.assertIn(b"[Interface]",result["file_content"])
+        self.assertIn(b"[Peer]",result["file_content"])
+        self.assertTrue(fake.closed)
+
     async def test_delete_uses_exact_node_and_marks_local_state_after_remote_absence(self):
         fake = FakeNodeClient([{
             "peer_id": "peer-uuid", "public_key": "pub-key-expected"

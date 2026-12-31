@@ -1,3 +1,14 @@
+## [0.13.52] - 2026-12-31
+### Added
+- Add manager catalog support for WireGuard plans pinned to an exact registered Node Agent.
+- Route paid WireGuard orders to the selected Node Agent, provision peers with purchased quota and expiry, store client private keys only in encrypted account credentials, and atomically finalize provider mapping, account, order and create journal.
+- Deliver generated WireGuard .conf files after successful account finalization.
+- Validate Node Agent health and WireGuard capability before adding a Node Agent plan.
+
+### Limitations
+- Renewal and top-up remain blocked until safe remote limit updates and account lifecycle reconciliation are implemented.
+- Representative-owned Node Agent assignment is not enabled yet.
+
 ## [0.13.51] - 2026-12-31
 ### Added
 - Persist per-peer WireGuard quota, expiry and cumulative transfer counters on the Node Agent.
