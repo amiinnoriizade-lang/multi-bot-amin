@@ -1,3 +1,7 @@
+## [0.13.28] - 2026-12-31
+### Fixed
+- Read the selected plan's `panel_id` with SQLite row indexing in the Telegram checkout flow; `sqlite3.Row` does not implement `.get()`, which previously aborted orders before reaching Sanaei/Xray provisioning.
+
 ## [0.13.27] - 2026-12-31
 ### Fixed
 - Isolate configuration tests from `PANEL_API_TOKEN_ENC` inherited from a server `.env`, preventing test keys from attempting to decrypt a real installation token.
