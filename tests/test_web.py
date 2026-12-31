@@ -120,7 +120,7 @@ class TestWebAdmin(unittest.TestCase):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'id="theme-toggle"', response.data)
-        self.assertIn(b'amin-sales-theme', response.data)
+        self.assertIn(b'multi-bot-theme', response.data)
         self.assertIn(b':root[data-theme="light"]', response.data)
 
     def test_theme_toggle_is_also_available_on_login_page(self):
@@ -129,6 +129,18 @@ class TestWebAdmin(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'id="theme-toggle"', response.data)
         self.assertIn(b'amin-sales-theme', response.data)
+
+    def test_multibot_login_has_distinct_rgb_control_plane_identity(self):
+        client = self.app.test_client()
+        response = client.get("/login")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"MULTI-BOT", response.data)
+        self.assertIn(b"ONE BOT.", response.data)
+        self.assertIn(b"ALL PANELS.", response.data)
+        self.assertIn(b"multibot-orbit", response.data)
+        self.assertIn(b"multibot-core", response.data)
+        self.assertNotIn(b"AMIN SALES", response.data)
+        self.assertNotIn(b"amin-sales-theme", response.data)
 
     def test_admin_can_delete_single_order_without_deleting_provisioned_account(self):
         response = self.client.post("/orders/7/delete", data={"_csrf": self.csrf})
