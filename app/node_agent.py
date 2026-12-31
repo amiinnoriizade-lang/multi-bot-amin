@@ -90,17 +90,23 @@ class NodeAgentClient:
             raise NodeAgentError("Node Agent peer list is malformed.")
         return items
 
-    async def provision_wireguard_peer(self, *, name: str, public_key: str):
+    async def provision_wireguard_peer(self, *, name: str, public_key: str,
+                                       quota_bytes: int, expires_at_ms: int):
         value = await self._request("POST", "/v1/wireguard/provision",
-                                    json={"name": name, "public_key": public_key})
+                                    json={"name": name, "public_key": public_key,
+                                          "quota_bytes": int(quota_bytes),
+                                          "expires_at_ms": int(expires_at_ms)})
         peer = value.get("peer")
-        required = ("peer_id", "public_key", "address", "endpoint", "server_public_key")
+        required = ("peer_id", "public_key", "address", "endpoint", "server_public_key",
+                    "quota_bytes", "expires_at_ms")
         if not isinstance(peer, dict) or any(
             not str(peer.get(k) or "").strip() for k in required
         ):
             raise NodeAgentError("Node Agent provision response is incomplete.")
         if str(peer["public_key"]) != str(public_key):
             raise NodeAgentError("Node Agent returned a different WireGuard public key.")
+        if int(peer["quota_bytes"]) != int(quota_bytes) or int(peer["expires_at_ms"]) != int(expires_at_ms):
+            raise NodeAgentError("Node Agent returned different quota or expiry limits.")
         return peer
 
     async def create_wireguard_peer(self, *, name: str, public_key: str, allowed_ip: str):

@@ -125,6 +125,65 @@ class NodeAgentTests(unittest.TestCase):
             with self.assertRaises(AgentError):
                 self.wg.provision_peer("customer-1", "invalid")
 
+
+    def test_provision_peer_persists_quota_and_expiry_limits(self):
+        public = self.public_key()
+        expiry = 2_000_000_000_000
+        with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run"):
+            peer = self.wg.provision_peer(
+                "customer-limit", public, quota_bytes=5 * 1024**3,
+                expires_at_ms=expiry,
+            )
+        self.assertEqual(peer["quota_bytes"], 5 * 1024**3)
+        self.assertEqual(peer["expires_at_ms"], expiry)
+        self.assertEqual(self.store.list()[0]["quota_bytes"], 5 * 1024**3)
+
+    def test_usage_monitor_disables_peer_when_quota_is_reached(self):
+        public = self.public_key()
+        with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run") as run:
+            peer, _ = self.wg.create_peer({
+                "name": "quota-user", "public_key": public,
+                "allowed_ip": "10.8.0.2/32",
+                "quota_bytes": 100, "expires_at_ms": 2_000_000_000_000,
+            })
+            run.side_effect = lambda *args: (
+                f"{public}\t60\t50" if args[-1:] == ("transfer",)
+                else "server-public-key"
+            )
+            changed = self.wg.enforce_limits(now_ms=1_900_000_000_000)
+        saved = self.store.by_id(peer["peer_id"])
+        self.assertEqual(changed, [peer["peer_id"]])
+        self.assertEqual(saved["enabled"], 0)
+        self.assertEqual(saved["expired"], 1)
+        self.assertEqual(saved["rx_bytes_total"] + saved["tx_bytes_total"], 110)
+
+    def test_usage_monitor_disables_peer_at_expiry(self):
+        public = self.public_key()
+        with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run") as run:
+            peer, _ = self.wg.create_peer({
+                "name": "expiry-user", "public_key": public,
+                "allowed_ip": "10.8.0.2/32",
+                "quota_bytes": 0, "expires_at_ms": 1_000,
+            })
+            run.side_effect = lambda *args: (
+                f"{public}\t0\t0" if args[-1:] == ("transfer",)
+                else "server-public-key"
+            )
+            changed = self.wg.enforce_limits(now_ms=1_000)
+        self.assertEqual(changed, [peer["peer_id"]])
+        self.assertTrue(self.store.by_id(peer["peer_id"])["expired"])
+
+    def test_expired_peer_cannot_be_enabled(self):
+        public = self.public_key()
+        with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run"):
+            peer, _ = self.wg.create_peer({
+                "name": "expired-user", "public_key": public,
+                "allowed_ip": "10.8.0.2/32",
+            })
+            self.store.mark_expired(peer["peer_id"])
+            with self.assertRaisesRegex(AgentError, "Expired WireGuard"):
+                self.wg.set_peer_enabled(peer["peer_id"], True)
+
     def test_delete_is_safe_for_unknown_peer(self):
         with patch.object(self.wg, "ensure_ready"):
             self.assertFalse(self.wg.delete_peer("00000000-0000-0000-0000-000000000000"))

@@ -72,12 +72,30 @@ class Store:
                     peer_id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,
                     public_key TEXT NOT NULL UNIQUE, allowed_ip TEXT NOT NULL UNIQUE,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))
+                    enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+                    quota_bytes INTEGER NOT NULL DEFAULT 0,
+                    expires_at_ms INTEGER NOT NULL DEFAULT 0,
+                    rx_bytes_total INTEGER NOT NULL DEFAULT 0,
+                    tx_bytes_total INTEGER NOT NULL DEFAULT 0,
+                    last_rx_bytes INTEGER NOT NULL DEFAULT 0,
+                    last_tx_bytes INTEGER NOT NULL DEFAULT 0,
+                    expired INTEGER NOT NULL DEFAULT 0 CHECK(expired IN (0,1))
                 )
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(wg_peers)")}
-            if "enabled" not in columns:
-                db.execute("ALTER TABLE wg_peers ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))")
+            migrations = {
+                "enabled": "INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))",
+                "quota_bytes": "INTEGER NOT NULL DEFAULT 0",
+                "expires_at_ms": "INTEGER NOT NULL DEFAULT 0",
+                "rx_bytes_total": "INTEGER NOT NULL DEFAULT 0",
+                "tx_bytes_total": "INTEGER NOT NULL DEFAULT 0",
+                "last_rx_bytes": "INTEGER NOT NULL DEFAULT 0",
+                "last_tx_bytes": "INTEGER NOT NULL DEFAULT 0",
+                "expired": "INTEGER NOT NULL DEFAULT 0 CHECK(expired IN (0,1))",
+            }
+            for column, definition in migrations.items():
+                if column not in columns:
+                    db.execute(f"ALTER TABLE wg_peers ADD COLUMN {column} {definition}")
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -87,7 +105,7 @@ class Store:
     def list(self) -> list[dict[str, Any]]:
         with self.connect() as db:
             return [dict(row) for row in db.execute(
-                "SELECT peer_id,name,public_key,allowed_ip,created_at,enabled FROM wg_peers ORDER BY created_at"
+                "SELECT peer_id,name,public_key,allowed_ip,created_at,enabled,quota_bytes,expires_at_ms,rx_bytes_total,tx_bytes_total,expired FROM wg_peers ORDER BY created_at"
             )]
 
     def by_id(self, peer_id: str):
@@ -95,7 +113,7 @@ class Store:
             row = db.execute("SELECT * FROM wg_peers WHERE peer_id=?", (peer_id,)).fetchone()
             return dict(row) if row else None
 
-    def insert(self, name: str, public_key: str, allowed_ip: str):
+    def insert(self, name: str, public_key: str, allowed_ip: str, *, quota_bytes: int = 0, expires_at_ms: int = 0):
         with self.connect() as db:
             existing = db.execute(
                 "SELECT * FROM wg_peers WHERE public_key=?", (public_key,)
@@ -110,11 +128,30 @@ class Store:
                 raise AgentError("Peer name or allowed IP is already allocated.")
             peer_id = str(uuid.uuid4())
             db.execute(
-                "INSERT INTO wg_peers(peer_id,name,public_key,allowed_ip) VALUES(?,?,?,?)",
-                (peer_id, name, public_key, allowed_ip),
+                """INSERT INTO wg_peers
+                   (peer_id,name,public_key,allowed_ip,quota_bytes,expires_at_ms)
+                   VALUES(?,?,?,?,?,?)""",
+                (peer_id, name, public_key, allowed_ip, int(quota_bytes), int(expires_at_ms)),
             )
             row = db.execute("SELECT * FROM wg_peers WHERE peer_id=?", (peer_id,)).fetchone()
             return dict(row), True
+
+    def update_usage(self, peer_id: str, rx_total: int, tx_total: int, rx_now: int, tx_now: int) -> bool:
+        with self.connect() as db:
+            cur = db.execute(
+                """UPDATE wg_peers SET rx_bytes_total=?,tx_bytes_total=?,
+                   last_rx_bytes=?,last_tx_bytes=? WHERE peer_id=?""",
+                (int(rx_total), int(tx_total), int(rx_now), int(tx_now), peer_id),
+            )
+            return cur.rowcount == 1
+
+    def mark_expired(self, peer_id: str) -> bool:
+        with self.connect() as db:
+            cur = db.execute(
+                "UPDATE wg_peers SET enabled=0,expired=1 WHERE peer_id=? AND expired=0",
+                (peer_id,),
+            )
+            return cur.rowcount == 1
 
     def set_enabled(self, peer_id: str, enabled: bool) -> bool:
         with self.connect() as db:
@@ -190,7 +227,8 @@ class WireGuard:
                 return f"{value}/{network.max_prefixlen}"
         raise AgentError("No free WireGuard client address is available in the configured subnet.")
 
-    def provision_peer(self, name: str, public_key: str) -> dict[str, Any]:
+    def provision_peer(self, name: str, public_key: str, *, quota_bytes: int = 0,
+                       expires_at_ms: int = 0) -> dict[str, Any]:
         """Register a panel-generated public key and return only non-secret config.
 
         Repeating the same name/public-key request returns the same peer and
@@ -208,6 +246,12 @@ class WireGuard:
             raise AgentError("Invalid WireGuard public key.") from exc
         if len(public_raw) != 32:
             raise AgentError("WireGuard public key must decode to 32 bytes.")
+        if type(quota_bytes) is not int or quota_bytes < 0:
+            raise AgentError("quota_bytes must be a non-negative integer.")
+        if type(expires_at_ms) is not int or expires_at_ms <= 0:
+            raise AgentError("expires_at_ms must be a positive Unix timestamp in milliseconds.")
+        if expires_at_ms <= __import__("time").time_ns() // 1_000_000:
+            raise AgentError("WireGuard account expiry must be in the future.")
         endpoint = str(getattr(self.settings, "endpoint", "") or "").strip()
         dns = str(getattr(self.settings, "dns", "1.1.1.1") or "1.1.1.1").strip()
         if not endpoint or any(ch.isspace() for ch in endpoint):
@@ -221,11 +265,14 @@ class WireGuard:
             if peer is not None:
                 if peer["name"] != name:
                     raise AgentError("Public key is already registered under a different peer name.")
+                if int(peer.get("quota_bytes") or 0) != quota_bytes or int(peer.get("expires_at_ms") or 0) != expires_at_ms:
+                    raise AgentError("Public key is already registered with different quota or expiry.")
             else:
                 allowed_ip = self._allocate_client_ip()
                 peer, _created = self.create_peer({
                     "name": name, "public_key": public_key,
-                    "allowed_ip": allowed_ip,
+                    "allowed_ip": allowed_ip, "quota_bytes": quota_bytes,
+                    "expires_at_ms": expires_at_ms,
                 })
             server_public_key = self.run("show", self.settings.interface, "public-key")
             return {
@@ -233,6 +280,11 @@ class WireGuard:
                 "public_key": public_key, "address": peer["allowed_ip"],
                 "endpoint": endpoint, "dns": dns,
                 "server_public_key": server_public_key,
+                "quota_bytes": int(peer.get("quota_bytes") or 0),
+                "expires_at_ms": int(peer.get("expires_at_ms") or 0),
+                "rx_bytes_total": int(peer.get("rx_bytes_total") or 0),
+                "tx_bytes_total": int(peer.get("tx_bytes_total") or 0),
+                "expired": bool(peer.get("expired")),
             }
 
     def create_peer(self, payload: dict[str, Any]):
@@ -266,11 +318,57 @@ class WireGuard:
             self.run("set", self.settings.interface, "peer", public_key,
                      "allowed-ips", allowed_ip, "persistent-keepalive", "25")
             try:
-                row, created = self.store.insert(name, public_key, allowed_ip)
+                row, created = self.store.insert(
+                name, public_key, allowed_ip,
+                quota_bytes=int(payload.get("quota_bytes") or 0),
+                expires_at_ms=int(payload.get("expires_at_ms") or 0),
+            )
             except Exception:
                 self.run("set", self.settings.interface, "peer", public_key, "remove")
                 raise
             return row, created
+
+    def enforce_limits(self, now_ms: int | None = None):
+        """Accumulate WireGuard transfer counters and disable expired/quota-exhausted peers."""
+        now_ms = int(now_ms if now_ms is not None else __import__("time").time_ns() // 1_000_000)
+        with self.lock:
+            self.ensure_ready()
+            output = self.run("show", self.settings.interface, "transfer")
+            counters = {}
+            for line in output.splitlines():
+                parts = line.split("\t")
+                if len(parts) != 3:
+                    continue
+                try:
+                    counters[parts[0]] = (int(parts[1]), int(parts[2]))
+                except ValueError:
+                    continue
+            changed = []
+            for peer in self.store.list():
+                if not peer["enabled"] or peer.get("expired"):
+                    continue
+                rx_now, tx_now = counters.get(peer["public_key"], (0, 0))
+                rx_last = int(peer.get("last_rx_bytes") or 0)
+                tx_last = int(peer.get("last_tx_bytes") or 0)
+                rx_total = int(peer.get("rx_bytes_total") or 0) + (
+                    rx_now - rx_last if rx_now >= rx_last else rx_now
+                )
+                tx_total = int(peer.get("tx_bytes_total") or 0) + (
+                    tx_now - tx_last if tx_now >= tx_last else tx_now
+                )
+                if not self.store.update_usage(
+                    peer["peer_id"], rx_total, tx_total, rx_now, tx_now
+                ):
+                    raise AgentError("Could not persist WireGuard usage counters.")
+                quota = int(peer.get("quota_bytes") or 0)
+                expiry = int(peer.get("expires_at_ms") or 0)
+                if (expiry and now_ms >= expiry) or (quota and rx_total + tx_total >= quota):
+                    self.run("set", self.settings.interface, "peer",
+                             peer["public_key"], "remove")
+                    if not self.store.mark_expired(peer["peer_id"]):
+                        raise AgentError("Could not persist WireGuard expiry state.")
+                    changed.append(peer["peer_id"])
+            return changed
 
     def set_peer_enabled(self, peer_id: str, enabled: bool):
         with self.lock:
@@ -281,6 +379,8 @@ class WireGuard:
             enabled = bool(enabled)
             if bool(row["enabled"]) == enabled:
                 return dict(row)
+            if enabled and bool(row.get("expired")):
+                raise AgentError("Expired WireGuard peer cannot be enabled; renew it first.")
             if enabled:
                 self.run("set", self.settings.interface, "peer", row["public_key"],
                          "allowed-ips", row["allowed_ip"], "persistent-keepalive", "25")
@@ -374,7 +474,11 @@ def build_handler(settings: Settings, store: Store, wg: WireGuard):
             if self.path == "/v1/wireguard/provision":
                 try:
                     payload = self.body_json()
-                    result = wg.provision_peer(str(payload.get("name", "")), str(payload.get("public_key", "")))
+                    result = wg.provision_peer(
+                        str(payload.get("name", "")), str(payload.get("public_key", "")),
+                        quota_bytes=payload.get("quota_bytes"),
+                        expires_at_ms=payload.get("expires_at_ms"),
+                    )
                     return self.send_json(201, {"peer": result})
                 except AgentError as exc:
                     return self.send_json(400, {"error": str(exc)})
@@ -442,7 +546,20 @@ def main():
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(settings.cert, settings.key)
     server.socket = context.wrap_socket(server.socket, server_side=True)
-    server.serve_forever()
+    monitor_stop = threading.Event()
+    def monitor_loop():
+        while not monitor_stop.wait(10):
+            try:
+                wg.enforce_limits()
+            except Exception as exc:
+                print("node-agent: WireGuard quota/expiry monitor error:", str(exc)[:300])
+    monitor_thread = threading.Thread(target=monitor_loop, name="wg-limit-monitor", daemon=True)
+    monitor_thread.start()
+    try:
+        server.serve_forever()
+    finally:
+        monitor_stop.set()
+        monitor_thread.join(timeout=2)
 
 
 if __name__ == "__main__":

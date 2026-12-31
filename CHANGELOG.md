@@ -1,3 +1,12 @@
+## [0.13.51] - 2026-12-31
+### Added
+- Persist per-peer WireGuard quota, expiry and cumulative transfer counters on the Node Agent.
+- Add a background enforcement loop that samples WireGuard transfer counters, persists cumulative usage across interface counter resets, and removes peers when quota or expiry is reached.
+- Prevent expired peers from being re-enabled and expose usage/limit state in the peer API.
+
+### Security and reliability
+- Keep the client private key on the panel host; Node Agent provisioning accepts only public key and explicit quota/expiry limits.
+
 ## [0.13.50] - 2026-12-31
 ### Security
 - Move WireGuard client key generation to the Multi-Bot panel host. The Node Agent now receives only the client public key and never generates, receives, stores or returns a client private key.
