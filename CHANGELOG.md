@@ -1,3 +1,7 @@
+## [0.13.27] - 2026-12-31
+### Fixed
+- Isolate configuration tests from `PANEL_API_TOKEN_ENC` inherited from a server `.env`, preventing test keys from attempting to decrypt a real installation token.
+
 ## [0.13.26] - 2026-12-31
 ### Fixed
 - Preserve route-specific HTTP cache directives while applying no-cache defaults to dynamic HTML pages, so the customer portal's stricter private cache policy and its regression test remain intact.
