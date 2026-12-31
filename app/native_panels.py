@@ -70,11 +70,11 @@ def _validate_instance(instance_id: str, name: str, panel_type: str,
     if not name:
         raise ValueError("Panel name is required.")
     if auth_mode == "api_key" and not api_key:
-        raise ValueError("PasarGuard API key is required for API-key authentication.")
+        raise ValueError("A provider API key/token is required for API-key authentication.")
     if auth_mode == "password" and (not username or not password):
         raise ValueError("Panel username and password are required for password authentication.")
-    if auth_mode == "api_key" and panel_type != "pasarguard":
-        raise ValueError("Static API-key authentication is currently supported only for PasarGuard.")
+    if auth_mode == "api_key" and panel_type not in {"pasarguard", "remnawave"}:
+        raise ValueError("Static API-key authentication is supported only for PasarGuard and Remnawave.")
     if panel_type not in SUPPORTED_NATIVE_PANEL_TYPES:
         raise ValueError(f"Native panel driver {panel_type!r} is not implemented and cannot be registered.")
     parsed = urlparse(base_url)
@@ -449,6 +449,7 @@ def build_native_panel_adapter(path: str, encryption_key: str, instance_id: str)
         from .remnawave_sales import RemnawaveSalesAdapter, load_remnawave_plan_map
         client = RemnawaveClient(
             instance["base_url"], instance["username"], instance["password"],
+            api_token=instance.get("api_key", "") if instance.get("auth_mode") == "api_key" else "",
             caddy_auth_key=instance.get("caddy_auth_key", ""), verify_tls=True,
         )
         adapter = RemnawaveSalesAdapter(
