@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from .node_agent import NodeAgentClient
 
-NODE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{1,63}$")
+NODE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{1,31}$")
 SUPPORTED_NODE_PROTOCOLS = {"wireguard"}
 
 
@@ -48,7 +48,7 @@ def _validate(node_id, name, base_url, token, ca_cert_path, fingerprint, protoco
     ca_cert_path = str(ca_cert_path or "").strip()
     fingerprint = str(fingerprint or "").replace(":", "").lower()
     if not NODE_ID_RE.fullmatch(node_id):
-        raise ValueError("شناسه نود باید ۲ تا ۶۴ نویسه امن باشد.")
+        raise ValueError("شناسه نود باید ۲ تا ۳۲ نویسه امن باشد.")
     if not name or len(name) > 80:
         raise ValueError("نام نود باید بین ۱ تا ۸۰ نویسه باشد.")
     parsed = urlsplit(base_url)

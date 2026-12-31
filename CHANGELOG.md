@@ -1,3 +1,8 @@
+## [0.13.41] - 2026-12-31
+### Fixed
+- Limit Node Agent IDs to 32 safe characters so Telegram callback payloads remain within platform limits.
+- Align the standalone systemd unit template with the non-virtualenv installer paths and independent node host layout.
+
 ## [0.13.40] - 2026-12-31
 ### Fixed
 - Make the standalone Node Agent installer use the host Python 3 runtime directly; the agent server uses only the standard library, so no unnecessary virtual environment or third-party package installation is required.

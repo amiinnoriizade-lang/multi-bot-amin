@@ -1503,7 +1503,7 @@ def node_agents_page():
         '<p class="muted">در این نسخه فقط WireGuard عملیاتی است. توکن رمزنگاری می‌شود؛ PEM باید روی سرور ربات باشد و اثر انگشت SHA-256 گواهی واقعی نود در هر پاسخ بررسی می‌شود.</p>'
         '<form method="post" action="/node-agents"><input type="hidden" name="_csrf" value="' + token() + '">'
         '<div class="form-grid">'
-        '<label>شناسه یکتا<input class="field" name="node_id" required maxlength="64"></label>'
+        '<label>شناسه یکتا<input class="field" name="node_id" required maxlength="32"></label>'
         '<label>نام نمایشی<input class="field" name="name" required maxlength="80"></label>'
         '<label>آدرس HTTPS نود<input class="field" name="base_url" type="url" required placeholder="https://node.example:8787"></label>'
         '<label>Bearer Token<input class="field" name="token" type="password" required minlength="32" autocomplete="new-password"></label>'

@@ -83,3 +83,8 @@ CIDR, TLS files and firewall policy have been verified.
 The bot server can register multiple independently hosted Linux Node Agents. Each record stores a unique node ID, HTTPS URL, encrypted bearer token, local PEM CA/certificate path, pinned SHA-256 peer-certificate fingerprint, supported-protocol allowlist and enabled state. Secrets are never returned by list operations. A disabled node cannot be used to construct a client. The first registry release permits only the WireGuard capability because OpenVPN and SSH account lifecycle operations are not implemented yet.
 
 Register nodes in **Web Admin → Node Agents**. The PEM certificate must be present on the bot server at an absolute path and its SHA-256 fingerprint must match the certificate served by the agent. Use a dedicated node token, exact bot-server source IP in the agent CIDR allowlist and host firewall, and HTTPS only. The connection test is read-only and checks health plus advertised capabilities. Telegram admin can list, inspect, enable/disable and run the same read-only test; credentials are entered only through the authenticated web admin, not Telegram chat.
+
+
+## Automated node installation
+
+For a separate Ubuntu/Debian node with an already active WireGuard interface, use the repository's `install-node-agent.sh` script. It generates a node-specific TLS certificate and 32-byte bearer token, creates a dedicated service account and systemd service, and does not change firewall or WireGuard configuration. See `docs/INSTALL_NODE_AGENT.md`. Node IDs in the bot registry are limited to 32 safe characters so Telegram admin callbacks remain within Telegram's callback-data limit.
