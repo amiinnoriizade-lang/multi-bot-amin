@@ -749,9 +749,18 @@ async def add_order(path,uid,plan,username,inbound,promotion_code=None):
   if p['inbound_id'] and int(p['inbound_id']) != int(inbound): raise ValueError('Inbound پلن تغییر کرده؛ دوباره خرید را شروع کنید')
   inbound=int(p['inbound_id'] or inbound)
   base_amount=int(p['price'])
+  node_agent_route = str(p['native_plan_code'] or '') == '__node_agent_wireguard__'
+  if node_agent_route:
+   node_id=str(p['native_panel_instance_id'] or '').strip()
+   if normalize_protocol(p['protocol']) != 'wg-c' or not node_id:
+    raise ValueError('پلن Node Agent باید WireGuard و دارای شناسه نود دقیق باشد.')
+   node=await (await db.execute("SELECT enabled,protocols_json FROM node_agents WHERE node_id=?",(node_id,))).fetchone()
+   if not node or not node['enabled'] or 'wireguard' not in {str(x).lower() for x in json.loads(node['protocols_json'] or '[]')}:
+    raise ValueError('نود WireGuard انتخاب‌شده ثبت نشده، غیرفعال است یا قابلیت WireGuard ندارد.')
+   inbound=0
   amount=await _representative_price(db,uid,base_amount,plan_code=plan,protocol=p['protocol'],inbound_id=inbound)
   amount,promo=await _promotion_price(db,uid,amount,promotion_code)
-  await _validate_representative_sale(db,uid,p['protocol'],inbound,amount=amount,volume_gb=p['volume_gb'])
+  await _validate_representative_sale(db,uid,p['protocol'],inbound,amount=amount,volume_gb=p['volume_gb'],ignore_protocol_inbound_allowlists=node_agent_route)
   cur=await db.execute('SELECT 1 FROM accounts WHERE username=? COLLATE NOCASE',(username,))
   if await cur.fetchone(): raise ValueError('این نام کاربری قبلاً استفاده شده است.')
   cur=await db.execute("SELECT 1 FROM orders WHERE username=? COLLATE NOCASE AND status IN ('awaiting_receipt','review','processing')",(username,))
