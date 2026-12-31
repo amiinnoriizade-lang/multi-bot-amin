@@ -1,3 +1,13 @@
+## [0.13.25] - 2026-12-31
+### Fixed
+- Persist the Flask session signing secret in a permission-restricted file when WEB_SESSION_SECRET is missing, preventing separate Gunicorn workers or restarts from invalidating each other's signed session cookies and CSRF tokens.
+- Disable browser and intermediary caching for HTML session forms so stale login/admin forms cannot be replayed.
+- When the login form arrives with a stale or missing CSRF token, rotate the anonymous session and redirect to a fresh login form; authentication is never attempted unless a valid CSRF token is submitted.
+- Added regression tests for persistent session-secret reuse, no-cache login pages, and safe stale-CSRF recovery.
+
+### Validation
+- Automated CI for this final commit is pending. No production deployment or merge to main has been performed.
+
 ## [0.13.24] - 2026-12-31
 ### Fixed
 - Fixed intermittent web-admin CSRF/session validation failures when WEB_SESSION_SECRET is missing: all Gunicorn workers now load the same persistent, permission-restricted fallback key instead of generating independent random keys.
