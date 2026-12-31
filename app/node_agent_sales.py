@@ -12,6 +12,10 @@ import time
 
 from .node_registry import build_node_agent_client
 from .panel_accounts import begin_panel_operation
+from .security import SecretBox
+from .wireguard import generate_wireguard_keypair, render_wireguard_client_config
+from .service import add_months_ms, gb_bytes
+from .db import finish_order
 
 
 async def delete_node_agent_account(cfg, account_id: int, account, link) -> str:
@@ -167,3 +171,52 @@ async def set_node_agent_account_enabled(cfg, account_id: int, account, link, en
     finally:
         if client is not None:
             await client.close()
+
+async def provision_node_agent_order(cfg, order, operation_id: int) -> dict:
+    """Provision a paid WireGuard order on its exact registered Node Agent."""
+    if str(order["protocol"]).strip().lower() not in {"wg-c", "wireguard"}:
+        raise ValueError("Node Agent sales currently support WireGuard only.")
+    node_id = str(order["native_panel_instance_id"] or "").strip()
+    username = str(order["username"] or "").strip()
+    volume_gb = int(order["volume_gb"] or 0)
+    months = int(order["months"] or 0)
+    if not node_id or not username or volume_gb < 0 or not 1 <= months <= 36:
+        raise ValueError("WireGuard order identity, quota or duration is invalid.")
+    expiry_ms = add_months_ms(months)
+    quota_bytes = gb_bytes(volume_gb) if volume_gb else 0
+    private_key, public_key = generate_wireguard_keypair()
+    _node, client = build_node_agent_client(cfg.database_path, cfg.encryption_key, node_id)
+    try:
+        health = await client.health()
+        capabilities = await client.capabilities()
+        if health.get("ok") is not True or not capabilities.get("wireguard", {}).get("available"):
+            raise RuntimeError("The selected Node Agent does not report WireGuard as available.")
+        peer = await client.provision_wireguard_peer(
+            name=username, public_key=public_key,
+            quota_bytes=quota_bytes, expires_at_ms=expiry_ms,
+        )
+        config_text = render_wireguard_client_config(private_key, peer)
+        encrypted = SecretBox(cfg.encryption_key).enc(private_key)
+        values = (
+            int(order["telegram_id"]), username, "wg-c", 0,
+            str(peer["peer_id"]), encrypted, f"{username}@node-agent.invalid",
+            volume_gb, expiry_ms, "active", int(order["id"]), "udp",
+        )
+        link = {
+            "panel_type": "node_agent", "panel_instance_id": node_id,
+            "provider_user_id": str(peer["peer_id"]), "provider_username": username,
+            "subscription_url": "", "group_ids": [],
+            "metadata": {"public_key": public_key, "quota_bytes": quota_bytes,
+                         "expires_at_ms": expiry_ms, "address": str(peer["address"])},
+            "operation_result": {"peer_id": str(peer["peer_id"]), "public_key": public_key,
+                                 "address": str(peer["address"]), "quota_bytes": quota_bytes,
+                                 "expires_at_ms": expiry_ms},
+        }
+        await finish_order(cfg.database_path, int(order["id"]), str(peer["peer_id"]),
+                           values, provider_link=link, panel_operation_id=int(operation_id))
+        return {"identity": str(peer["peer_id"]), "filename": f"{username}.conf",
+                "file_content": config_text.encode("utf-8"), "credential": private_key,
+                "expiry_ms": expiry_ms, "volume_gb": volume_gb,
+                "username": username, "transport": "udp"}
+    finally:
+        await client.close()
