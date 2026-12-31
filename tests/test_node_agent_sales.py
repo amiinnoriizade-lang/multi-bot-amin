@@ -77,11 +77,12 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
         fake=ProvisionClient([])
         order={"id":77,"telegram_id":123,"username":"wg-user","protocol":"wg-c",
                "native_panel_instance_id":"wg-eu","volume_gb":5,"months":1}
-        with patch("app.node_agent_sales.build_node_agent_client",return_value=({"node_id":"wg-eu"},fake)), \\
-             patch("app.node_agent_sales.add_months_ms",return_value=peer["expires_at_ms"]), \\
-             patch("app.node_agent_sales.generate_wireguard_keypair",return_value=(base64.b64encode(b"k"*32).decode(),public)), \\
-             patch("app.node_agent_sales.finish_order") as finish:
-            result=await provision_node_agent_order(self.cfg,order,9)
+        with patch("app.node_agent_sales.build_node_agent_client",return_value=({"node_id":"wg-eu"},fake)) as builder:
+            with patch("app.node_agent_sales.add_months_ms",return_value=peer["expires_at_ms"]):
+                with patch("app.node_agent_sales.generate_wireguard_keypair",return_value=(base64.b64encode(b"k"*32).decode(),public)):
+                    with patch("app.node_agent_sales.finish_order") as finish:
+                        result=await provision_node_agent_order(self.cfg,order,9)
+        builder.assert_called_once_with(self.path,self.cfg.encryption_key,"wg-eu")
         finish.assert_awaited_once()
         args,kwargs=finish.await_args
         self.assertEqual(args[1:3],(77,"peer-new"))

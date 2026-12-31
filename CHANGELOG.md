@@ -1,3 +1,7 @@
+## [0.13.57] - 2026-12-31
+### Fixed
+- Correct WireGuard provisioning test expiry arguments and remove invalid escaped line continuations in the Node Agent sales test module.
+
 ## [0.13.56] - 2026-12-31
 ### Fixed
 - Add the exact-peer Node Agent usage helper used by customer account status and traffic display.

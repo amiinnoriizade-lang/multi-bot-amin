@@ -103,7 +103,7 @@ class NodeAgentTests(unittest.TestCase):
         public = self.public_key()
         with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run") as run:
             first = self.wg.provision_peer("customer-1", public, expires_at_ms=2_000_000_000_000)
-            second = self.wg.provision_peer("customer-1", public)
+            second = self.wg.provision_peer("customer-1", public, expires_at_ms=2_000_000_000_000)
         self.assertEqual(first["peer_id"], second["peer_id"])
         self.assertEqual(first["address"], second["address"])
         self.assertEqual(first["public_key"], public)
@@ -116,7 +116,7 @@ class NodeAgentTests(unittest.TestCase):
     def test_provision_peer_rejects_reusing_public_key_with_different_name(self):
         public = self.public_key()
         with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run"):
-            self.wg.provision_peer("customer-1", public)
+            self.wg.provision_peer("customer-1", public, expires_at_ms=2_000_000_000_000)
             with self.assertRaisesRegex(AgentError, "different peer name"):
                 self.wg.provision_peer("customer-2", public, expires_at_ms=2_000_000_000_000)
 
