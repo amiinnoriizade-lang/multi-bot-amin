@@ -1,3 +1,15 @@
+## [0.13.32] - 2026-12-31
+### Fixed
+- Treat manager fixed plans as protocol-level sales catalog entries during renewal; an existing customer's renewal order is always pinned to the original account's panel connection and inbound, regardless of the catalog plan's original inbound/panel selection.
+- Remove the requirement to create a duplicate fixed plan for every Sanaei server or inbound. Existing enabled plans with the same protocol can be used to renew the existing account.
+- Allow paid quota top-ups at any point while the account is active and unexpired; remove the previous requirement to exhaust all remaining traffic first.
+- Keep Sanaei top-ups additive and preserve expiry and existing usage counters; keep renewals bound to the original account identity and inbound.
+### Tests
+- Add database regression coverage proving a plan defined against a different panel/inbound can renew an account while the resulting order keeps the account's original route.
+- Cover Sanaei top-up behavior while quota remains, including preservation of current usage and expiry.
+### Validation
+- Automated CI and real Sanaei 3.13.5 staging verification required before acceptance. No Production deployment or merge to main.
+
 ## [0.13.31] - 2026-12-31
 ### Fixed
 - Route Sanaei 3.13.5 account traffic reads through the independent Clients API (`/panel/api/clients/traffic/{email}`), resolving the stored UUID/password identity to the unique client email first.
