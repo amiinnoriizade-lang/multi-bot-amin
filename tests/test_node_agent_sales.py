@@ -81,6 +81,11 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
         order={"id":77,"telegram_id":123,"username":"wg-user","protocol":"wg-c",
                "native_panel_instance_id":"wg-eu","volume_gb":5,"months":1}
         from app.panel_accounts import begin_panel_operation
+        async with connect(self.path) as db:
+            await db.execute(
+                "INSERT INTO orders(id,username,status) VALUES(77,'wg-user','processing')"
+            )
+            await db.commit()
         operation,_=await begin_panel_operation(
             self.path,order_id=77,operation_type="create",idempotency_key="order:77:create",
             request={"panel_type":"node_agent","panel_instance_id":"wg-eu","protocol":"wg-c",

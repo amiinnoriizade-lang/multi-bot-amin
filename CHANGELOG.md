@@ -1,3 +1,7 @@
+## [0.13.74] - 2026-12-31
+### Tests
+- Add the required paid-order fixture before journaling the Node Agent create operation, fixing the foreign-key error in the encrypted-key persistence regression test.
+
 ## [0.13.73] - 2026-12-31
 ### Security
 - Enforce persisted WireGuard expiry and quota state before restoring peers into the kernel during Node Agent startup, preventing a reboot from briefly reactivating expired/exhausted accounts.
