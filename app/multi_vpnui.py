@@ -19,6 +19,8 @@ def ensure_schema(conn):
     columns={row[1] for row in conn.execute("PRAGMA table_info(vpnui_panels)")}
     if "panel_type" not in columns:
         conn.execute("ALTER TABLE vpnui_panels ADD COLUMN panel_type TEXT NOT NULL DEFAULT 'vpn_ui'")
+    if "api_token_enc" not in columns:
+        conn.execute("ALTER TABLE vpnui_panels ADD COLUMN api_token_enc TEXT NOT NULL DEFAULT ''")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_vpnui_panels_enabled ON vpnui_panels(enabled,id)")
 
 def list_panels(path):
@@ -28,16 +30,22 @@ def list_panels(path):
         rows=c.execute("SELECT id,name,panel_type,base_url,username,verify_tls,enabled,inbound_ids_json,created_at FROM vpnui_panels ORDER BY id").fetchall()
         return [dict(r) for r in rows]
 
-def save_panel(path,key,*,panel_id=None,name,base_url,username,password,verify_tls,inbound_ids,panel_type="vpn_ui"):
+def save_panel(path,key,*,panel_id=None,name,base_url,username="",password="",api_token="",verify_tls=True,inbound_ids=(),panel_type="vpn_ui"):
     from urllib.parse import urlparse
     name=" ".join(str(name).split())[:60]
     base_url=str(base_url).strip().rstrip("/")
     username=str(username).strip()
-    if not name or not username or not password: raise ValueError("نام پنل، نام کاربری و رمز عبور الزامی است.")
+    api_token=str(api_token or "").strip()
+    if not name: raise ValueError("نام پنل الزامی است.")
     from .panels.registry import get_panel_spec
     spec=get_panel_spec(panel_type)
     if not spec.driver or spec.key not in ("vpn_ui","sanaei","3x_ui","alireza_xui"):
         raise ValueError("نوع پنل X-UI انتخاب‌شده در این نسخه درایور فعال ندارد.")
+    if spec.key == "sanaei":
+        if not api_token and not (username and password):
+            raise ValueError("برای Sanaei باید API Token یا نام کاربری و رمز عبور وارد شود.")
+    elif not (username and password):
+        raise ValueError("نام کاربری و رمز عبور الزامی است.")
     u=urlparse(base_url)
     if u.scheme!="https" or not u.hostname or u.username or u.password: raise ValueError("آدرس پنل باید HTTPS معتبر و بدون اطلاعات ورود داخل URL باشد.")
     ids=sorted({int(x) for x in inbound_ids if str(x).strip()})
@@ -45,15 +53,16 @@ def save_panel(path,key,*,panel_id=None,name,base_url,username,password,verify_t
     with sqlite3.connect(path) as c:
         c.row_factory=sqlite3.Row
         ensure_schema(c)
-        enc=SecretBox(key).enc(password)
+        enc=SecretBox(key).enc(password) if password else ""
+        token_enc=SecretBox(key).enc(api_token) if api_token else ""
         if panel_id:
-            cur=c.execute("""UPDATE vpnui_panels SET name=?,panel_type=?,base_url=?,username=?,password_enc=?,verify_tls=?,inbound_ids_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?""",
-                (name,spec.key,base_url,username,enc,int(bool(verify_tls)),json.dumps(ids),int(panel_id)))
+            cur=c.execute("""UPDATE vpnui_panels SET name=?,panel_type=?,base_url=?,username=?,password_enc=?,api_token_enc=?,verify_tls=?,inbound_ids_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?""",
+                (name,spec.key,base_url,username,enc,token_enc,int(bool(verify_tls)),json.dumps(ids),int(panel_id)))
             if cur.rowcount!=1: raise ValueError("پنل پیدا نشد.")
             result=int(panel_id)
         else:
-            cur=c.execute("""INSERT INTO vpnui_panels(name,panel_type,base_url,username,password_enc,verify_tls,inbound_ids_json) VALUES(?,?,?,?,?,?,?)""",
-                (name,spec.key,base_url,username,enc,int(bool(verify_tls)),json.dumps(ids)))
+            cur=c.execute("""INSERT INTO vpnui_panels(name,panel_type,base_url,username,password_enc,api_token_enc,verify_tls,inbound_ids_json) VALUES(?,?,?,?,?,?,?,?)""",
+                (name,spec.key,base_url,username,enc,token_enc,int(bool(verify_tls)),json.dumps(ids)))
             result=int(cur.lastrowid)
         c.commit()
         return result
@@ -109,7 +118,9 @@ def panel_client(cfg,panel_id=None,inbound_id=None):
             if row:
                 if not row["enabled"]: raise ValueError("پنل مبدأ این سرویس غیرفعال است؛ ابتدا آن را فعال کنید.")
                 from .panels.factory import create_vpnui_client
-                return create_vpnui_client(row["panel_type"],row["base_url"],row["username"],SecretBox(cfg.encryption_key).dec(row["password_enc"]),bool(row["verify_tls"]),cfg.dry_run)
+                api_token = SecretBox(cfg.encryption_key).dec(row["api_token_enc"]) if row["api_token_enc"] else ""
+                password = SecretBox(cfg.encryption_key).dec(row["password_enc"]) if row["password_enc"] else ""
+                return create_vpnui_client(row["panel_type"],row["base_url"],row["username"],password,bool(row["verify_tls"]),cfg.dry_run,api_token=api_token)
         finally: conn.close()
     from .panels.factory import create_vpnui_client
     return create_vpnui_client(getattr(cfg,"panel_type","vpn_ui"),cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,cfg.dry_run,api_token=getattr(cfg,"panel_api_token",None))
