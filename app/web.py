@@ -1220,16 +1220,16 @@ def native_panels_page():
         app.logger.exception("could not load native panel registry")
         abort(503)
     body = ('<section class="glass panel"><h3>افزودن اتصال پنل بومی</h3>'
-            '<p class="muted">هر اتصال شناسه و اعتبارنامه مستقل دارد. رمز، API Key و کلید Caddy هنگام ذخیره رمزنگاری می‌شوند و در فهرست نمایش داده نمی‌شوند. HTTPS و اعتبارسنجی TLS اجباری است. کلید PasarGuard باید مجوز users خواندن/ساختن/ویرایش/حذف با scope=all و groups خواندن با scope=all داشته باشد.</p>'
+            '<p class="muted">هر اتصال شناسه و اعتبارنامه مستقل دارد. رمز، API Key و کلید Caddy هنگام ذخیره رمزنگاری می‌شوند و در فهرست نمایش داده نمی‌شوند. HTTPS و اعتبارسنجی TLS اجباری است. کلید PasarGuard باید مجوزهای لازم users و groups را داشته باشد. برای Remnawave از Remnawave Settings → API Tokens یک توکن با scopeهای موردنیاز users بسازید؛ کلید Caddy Auth فقط برای عبور از درگاه است و جای API Token را نمی‌گیرد.</p>'
             '<form method="post" action="/native-panels"><input type="hidden" name="_csrf" value="' + token() + '">'
             '<div class="form-grid"><label>شناسه یکتا<input class="field" name="instance_id" required maxlength="64" placeholder="marzban-east"></label>'
             '<label>نام نمایشی<input class="field" name="name" required maxlength="80" placeholder="Marzban اروپا"></label>'
             '<label>نوع پنل<select class="field" name="panel_type" required><option value="marzban">Marzban</option><option value="marzneshin">Marzneshin</option><option value="remnawave">Remnawave</option><option value="pasarguard">PasarGuard</option></select></label>'
             '<label>آدرس HTTPS پنل<input class="field" name="base_url" type="url" required placeholder="https://panel.example.com"></label>'
-            '<label>روش احراز هویت<select class="field" name="auth_mode"><option value="password">نام کاربری و رمز / دریافت توکن</option><option value="api_key">PasarGuard API Key مستقل</option></select></label>'
+            '<label>روش احراز هویت<select class="field" name="auth_mode"><option value="password">نام کاربری و رمز / دریافت توکن</option><option value="api_key">API Key / API Token مستقل (PasarGuard یا Remnawave)</option></select></label>'
             '<label>نام کاربری مدیر (برای حالت رمز عبور)<input class="field" name="username" autocomplete="username"></label>'
             '<label>رمز عبور مدیر (برای حالت رمز عبور)<input class="field" name="password" type="password" autocomplete="new-password"></label>'
-            '<label>PasarGuard API Key (برای حالت API Key)<input class="field" name="api_key" type="password" autocomplete="new-password"></label>'
+            '<label>API Key / API Token (برای PasarGuard یا Remnawave)<input class="field" name="api_key" type="password" autocomplete="new-password"></label>'
             '<label>Remnawave Caddy Auth Key اختیاری (X-Api-Key)<input class="field" name="caddy_auth_key" type="password" autocomplete="new-password"></label>'
             '<label style="grid-column:1/-1">نقشه پلن‌ها (JSON)<textarea class="field" name="plan_map_json" rows="9" required placeholder=\'{ "plan-code": { ... } }\'></textarea></label></div>'
             '<button class="btn" type="submit">ذخیره اتصال رمزنگاری‌شده</button></form></section>')
@@ -1277,7 +1277,7 @@ def native_panels_edit(instance_id):
             '<label>روش احراز هویت<select class="field" name="auth_mode"><option value="password" ' + ('selected' if row.get("auth_mode", "password") == "password" else '') + '>نام کاربری و رمز / دریافت توکن</option><option value="api_key" ' + ('selected' if row.get("auth_mode") == "api_key" else '') + '>PasarGuard API Key مستقل</option></select></label>'
             '<label>نام کاربری مدیر<input class="field" name="username" value="' + escape(str(row["username"])) + '"></label>'
             '<label>رمز عبور مدیر<input class="field" name="password" type="password" autocomplete="new-password"></label>'
-            '<label>PasarGuard API Key (در صورت انتخاب API Key)<input class="field" name="api_key" type="password" autocomplete="new-password"></label>'
+            '<label>API Key / API Token (در صورت انتخاب API Key)<input class="field" name="api_key" type="password" autocomplete="new-password"></label>'
             '<label>Remnawave Caddy Auth Key اختیاری<input class="field" name="caddy_auth_key" type="password" autocomplete="new-password"></label>'
             '<label style="grid-column:1/-1">نقشه پلن‌ها (JSON)<textarea class="field" name="plan_map_json" rows="10" required>' + plan_json + '</textarea></label></div>'
             '<button class="btn" type="submit">ذخیره تغییرات</button> <a class="btn" href="/native-panels">بازگشت</a></form></section>')
@@ -1342,6 +1342,9 @@ def native_panels_test(instance_id):
             try:
                 if instance["panel_type"] == "pasarguard":
                     await client.verify_compatibility()
+                elif instance["panel_type"] == "remnawave":
+                    await client.login()
+                    await client.request("GET", "/api/users")
                 else:
                     await client.login()
             finally:
