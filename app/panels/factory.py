@@ -10,6 +10,7 @@ _CLIENTS = {
     "alireza_xui": AlirezaXUIClient,
 }
 
+
 class _NativeOnlyPanelClient:
     """Fail-closed placeholder when an installation uses native panel drivers only."""
     async def close(self):
@@ -23,7 +24,7 @@ class _NativeOnlyPanelClient:
         return unavailable
 
 
-def create_vpnui_client(panel_type, base_url, username, password, verify_tls=True, dry_run=False):
+def create_vpnui_client(panel_type, base_url, username, password, verify_tls=True, dry_run=False, api_token=None):
     """Construct the exact X-UI-family client for a registered connection."""
     spec = get_panel_spec(panel_type)
     if not spec.driver or spec.key not in _CLIENTS:
@@ -31,7 +32,10 @@ def create_vpnui_client(panel_type, base_url, username, password, verify_tls=Tru
             f"پنل {spec.title} در فهرست Multi-Bot درایور عملیاتی ندارد؛ اتصال متوقف شد."
         )
     client_type = _CLIENTS[spec.key]
-    return client_type(base_url, username, password, verify_tls=verify_tls, dry_run=dry_run)
+    return client_type(
+        base_url, username, password, verify_tls=verify_tls,
+        dry_run=dry_run, api_token=api_token,
+    )
 
 
 def is_native_only():
@@ -45,4 +49,5 @@ def create_panel_client(cfg):
     return create_vpnui_client(
         getattr(cfg, "panel_type", "vpn_ui"), cfg.panel_base_url,
         cfg.panel_username, cfg.panel_password, cfg.verify_tls, cfg.dry_run,
+        api_token=getattr(cfg, "panel_api_token", None),
     )
