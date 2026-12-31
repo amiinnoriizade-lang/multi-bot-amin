@@ -1,3 +1,14 @@
+## [0.13.31] - 2026-12-31
+### Fixed
+- Route Sanaei 3.13.5 account traffic reads through the independent Clients API (`/panel/api/clients/traffic/{email}`), resolving the stored UUID/password identity to the unique client email first.
+- Route Sanaei quota top-ups through `/panel/api/clients/update/{email}`; add quota without resetting usage counters or changing expiry, and verify the resulting quota and expiry.
+- Route Sanaei renewals through the independent Clients API; update expiry and plan quota, explicitly reset traffic with `/panel/api/clients/resetTraffic/{email}`, then verify the saved quota, expiry, enabled state and zeroed counters.
+- Fail closed on ambiguous identities, wrong Inbound attachment, malformed traffic counters, and quota drift between the local account and Sanaei.
+### Tests
+- Add mocked Sanaei 3.13.5 lifecycle tests for identity resolution, traffic reads, inbound isolation, top-up preservation and renewal/reset behavior.
+### Validation
+- Automated CI and real Sanaei staging verification are required before treating renewal/top-up as accepted. No Production deployment or merge to main.
+
 ## [0.13.30] - 2026-12-31
 ### Fixed
 - Add a dedicated Sanaei 3.13.5 Clients API adapter: create with JSON `/panel/api/clients/add`, update by client email, and delete by resolving the stored legacy identity to the exact client email and inbound.
