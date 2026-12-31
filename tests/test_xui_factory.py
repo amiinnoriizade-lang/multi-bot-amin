@@ -20,6 +20,18 @@ class TestTypedXUIFactory(unittest.TestCase):
                 )
                 self.assertIsInstance(client, expected)
 
+    def test_factory_passes_bearer_token_to_sanaei_client(self):
+        client = create_vpnui_client(
+            "sanaei", "https://panel.example", "", "", True, False,
+            api_token="bearer-secret",
+        )
+        self.assertIsInstance(client, SanaeiClient)
+        self.assertEqual(client.api_token, "bearer-secret")
+        self.assertTrue(client._logged_in)
+        self.assertEqual(client.http.headers["Authorization"], "Bearer bearer-secret")
+        import asyncio
+        asyncio.run(client.close())
+
     def test_unimplemented_panel_type_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "درایور عملیاتی ندارد"):
             create_vpnui_client("marzban", "https://panel.example", "api-user", "secret")
