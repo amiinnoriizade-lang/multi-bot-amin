@@ -1178,18 +1178,21 @@ async def add_custom_order(path,uid,service_code,volume,username,inbound,promoti
 async def add_renewal_order(path,uid,account_id,plan_code,encryption_key=None):
  async with connect(path) as db:
   await db.execute('BEGIN IMMEDIATE')
-  a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status='active'",(account_id,uid))).fetchone()
+  a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status IN ('active','expired')",(account_id,uid))).fetchone()
   p=await (await db.execute('SELECT * FROM plans WHERE code=? AND enabled=1',(plan_code,))).fetchone()
   if not a or not p: raise ValueError('حساب یا پلن معتبر نیست.')
   if normalize_protocol(a['protocol']) != normalize_protocol(p['protocol']):
    raise ValueError('پروتکل پلن با حساب یکسان نیست.')
-  # The selected plan defines sale volume, duration and price only. The order
-  # is pinned to the existing account's panel and inbound below, so a catalog
-  # plan must not be tied to the same server/inbound as the account.
   native_link=await (await db.execute(
    "SELECT panel_type,panel_instance_id FROM panel_account_links WHERE account_id=?",(int(account_id),)
   )).fetchone()
-  if native_link:
+  node_agent_route=bool(native_link and str(native_link['panel_type']).lower()=='node_agent')
+  if not node_agent_route and a['status']!='active':
+   raise ValueError('فقط حساب فعال قابل تمدید است.')
+  if node_agent_route:
+   if str(p['native_plan_code'] or '')!='__node_agent_wireguard__' or str(p['native_panel_instance_id'] or '')!=str(native_link['panel_instance_id']):
+    raise ValueError('پلن تمدید باید به همان نود WireGuard حساب متصل باشد.')
+  elif native_link:
    import os
    from .native_panels import resolve_catalog_native_plan
    key=encryption_key or os.getenv("APP_ENCRYPTION_KEY","").strip()
@@ -1201,7 +1204,7 @@ async def add_renewal_order(path,uid,account_id,plan_code,encryption_key=None):
   # account.panel_id and account.inbound_id in the order INSERT below.
   base_amount=int(p['price'])
   amount=await _representative_price(db,uid,base_amount,plan_code=plan_code,protocol=a['protocol'],inbound_id=a['inbound_id'])
-  await _validate_representative_sale(db,uid,a['protocol'],a['inbound_id'],renewal=True,amount=amount,volume_gb=p['volume_gb'])
+  await _validate_representative_sale(db,uid,a['protocol'],a['inbound_id'],renewal=True,amount=amount,volume_gb=p['volume_gb'],ignore_protocol_inbound_allowlists=node_agent_route)
   cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,volume_gb,months,amount,base_amount,renewal_account_id,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(uid,plan_code,a['username'],a['protocol'],a['inbound_id'],a['panel_id'],p['native_panel_instance_id'],p['native_plan_code'],p['volume_gb'],p['months'],amount,base_amount,account_id,a['transport'],a['representative_id']))
   await _enqueue_payment_reminders(db,cur.lastrowid,uid)
   await db.commit()

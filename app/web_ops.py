@@ -248,12 +248,12 @@ async def _approve_order_async(order_id):
                             raise ValueError("افزایش حجم برای اشتراک نامحدود مجاز نیست.")
                         new_quota = old_quota + gb_bytes(int(order["topup_gb"]))
                         expiry = int(existing["expiry_ms"])
+                        write_started = True
                         operation_id, verified, config_peer = await update_node_agent_account_limits(
                             cfg, int(existing["id"]), existing, source_native_link,
                             order_id=int(order_id), operation_type="topup",
                             quota_bytes=new_quota, expires_at_ms=expiry, reset_usage=False)
                         native_operation_id = operation_id
-                        write_started = True
                         await finish_topup(
                             cfg.database_path, order_id, existing["id"], order["topup_gb"],
                             panel_operation_id=operation_id)
@@ -268,7 +268,6 @@ async def _approve_order_async(order_id):
                             order_id=int(order_id), operation_type="renewal",
                             quota_bytes=new_quota, expires_at_ms=expiry, reset_usage=True)
                         native_operation_id = operation_id
-                        write_started = True
                         await finish_renewal(
                             cfg.database_path, order_id, existing["id"], expiry,
                             int(order["volume_gb"]), panel_operation_id=operation_id)

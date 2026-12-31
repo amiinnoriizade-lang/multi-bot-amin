@@ -48,7 +48,7 @@ async def create_topup_order(path, telegram_id, account_id, gigabytes):
         account = await (await db.execute(
             """SELECT a.*,u.representative_id AS customer_representative_id
             FROM accounts a LEFT JOIN users u ON u.telegram_id=a.telegram_id
-            WHERE a.id=? AND a.telegram_id=? AND a.status='active'""",
+            WHERE a.id=? AND a.telegram_id=? AND a.status IN ('active','expired')""",
             (int(account_id), int(telegram_id)),
         )).fetchone()
         if not account:
@@ -68,6 +68,9 @@ async def create_topup_order(path, telegram_id, account_id, gigabytes):
             (int(account_id),),
         )).fetchone()
         native_instance_id = str(native_link["panel_instance_id"]) if native_link else None
+        node_agent_link = bool(native_link and str(native_link["panel_type"]).lower() == "node_agent")
+        if account["status"] != "active" and not node_agent_link:
+            raise ValueError("اکانت فعال متعلق به شما پیدا نشد.")
         if native_link and rep_id is not None:
             assignment = await (await db.execute("""
                 SELECT n.enabled FROM representative_native_panel_links l

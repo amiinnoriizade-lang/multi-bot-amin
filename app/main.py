@@ -1036,6 +1036,7 @@ async def main():
      if quota:
       usage+=f" از {quota/1024**3:.2f} GB | باقی‌مانده: {max(0,quota-used)/1024**3:.2f} GB"
      provider_state='\nوضعیت واقعی نود: '+('منقضی/غیرفعال' if peer.get('expired') else ('فعال' if peer.get('enabled') else 'غیرفعال'))
+     topup_eligible = bool(int(peer.get('quota_bytes') or 0)>0 and int(peer.get('expires_at_ms') or 0)>int(__import__('time').time()*1000))
      if peer.get('expired'):
       async with connect(cfg.database_path) as db:
        await db.execute("UPDATE accounts SET status='expired' WHERE id=? AND status='active'",(int(a['id']),))
@@ -1089,10 +1090,11 @@ async def main():
     finally:
      if account_panel: await account_panel.close()
    buttons=[]
-   if a['status']=='active':
-    buttons.append([('📥 دریافت تنظیمات اتصال',f'getconfig:{a["id"]}')])
-    if not (native_link and str(native_link.get('panel_type','')).lower()=='node_agent'):
-     buttons.append([('🔄 تمدید سرویس',f'renew:{a["id"]}')])
+   is_node_agent=bool(native_link and str(native_link.get('panel_type','')).lower()=='node_agent')
+   if a['status']=='active' or (is_node_agent and a['status']=='expired'):
+    if a['status']=='active':
+     buttons.append([('📥 دریافت تنظیمات اتصال',f'getconfig:{a["id"]}')])
+    buttons.append([('🔄 تمدید سرویس',f'renew:{a["id"]}')])
     if topup_eligible:
      buttons.append([('➕ افزایش حجم',f'topup:{a["id"]}')])
    native_subscription=(f"\nاشتراک: <code>{escape(native_link['subscription_url'])}</code>" if native_link and native_link.get('subscription_url') else "")
@@ -1106,7 +1108,7 @@ async def main():
   try: aid=int(c.data.split(':',1)[1])
   except Exception: return await c.message.answer('شناسه حساب نامعتبر است.')
   async with connect(cfg.database_path) as db:
-   a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status='active'",(aid,c.from_user.id))).fetchone()
+   a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status IN ('active','expired')",(aid,c.from_user.id))).fetchone()
   if not a: return await c.message.answer('حساب فعال پیدا نشد.')
   native_link=await get_panel_account_link(cfg.database_path,int(a['id']))
   if native_link and str(native_link.get('panel_type','')).lower()=='node_agent':
@@ -1353,6 +1355,16 @@ async def main():
     price=(f"هر گیگ/ماه {int(p['price']):,} تومان" if p['pricing_mode']=='per_gb'
            else f"{int(p['price']):,} تومان")
     buttons.append([(f"{p['name'][:24]} | {vol} | {p['months']} ماه | {price}",f"renewrepplan:{aid}:{p['id']}")])
+  elif native_link and str(native_link['panel_type']).lower()=='node_agent':
+   ps=[p for p in await plans(cfg.database_path)
+       if str(p['native_plan_code'] or '')=='__node_agent_wireguard__'
+       and str(p['native_panel_instance_id'] or '')==str(native_link['panel_instance_id'])
+       and normalize_protocol(p['protocol'])==normalize_protocol(a['protocol'])]
+   if not ps: return await c.message.answer('پلن تمدید برای همین نود WireGuard پیدا نشد.')
+   buttons=[]
+   for p in ps:
+    vol='نامحدود' if int(p['volume_gb'])==0 else volume_display_label(p['volume_gb'])
+    buttons.append([(f"{vol} | {persian_number(p['months'])} ماه | {p['price']:,} تومان",f"renewplan:{aid}:{p['code']}")])
   elif native_link:
    from .native_panels import resolve_catalog_native_plan
    ps=[]
