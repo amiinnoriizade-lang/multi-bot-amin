@@ -1,3 +1,14 @@
+## [0.13.21] - 2026-12-31
+### Added
+- Extended encrypted Bearer API-token authentication to upstream 3X-UI, based on the official Sanaei/3x-ui API authentication documentation; 3X-UI now supports API Token or username/password session login.
+- Updated the primary installer and additional-panel installer to offer both supported authentication modes for Sanaei and 3X-UI.
+- Updated the multi-panel web connection form and connection registry to store 3X-UI API tokens encrypted at rest.
+- Kept Alireza X-UI on its own username/password session contract; its token mode is not inferred from Sanaei/3X-UI.
+- Added configuration, registry-encryption and client tests for 3X-UI Bearer authentication.
+
+### Validation
+- The previous CI run #837 passed with 522? tests on commit `540622de1aa7cb1b9a59bfdd267b66193b96ee00`; the 3X-UI token changes and their new tests require the latest CI run. Real-panel staging remains required.
+
 ## [0.13.20] - 2026-12-31
 ### Added
 - Added exact-instance Native username lookup for PasarGuard, Marzban, Marzneshin and Remnawave before accepting a new sale, preventing duplicate checks from accidentally querying an unrelated X-UI server.
