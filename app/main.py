@@ -1371,7 +1371,10 @@ async def main():
      "SELECT * FROM representative_crypto_methods WHERE representative_id=? AND active=1 ORDER BY id DESC",
      (int(rep_context['id']),)
     )).fetchall()]
-   if not rep_payment and not crypto_methods:
+    gateway_providers=[str(x['provider']) for x in await (await db.execute(
+     "SELECT provider FROM tenant_gateway_configs WHERE owner_type='representative' AND owner_id=? AND enabled=1 ORDER BY provider",
+     (int(rep_context['id']),))).fetchall()]
+   if not rep_payment and not crypto_methods and not gateway_providers:
     return await c.message.answer('نماینده هنوز روش پرداخت فعالی ثبت نکرده است؛ سفارش تمدید ساخته نشد.')
    oid,plan=await add_representative_renewal_order(
     cfg.database_path,c.from_user.id,aid,plan_id
@@ -1381,6 +1384,9 @@ async def main():
     choices.append([('💳 کارت‌به‌کارت',f'reppay:card:{oid}')])
    for method in crypto_methods:
     choices.append([(f'₿ {method["asset"]} · {method["network"]}',f'reppay:crypto:{oid}:{method["id"]}')])
+   gateway_labels={'idpay':'آیدی‌پی','payping':'پی‌پینگ','nextpay':'نکست‌پی','vandar':'وند‌ار'}
+   for provider in gateway_providers:
+    choices.append([(f'🏦 پرداخت آنلاین · {gateway_labels.get(provider,provider)}',f'reppay:gateway:{oid}:{provider}')])
    await state.update_data(order_id=oid)
    await state.set_state(Flow.payment_choice)
    await c.message.answer(
@@ -1401,13 +1407,20 @@ async def main():
   except Exception as e: return await c.message.answer('ثبت سفارش تمدید ناموفق بود: '+escape(str(e)[:250]))
   card_number=await get_setting(cfg.database_path,'card_number',cfg.card_number)
   cardholder=await get_setting(cfg.database_path,'cardholder_name',cfg.cardholder_name)
-  paytext=await get_setting(cfg.database_path,'payment_instructions',cfg.payment_instructions)
-  digits=''.join(ch for ch in str(card_number) if ch.isdigit())
-  if len(digits)!=16 or not str(cardholder).strip():
-   return await c.message.answer('پرداخت فعلاً آماده نیست؛ مدیر باید شماره کارت و نام صاحب کارت را در تنظیمات پرداخت ثبت کند.')
+  card_ready=(len(''.join(ch for ch in str(card_number) if ch.isdigit()))==16 and bool(str(cardholder).strip()))
+  async with connect(cfg.database_path) as db:
+   gateway_providers=[str(x['provider']) for x in await (await db.execute(
+    "SELECT provider FROM tenant_gateway_configs WHERE owner_type='manager' AND owner_id=0 AND enabled=1 ORDER BY provider")).fetchall()]
+  choices=[]
+  if card_ready: choices.append([('💳 کارت‌به‌کارت',f'paymethod:card:{oid}')])
+  gateway_labels={'idpay':'آیدی‌پی','payping':'پی‌پینگ','nextpay':'نکست‌پی','vandar':'وند‌ار'}
+  for provider in gateway_providers:
+   choices.append([(f'🏦 پرداخت آنلاین · {gateway_labels.get(provider,provider)}',f'paygateway:{oid}:{provider}')])
+  if not choices:
+   return await c.message.answer('پرداخت فعلاً آماده نیست؛ مدیر باید کارت یا حداقل یک درگاه آنلاین فعال کند.')
   await state.update_data(order_id=oid)
-  await state.set_state(Flow.receipt)
-  await c.message.answer(f'سفارش تمدید #{oid} ثبت شد.\nحجم پلن: {volume_display_label(plan["volume_gb"])} | مدت: {plan["months"]} ماه\nمبلغ قابل پرداخت: <b>{plan["price"]:,} تومان</b>\nشماره کارت: <code>{escape(str(card_number))}</code>\nبه نام: <b>{escape(str(cardholder))}</b>\n{escape(str(paytext))}\n\nپس از واریز، تصویر رسید را همین‌جا ارسال کنید.')
+  await state.set_state(Flow.payment_choice)
+  await c.message.answer(f'سفارش تمدید #{oid} ثبت شد.\nحجم پلن: {volume_display_label(plan["volume_gb"])} | مدت: {plan["months"]} ماه\nمبلغ قابل پرداخت: <b>{plan["price"]:,} تومان</b>\n\nروش پرداخت را انتخاب کنید:',reply_markup=kb(choices))
  @dp.callback_query(F.data.startswith('remindorder:'))
  async def resume_payment_receipt(c:CallbackQuery,state):
   await c.answer()
