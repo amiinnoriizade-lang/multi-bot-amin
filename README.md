@@ -14,7 +14,11 @@ The project retains the sales-bot foundation: Telegram customer/admin workflows,
 - 3X-UI
 - Alireza X-UI
 
-These share an X-UI compatibility layer. Sanaei is an **external panel endpoint**: Multi-Bot does not install Sanaei/X-UI on the Multi-Bot server. The installer asks for the remote panel URL and API Token, then authenticates with `Authorization: Bearer`. The token is Fernet-encrypted in `.env`; panel username/password are not required. Legacy session login remains available when no token is configured. Forks and versions can differ; support for a driver name is not a guarantee that every fork/version exposes identical behavior.
+These share an X-UI-compatible API layer, but each connection is configured independently. Every selected panel can be addressed through a service already running on the bot host or through a separate server. The installer asks this location separately for each connection and then requests that driver's own credentials:
+- **VPN-UI:** username/password session login through `POST /login`.
+- **Sanaei:** API Token with `Authorization: Bearer`; no panel username/password is requested when token authentication is selected.
+- **3X-UI and Alireza X-UI:** username/password session login, followed by a read-only Inbound API check.
+A panel selected as local must already be installed and reachable on the bot host; this installer configures the connection and does not silently install, replace or upgrade panel software. Forks and versions can differ, so the exact API is checked before the connection is accepted.
 
 ### Native API drivers
 - PasarGuard
@@ -22,7 +26,12 @@ These share an X-UI compatibility layer. Sanaei is an **external panel endpoint*
 - Marzneshin
 - Remnawave
 
-Each Native connection has its own immutable instance ID, encrypted credentials and explicit plan mapping. Native account ownership is stored against the exact provider instance; provisioning, renewal, top-up, usage and account actions must not silently fall back to another provider. Native drivers have mocked API-contract and lifecycle tests, but **are not production-ready until staged against the exact real panel versions**.
+Each Native connection has its own immutable instance ID, endpoint, encrypted credentials and explicit plan mapping. The installer independently asks whether that panel is on the bot host or a separate host, then performs that driver's own authentication flow before saving it:
+- **PasarGuard:** admin username/password exchanged at `/api/admin/token` for a Bearer access token.
+- **Marzban:** admin username/password exchanged at `/api/admin/token` for a Bearer access token.
+- **Marzneshin:** admin username/password exchanged at `/api/admins/token` for a Bearer access token.
+- **Remnawave:** admin username/password exchanged at `/api/auth/login` for a JWT access token.
+Native account ownership is stored against the exact provider instance; provisioning, renewal, top-up, usage and account actions must not silently fall back to another provider. Native drivers have mocked API-contract and lifecycle tests, but **are not production-ready until staged against the exact real panel versions**.
 
 S-UI, Hiddify Manager, Rebecca, WGDashboard, MikroTik RouterOS and IBSng are not implemented and are not offered as working drivers.
 
@@ -33,16 +42,17 @@ See [Multi-panel architecture](docs/MULTI_PANEL.md) for routing rules and provid
 Ubuntu/Debian, run as root:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/amiinnoriizade-lang/multi-bot-amin/main/bootstrap.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/amiinnoriizade-lang/multi-bot-amin/feature/multi-panel-installer-v2/bootstrap.sh)
 ```
 
 The installer supports:
-- One initial X-UI-compatible driver plus any combination of Native drivers.
+- Any combination of the currently implemented X-UI-compatible and Native drivers, with one connection wizard per selected panel.
+- For each connection, an explicit choice between a panel running on the bot host and a panel running on another server.
+- Driver-specific authentication and a real read-only login/API check before the connection is accepted.
 - Native-only installation without requiring an X-UI endpoint.
-- `all` to select all implemented Native drivers and then choose an optional X-UI-compatible default.
-- Separate endpoint and API credentials for every selected Native instance. Credentials are encrypted in the local registry; plan mappings must be completed in Web Admin before sales are routed to those instances.
+- Separate encrypted credentials and routing identity for every selected connection. Native plan mappings must be completed in Web Admin before sales are routed to those instances.
 
-Multiple X-UI-compatible connections can be registered after installation. The initial installer currently chooses one X-UI-compatible default because the legacy router must retain exact provider-qualified Inbound identity.
+The local/remote choice configures the endpoint only. The panel software must already be installed and reachable at that endpoint; Multi-Bot does not currently provision third-party panel software as part of its own installation. The initial X-UI-compatible connection remains the legacy default; additional X-UI-compatible connections are independently registered in the panel registry.
 
 The installer then configures the Telegram bot and systemd service and invokes the web-admin installer. The web installer accepts administrator usernames/passwords without an artificial length limit; blank values are generated securely. Protect the terminal output containing the generated login details.
 
