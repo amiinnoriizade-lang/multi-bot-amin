@@ -19,7 +19,7 @@ class PasarGuardClient:
     def __init__(
         self,
         base_url: str,
-        username: str,
+        username: str = "",
         password: str = "",
         *,
         api_key: str = "",
