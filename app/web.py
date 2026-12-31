@@ -593,7 +593,14 @@ def login():
  return render_template_string('<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ورود | MULTI-BOT</title><style>'+STYLE+theme_css+'</style>'+theme_script+'<body class="multibot-app multibot-login-body">'+theme_button+theme_bind+'<main class="multibot-login"><section class="multibot-visual"><div class="multibot-orbit"></div><div class="multibot-core"><span>✦</span></div><div class="multibot-copy"><span class="multibot-eyebrow">MULTI-PANEL CONTROL PLANE</span><h1>ONE BOT.<br><em>ALL PANELS.</em></h1><p>مدیریت هوشمند، یکپارچه و امن تمام سرورهای VPN از یک داشبورد و یک ربات تلگرام.</p><div class="multibot-chips"><span>◈ X-UI FAMILY</span><span>◈ NATIVE APIs</span><span>◈ TELEGRAM + WEB</span></div></div></section><section class="multibot-form-wrap"><header class="multibot-form-head"><div class="logo">'+brand_logo+' <span>MULTI-BOT</span></div><p>UNIFIED VPN MANAGEMENT</p></header><section class="glass login"><h2>ورود به مرکز مدیریت</h2><p class="hint">برای ورود امن، اطلاعات مدیر را وارد کنید</p>'+flashes+'<form method="post"><input type="hidden" name="_csrf" value="'+token()+'"><label>نام کاربری</label><input name="username" autocomplete="username" placeholder="نام کاربری مدیر" required><label>رمز عبور</label><input type="password" name="password" autocomplete="current-password" placeholder="رمز عبور" required><button class="btn">ورود به Multi-Bot <span aria-hidden="true">↗</span></button></form></section></section></main></body></html>')
 @app.post("/login")
 def login_post():
- check()
+ if not hmac.compare_digest(str(request.form.get("_csrf","")),str(session.get("_csrf","!"))):
+  # Do not authenticate a request with an invalid CSRF token. Rotate the
+  # anonymous browser session and ask the user to submit a freshly loaded form.
+  session.clear()
+  flash("نشست فرم ورود تازه‌سازی شد؛ لطفاً فرم جدید را دوباره ارسال کنید.")
+  response=redirect("/login",code=303)
+  response.headers["Cache-Control"]="no-store, no-cache, must-revalidate, max-age=0"
+  return response
  username=request.form.get("username","")
  ip=(request.remote_addr or "unknown")[:64]
  if _login_attempts_remaining(ip,username)<=0:
