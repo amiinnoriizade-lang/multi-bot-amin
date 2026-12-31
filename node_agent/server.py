@@ -71,9 +71,13 @@ class Store:
                 CREATE TABLE IF NOT EXISTS wg_peers(
                     peer_id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,
                     public_key TEXT NOT NULL UNIQUE, allowed_ip TEXT NOT NULL UNIQUE,
-                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))
                 )
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(wg_peers)")}
+            if "enabled" not in columns:
+                db.execute("ALTER TABLE wg_peers ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))")
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -83,7 +87,7 @@ class Store:
     def list(self) -> list[dict[str, Any]]:
         with self.connect() as db:
             return [dict(row) for row in db.execute(
-                "SELECT peer_id,name,public_key,allowed_ip,created_at FROM wg_peers ORDER BY created_at"
+                "SELECT peer_id,name,public_key,allowed_ip,created_at,enabled FROM wg_peers ORDER BY created_at"
             )]
 
     def by_id(self, peer_id: str):
@@ -112,6 +116,14 @@ class Store:
             row = db.execute("SELECT * FROM wg_peers WHERE peer_id=?", (peer_id,)).fetchone()
             return dict(row), True
 
+    def set_enabled(self, peer_id: str, enabled: bool) -> bool:
+        with self.connect() as db:
+            cur = db.execute(
+                "UPDATE wg_peers SET enabled=? WHERE peer_id=?",
+                (int(bool(enabled)), peer_id),
+            )
+            return cur.rowcount == 1
+
     def delete(self, peer_id: str) -> dict[str, Any] | None:
         with self.connect() as db:
             row = db.execute("SELECT * FROM wg_peers WHERE peer_id=?", (peer_id,)).fetchone()
@@ -138,7 +150,7 @@ class WireGuard:
 
     def capabilities(self) -> dict[str, Any]:
         self.ensure_ready()
-        return {"wireguard": {"available": True, "operations": ["list", "create", "delete"]},
+        return {"wireguard": {"available": True, "operations": ["list", "create", "enable", "disable", "delete"]},
                 "openvpn": {"available": False, "reason": "not implemented"},
                 "ssh": {"available": False, "reason": "not implemented"}}
 
@@ -147,8 +159,11 @@ class WireGuard:
         with self.lock:
             self.ensure_ready()
             for peer in self.store.list():
-                self.run("set", self.settings.interface, "peer", peer["public_key"],
-                         "allowed-ips", peer["allowed_ip"], "persistent-keepalive", "25")
+                if peer["enabled"]:
+                    self.run("set", self.settings.interface, "peer", peer["public_key"],
+                             "allowed-ips", peer["allowed_ip"], "persistent-keepalive", "25")
+                else:
+                    self.run("set", self.settings.interface, "peer", peer["public_key"], "remove")
 
     def list_peers(self):
         self.ensure_ready()
@@ -191,14 +206,43 @@ class WireGuard:
                 raise
             return row, created
 
+    def set_peer_enabled(self, peer_id: str, enabled: bool):
+        with self.lock:
+            self.ensure_ready()
+            row = self.store.by_id(peer_id)
+            if not row:
+                raise AgentError("Peer was not found.")
+            enabled = bool(enabled)
+            if bool(row["enabled"]) == enabled:
+                return dict(row)
+            if enabled:
+                self.run("set", self.settings.interface, "peer", row["public_key"],
+                         "allowed-ips", row["allowed_ip"], "persistent-keepalive", "25")
+            else:
+                self.run("set", self.settings.interface, "peer", row["public_key"], "remove")
+            try:
+                if not self.store.set_enabled(peer_id, enabled):
+                    raise AgentError("Peer state could not be persisted.")
+            except Exception:
+                # Restore the previous kernel state if durable state could not be changed.
+                if enabled:
+                    self.run("set", self.settings.interface, "peer", row["public_key"], "remove")
+                else:
+                    self.run("set", self.settings.interface, "peer", row["public_key"],
+                             "allowed-ips", row["allowed_ip"], "persistent-keepalive", "25")
+                raise
+            row["enabled"] = int(enabled)
+            return row
+
     def delete_peer(self, peer_id: str):
         with self.lock:
             self.ensure_ready()
             row = self.store.by_id(peer_id)
             if not row:
                 return False
-            # Remove from kernel before deleting durable state; failure leaves state intact.
-            self.run("set", self.settings.interface, "peer", row["public_key"], "remove")
+            # Disabled peers are already absent from the kernel.
+            if row["enabled"]:
+                self.run("set", self.settings.interface, "peer", row["public_key"], "remove")
             self.store.delete(peer_id)
             return True
 
@@ -270,6 +314,26 @@ def build_handler(settings: Settings, store: Store, wg: WireGuard):
                 return self.send_json(400, {"error": str(exc)})
             except (subprocess.SubprocessError, OSError) as exc:
                 return self.send_json(503, {"error": "WireGuard operation failed: " + str(exc)})
+
+        def do_PATCH(self):
+            if not self.authorized():
+                return self.send_json(403, {"error": "forbidden"})
+            prefix = "/v1/wireguard/peers/"
+            if not self.path.startswith(prefix):
+                return self.send_json(404, {"error": "not_found"})
+            peer_id = self.path[len(prefix):]
+            if not re.fullmatch(r"[0-9a-f-]{36}", peer_id):
+                return self.send_json(400, {"error": "invalid_peer_id"})
+            try:
+                payload = self.body_json()
+                if type(payload.get("enabled")) is not bool:
+                    raise AgentError("enabled must be a boolean.")
+                peer = wg.set_peer_enabled(peer_id, payload["enabled"])
+                return self.send_json(200, {"peer": peer})
+            except AgentError as exc:
+                return self.send_json(400, {"error": str(exc)})
+            except (subprocess.SubprocessError, OSError) as exc:
+                return self.send_json(503, {"error": "WireGuard state update failed: " + str(exc)})
 
         def do_DELETE(self):
             if not self.authorized():

@@ -59,6 +59,29 @@ class NodeAgentTests(unittest.TestCase):
         self.assertEqual(run.call_args_list[-1].args,
                          ("set", "wg0", "peer", self.public_key(), "remove"))
 
+    def test_enable_disable_updates_kernel_and_persistent_state(self):
+        with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run") as run:
+            peer, _ = self.wg.create_peer({"name": "one", "public_key": self.public_key(),
+                                           "allowed_ip": "10.8.0.2/32"})
+            disabled = self.wg.set_peer_enabled(peer["peer_id"], False)
+            self.assertEqual(disabled["enabled"], 0)
+            self.assertEqual(self.store.list()[0]["enabled"], 0)
+            enabled = self.wg.set_peer_enabled(peer["peer_id"], True)
+            self.assertEqual(enabled["enabled"], 1)
+            self.assertEqual(self.store.list()[0]["enabled"], 1)
+        self.assertIn(("set", "wg0", "peer", self.public_key(), "remove"), [c.args for c in run.call_args_list])
+        self.assertIn(("set", "wg0", "peer", self.public_key(), "allowed-ips", "10.8.0.2/32", "persistent-keepalive", "25"), [c.args for c in run.call_args_list])
+
+    def test_disabled_peer_is_not_reapplied_during_reconcile(self):
+        with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run") as run:
+            peer, _ = self.wg.create_peer({"name": "one", "public_key": self.public_key(),
+                                           "allowed_ip": "10.8.0.2/32"})
+            self.wg.set_peer_enabled(peer["peer_id"], False)
+            run.reset_mock()
+            self.wg.reconcile()
+        self.assertIn(("set", "wg0", "peer", self.public_key(), "remove"), [c.args for c in run.call_args_list])
+        self.assertFalse(any("allowed-ips" in c.args for c in run.call_args_list))
+
     def test_delete_is_safe_for_unknown_peer(self):
         with patch.object(self.wg, "ensure_ready"):
             self.assertFalse(self.wg.delete_peer("00000000-0000-0000-0000-000000000000"))

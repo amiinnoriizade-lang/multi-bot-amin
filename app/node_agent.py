@@ -95,6 +95,16 @@ class NodeAgentClient:
                                    json={"name": name, "public_key": public_key,
                                          "allowed_ip": allowed_ip})
 
+    async def set_wireguard_peer_enabled(self, peer_id: str, enabled: bool):
+        value = await self._request(
+            "PATCH", "/v1/wireguard/peers/" + quote(str(peer_id), safe=""),
+            json={"enabled": bool(enabled)},
+        )
+        peer = value.get("peer")
+        if not isinstance(peer, dict) or bool(peer.get("enabled")) is not bool(enabled):
+            raise NodeAgentError("Node Agent peer state response is malformed.")
+        return peer
+
     async def delete_wireguard_peer(self, peer_id: str):
         value = await self._request("DELETE", "/v1/wireguard/peers/" + quote(str(peer_id), safe=""))
         if not isinstance(value.get("deleted"), bool):

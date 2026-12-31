@@ -88,3 +88,8 @@ Register nodes in **Web Admin → Node Agents**. The PEM certificate must be pre
 ## Automated node installation
 
 For a separate Ubuntu/Debian node with an already active WireGuard interface, use the repository's `install-node-agent.sh` script. It generates a node-specific TLS certificate and 32-byte bearer token, creates a dedicated service account and systemd service, and does not change firewall or WireGuard configuration. See `docs/INSTALL_NODE_AGENT.md`. Node IDs in the bot registry are limited to 32 safe characters so Telegram admin callbacks remain within Telegram's callback-data limit.
+
+
+## WireGuard peer state operations
+
+The agent supports per-peer enable/disable. A disabled peer remains in the agent's SQLite registry but is removed from the live WireGuard interface; startup reconciliation does not re-add disabled peers. Re-enable reapplies the stored public key and allowed IP. Multi-Bot verifies the peer identity and reads the state back before changing the local account status. Quota top-ups and expiry enforcement are not yet supported by this agent.

@@ -24,6 +24,11 @@ class FakeNodeClient:
         self.peers = [p for p in self.peers if p["peer_id"] != peer_id]
         return True
 
+    async def set_wireguard_peer_enabled(self, peer_id, enabled):
+        peer = next(p for p in self.peers if p["peer_id"] == peer_id)
+        peer["enabled"] = bool(enabled)
+        return peer
+
     async def close(self):
         self.closed = True
 
@@ -101,6 +106,26 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
             )).fetchone()
         self.assertEqual(account["status"], "active")
         self.assertEqual(operation["status"], "unknown")
+
+    async def test_enable_disable_updates_exact_peer_and_account_status(self):
+        from app.node_agent_sales import set_node_agent_account_enabled
+        fake = FakeNodeClient([{
+            "peer_id": "peer-uuid", "public_key": "pub-key-expected", "enabled": True
+        }])
+        with patch("app.node_agent_sales.build_node_agent_client",
+                   return_value=({"node_id": "wg-eu"}, fake)) as builder:
+            result = await set_node_agent_account_enabled(
+                self.cfg, 7, self.account, self.link, False
+            )
+        self.assertIn("تأیید", result)
+        builder.assert_called_once_with(self.path, "test-key", "wg-eu")
+        self.assertFalse(fake.peers[0]["enabled"])
+        self.assertTrue(fake.closed)
+        async with connect(self.path) as db:
+            account = await (await db.execute("SELECT status FROM accounts WHERE id=7")).fetchone()
+            operation = await (await db.execute("SELECT status FROM panel_operations WHERE account_id=7")).fetchone()
+        self.assertEqual(account["status"], "disabled")
+        self.assertEqual(operation["status"], "succeeded")
 
     async def test_non_wireguard_account_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "not WireGuard"):

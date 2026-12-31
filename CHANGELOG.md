@@ -1,3 +1,10 @@
+## [0.13.43] - 2026-12-31
+### Added
+- Add persistent WireGuard peer enable/disable operations to the Linux Node Agent API.
+- Reconcile disabled peers without restoring them to the live interface after restart.
+- Route linked Node Agent account enable/disable through the exact pinned node, verify remote readback, and journal the local state change.
+- Add tests for kernel state transitions, restart reconciliation and account-level operations.
+
 ## [0.13.42] - 2026-12-31
 ### Added
 - Route deletion of accounts linked to an exact independent Node Agent through its pinned HTTPS client, verify the peer identity and remote absence, and atomically update the account plus operation journal.
