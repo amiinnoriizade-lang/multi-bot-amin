@@ -911,6 +911,17 @@ def plans():
  html+='<div><label>قیمت (تومان)</label><input class="field" type="number" name="price" min="0" max="1000000000000" required></div>'
  html+='<div class="wide"><label>توضیحات مشتری</label><textarea class="field" name="description" rows="2" maxlength="1000"></textarea><label><input type="checkbox" name="show_description" value="1" checked> نمایش توضیحات به مشتری</label></div>'
  html+='<div><button class="btn" type="submit" '+("disabled" if not native_plan_rows else "")+'>＋ افزودن پلن Native</button></div></form></section>'
+ node_rows=[x for x in list_node_agents(str(dbpath())) if x.get("enabled") and "wireguard" in {str(p).lower() for p in x.get("protocols",[])}]
+ node_opts=''.join(f'<option value="{escape(str(x["node_id"]),quote=True)}">{escape(str(x["name"]))} · {escape(str(x["node_id"]))}</option>' for x in node_rows)
+ html+='<section class="glass panel"><h3>افزودن پلن WireGuard روی Node Agent</h3><p class="muted">این پلن مستقیماً به نود مستقل متصل می‌شود و به Inbound پنل VPN-UI نیاز ندارد. حجم صفر به معنی نامحدود است؛ حجم و انقضا توسط خود نود اعمال می‌شود.</p>'
+ html+='<form method="post" action="/plans/add-node-agent" class="form-grid"><input type="hidden" name="_csrf" value="'+token()+'">'
+ html+='<div><label>کد یکتا</label><input class="field" name="code" pattern="[A-Za-z0-9_-]{2,40}" required></div>'
+ html+='<div><label>نود WireGuard</label><select class="field" name="node_id" required '+("disabled" if not node_rows else "")+'><option value="">انتخاب نود</option>'+node_opts+'</select></div>'
+ html+='<div><label>حجم (GB؛ صفر = نامحدود)</label><input class="field" type="number" name="volume_gb" min="0" max="10000" required></div>'
+ html+='<div><label>مدت (ماه)</label><input class="field" type="number" name="months" min="1" max="36" value="1" required></div>'
+ html+='<div><label>قیمت (تومان)</label><input class="field" type="number" name="price" min="0" max="1000000000000" required></div>'
+ html+='<div class="wide"><label>توضیحات مشتری</label><textarea class="field" name="description" rows="2" maxlength="1000"></textarea><label><input type="checkbox" name="show_description" value="1" checked> نمایش توضیحات</label></div>'
+ html+='<div><button class="btn" type="submit" '+("disabled" if not node_rows else "")+'>＋ افزودن پلن WireGuard Node Agent</button></div></form></section>'
  html+='<section class="glass panel"><h3>تمام Inboundهای دریافت‌شده از VPN-UI</h3>'
  if all_inbounds:
   html+='<table><tr><th>ID</th><th>پروتکل واقعی</th><th>پورت</th><th>نام/توضیح</th><th>وضعیت</th><th>فروش</th></tr>'
@@ -1007,6 +1018,49 @@ def plan_add():
   message=str(exc)
   flash(message if message and message!="invalid literal for int() with base 10: ''" else "اطلاعات پلن نامعتبر است؛ همه فیلدها را بررسی کن.")
  return redirect("/plans")
+@app.post("/plans/add-node-agent")
+@auth
+def plan_add_node_agent():
+ check()
+ try:
+  code=request.form.get("code","").strip()
+  node_id=request.form.get("node_id","").strip()
+  volume=int(request.form.get("volume_gb",""))
+  months=int(request.form.get("months",""))
+  price=int(request.form.get("price",""))
+  description=request.form.get("description","").strip()
+  show_description=1 if request.form.get("show_description")=="1" else 0
+  if not re.fullmatch(r"[A-Za-z0-9_-]{2,40}",code):
+   raise ValueError("کد پلن باید ۲ تا ۴۰ نویسه معتبر باشد.")
+  if not node_id or not 0<=volume<=10000 or not 1<=months<=36 or not 0<=price<=10**12 or len(description)>1000:
+   raise ValueError("مقادیر پلن WireGuard نامعتبر است.")
+  from .config import load_config
+  cfg=load_config()
+  node=next((x for x in list_node_agents(str(dbpath())) if x["node_id"]==node_id and x["enabled"]),None)
+  if not node or "wireguard" not in {str(p).lower() for p in node.get("protocols",[])}:
+   raise ValueError("نود انتخاب‌شده فعال نیست یا قابلیت WireGuard ندارد.")
+  check_result=asyncio.run(inspect_node_agent(str(dbpath()),cfg.encryption_key,node_id))
+  if check_result["health"].get("ok") is not True or not check_result["capabilities"].get("wireguard",{}).get("available"):
+   raise ValueError("نود انتخاب‌شده در حال حاضر WireGuard آماده ندارد.")
+  with closing(db()) as conn:
+   ensure_plan_catalog_schema(conn)
+   conn.execute("""INSERT INTO plans
+    (code,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,
+     volume_gb,months,price,enabled,transport,description,show_description)
+    VALUES(?,'wg-c',0,NULL,?,'__node_agent_wireguard__',?,?,?,1,'udp',?,?)""",
+    (code,node_id,volume,months,price,description,show_description))
+   conn.commit()
+  flash("پلن WireGuard به نود مستقل متصل شد و سلامت نود تأیید شد.")
+ except sqlite3.IntegrityError:
+  flash("کد پلن قبلاً ثبت شده است.")
+ except (ValueError,TypeError) as exc:
+  flash(str(exc) or "اطلاعات پلن نامعتبر است.")
+ except Exception as exc:
+  app.logger.exception("Node Agent plan creation failed")
+  flash("ثبت پلن Node Agent انجام نشد: "+str(exc)[:220])
+ return redirect("/plans")
+
+
 @app.post("/plans/add-native")
 @auth
 def plan_add_native():
