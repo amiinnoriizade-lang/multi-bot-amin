@@ -949,6 +949,18 @@ class TestWebAdmin(unittest.TestCase):
             ).fetchone()[0]
         self.assertEqual(count, 8)
 
+    def test_login_with_stale_csrf_rotates_session_and_redirects(self):
+        client = self.app.test_client()
+        response = client.post("/login", data={
+            "_csrf": "stale-token", "username": "test", "password": "test-only-password"
+        })
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers.get("Location"), "/login")
+        self.assertIn("no-store", response.headers.get("Cache-Control", ""))
+        fresh = client.get("/login")
+        self.assertEqual(fresh.status_code, 200)
+        self.assertIn(b'name="_csrf" value="', fresh.data)
+
     def test_post_without_csrf_is_rejected(self):
         response = self.client.post("/orders/7/reject", data={})
         self.assertEqual(response.status_code, 400)
