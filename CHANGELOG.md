@@ -1,3 +1,7 @@
+## [0.13.53] - 2026-12-31
+### Fixed
+- Update Node Agent idempotency regression tests to provide the required expiry limit introduced with per-peer enforcement.
+
 ## [0.13.52] - 2026-12-31
 ### Added
 - Add manager catalog support for WireGuard plans pinned to an exact registered Node Agent.

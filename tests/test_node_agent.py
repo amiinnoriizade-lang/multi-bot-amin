@@ -102,7 +102,7 @@ class NodeAgentTests(unittest.TestCase):
     def test_provision_peer_is_idempotent_and_never_handles_private_key(self):
         public = self.public_key()
         with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run") as run:
-            first = self.wg.provision_peer("customer-1", public)
+            first = self.wg.provision_peer("customer-1", public, expires_at_ms=2_000_000_000_000)
             second = self.wg.provision_peer("customer-1", public)
         self.assertEqual(first["peer_id"], second["peer_id"])
         self.assertEqual(first["address"], second["address"])
@@ -118,7 +118,7 @@ class NodeAgentTests(unittest.TestCase):
         with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run"):
             self.wg.provision_peer("customer-1", public)
             with self.assertRaisesRegex(AgentError, "different peer name"):
-                self.wg.provision_peer("customer-2", public)
+                self.wg.provision_peer("customer-2", public, expires_at_ms=2_000_000_000_000)
 
     def test_provision_peer_rejects_invalid_public_key(self):
         with patch.object(self.wg, "ensure_ready"):
