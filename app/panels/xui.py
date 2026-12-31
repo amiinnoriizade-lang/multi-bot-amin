@@ -98,10 +98,11 @@ class SanaeiClient(XUICompatibleClient):
                 for key in ("id", "uuid", "email", "password", "auth")
             }
             nested = row.get("client")
-            if isinstance(nested, dict):
+            nested = nested if isinstance(nested, dict) else {}
+            if nested:
                 values.update(str(nested.get(key) or "") for key in ("id", "uuid", "email", "password", "auth"))
             if needle in values:
-                target = str(row.get("email") or (nested or {}).get("email") or "")
+                target = str(row.get("email") or nested.get("email") or "")
                 break
         if not target:
             raise VPNUIError("کلاینت متناظر با هویت ذخیره‌شده در Sanaei پیدا نشد؛ حذف متوقف شد.")
