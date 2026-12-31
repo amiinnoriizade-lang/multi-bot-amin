@@ -32,6 +32,13 @@ class TestTypedXUIFactory(unittest.TestCase):
         import asyncio
         asyncio.run(client.close())
 
+    def test_factory_rejects_bearer_token_for_non_sanaei_driver(self):
+        with self.assertRaisesRegex(RuntimeError, "فقط برای Sanaei"):
+            create_vpnui_client(
+                "3x_ui", "https://panel.example", "", "", True, False,
+                api_token="wrong-panel-token",
+            )
+
     def test_unimplemented_panel_type_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "درایور عملیاتی ندارد"):
             create_vpnui_client("marzban", "https://panel.example", "api-user", "secret")
