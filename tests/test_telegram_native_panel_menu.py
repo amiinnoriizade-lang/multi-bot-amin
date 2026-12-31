@@ -97,6 +97,14 @@ class TestTelegramNativePanelMenu(unittest.TestCase):
         self.assertIn("route['instance_id']==native_link['panel_instance_id']", handler)
         self.assertIn("renewplan:{aid}:{p['code']}", handler)
 
+    def test_native_renewal_and_topup_checkout_offer_configured_online_gateways(self):
+        source = Path("app/main.py").read_text(encoding="utf-8")
+        self.assertIn("reppay:gateway:{oid}:{provider}", source)
+        self.assertIn("paygateway:{oid}:{provider}", source)
+        self.assertIn("owner_type='representative' AND owner_id=? AND enabled=1", source)
+        self.assertIn("owner_type='manager' AND owner_id=0 AND enabled=1", source)
+        self.assertIn("پرداخت آنلاین · {gateway_labels.get(provider,provider)}", source)
+
     def test_native_panel_callback_handler_exists(self):
         source = Path("app/main.py").read_text(encoding="utf-8")
         self.assertIn("if action=='nativepanels':", source)
