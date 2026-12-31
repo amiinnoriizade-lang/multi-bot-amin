@@ -116,6 +116,7 @@ PANEL_TYPE="vpn_ui"
 PANEL_BASE_URL=""
 PANEL_USERNAME=""
 PANEL_PASSWORD=""
+PANEL_API_TOKEN_ENC=""
 VPNUI_BASE_URL=""
 VPNUI_USERNAME=""
 VPNUI_PASSWORD=""
@@ -140,9 +141,6 @@ if (( legacy_count > 0 )); then
       read -r -s -u 3 -p 'API Token سنایی [Enter = حفظ توکن قبلی]: ' PANEL_API_TOKEN; echo >&2
     else
       ask_secret 'API Token سنایی' "" yes; PANEL_API_TOKEN="$REPLY"
-    fi
-    if [[ -z "$PANEL_API_TOKEN" && ! -s "$APP_DIR/.env" ]]; then
-      echo "توکن API سنایی الزامی است." >&2; exit 1
     fi
     PANEL_USERNAME=""
     PANEL_PASSWORD=""
