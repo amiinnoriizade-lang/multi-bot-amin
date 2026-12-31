@@ -304,9 +304,10 @@ def update_native_panel_plan_map(path: str, encryption_key: str, instance_id: st
         if row is None:
             raise ValueError("Native panel instance was not found.")
         password = SecretBox(encryption_key).dec(row["password_enc"]) if row["password_enc"] else ""
+        api_key = SecretBox(encryption_key).dec(row["api_key_enc"]) if row["api_key_enc"] else ""
         _validate_instance(
             row["instance_id"], row["name"], row["panel_type"], row["base_url"],
-            row["username"], password, plan_map, row["auth_mode"],
+            row["username"], password, plan_map, row["auth_mode"], api_key,
         )
         cur = conn.execute(
             "UPDATE native_panel_instances SET plan_map_json=?,updated_at=CURRENT_TIMESTAMP WHERE instance_id=?",
