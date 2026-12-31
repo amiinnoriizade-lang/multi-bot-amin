@@ -524,9 +524,9 @@ def login():
  :root[data-theme="light"] .multibot-login .login h2{color:#1c2d45}
  :root[data-theme="light"] .multibot-login .login input{background:#fff;color:#1b2b43;border-color:#c5d2e3}
  '''
- theme_script = """<script>(function(){try{var t=localStorage.getItem('amin-sales-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}})();</script>"""
+ theme_script = """<script>(function(){try{var t=localStorage.getItem('multi-bot-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}})();</script>"""
  theme_button = '<button type="button" class="theme-toggle" id="theme-toggle" aria-label="تغییر پوسته">☀️ تم روشن</button>'
- theme_bind = """<script>(function(){var b=document.getElementById('theme-toggle');if(!b)return;function paint(){var light=document.documentElement.getAttribute('data-theme')==='light';b.textContent=light?'🌙 تم تیره':'☀️ تم روشن';b.setAttribute('aria-pressed',light?'true':'false')}paint();b.addEventListener('click',function(){var next=document.documentElement.getAttribute('data-theme')==='light'?'dark':'light';document.documentElement.setAttribute('data-theme',next);try{localStorage.setItem('amin-sales-theme',next)}catch(e){}paint()})})();</script>"""
+ theme_bind = """<script>(function(){var b=document.getElementById('theme-toggle');if(!b)return;function paint(){var light=document.documentElement.getAttribute('data-theme')==='light';b.textContent=light?'🌙 تم تیره':'☀️ تم روشن';b.setAttribute('aria-pressed',light?'true':'false')}paint();b.addEventListener('click',function(){var next=document.documentElement.getAttribute('data-theme')==='light'?'dark':'light';document.documentElement.setAttribute('data-theme',next);try{localStorage.setItem('multi-bot-theme',next)}catch(e){}paint()})})();</script>"""
  brand=_brand_settings()
  brand_name=escape(brand["name"])
  brand_logo=(f'<img src="data:{brand["mime"]};base64,{brand["logo"]}" alt="logo" style="width:38px;height:38px;object-fit:contain;background:#fff;border-radius:10px;padding:3px">' if brand["logo"] else '<span class="logo-mark">◈</span>')
