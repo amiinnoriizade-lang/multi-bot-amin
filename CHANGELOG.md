@@ -14,7 +14,7 @@
 - Added configuration and factory tests for encrypted token loading and Sanaei Bearer header setup.
 
 ### Validation and limitations
-- CI validation is pending for this commit. The read-only real Sanaei API test returned HTTP 200 and a valid Inbound list; real create/renew/top-up/delete operations have not yet been performed.
+- GitHub Actions push run #721 passed on commit `773144aead74bd4a697be843d20adb4402e0bf2d`: 508 unit tests, shell syntax and Python compilation all succeeded. The read-only real Sanaei API test returned HTTP 200 and a valid Inbound list; real create/renew/top-up/delete operations have not yet been performed.
 - Bearer-token installer support in this release applies to the primary/default Sanaei connection. Additional X-UI registry connections retain their existing username/password credential form until separately migrated.
 - This change is not merged and is not deployed to Production.
 
