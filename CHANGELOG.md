@@ -1,3 +1,18 @@
+## [0.13.15] - 2026-12-31
+
+### Added
+- Extended Sanaei Bearer API Token authentication to additional X-UI connection registry entries, not only the primary/default connection.
+- The multi-panel installer now requests a Bearer token when Sanaei is selected as an additional connection; the web admin can also register an additional Sanaei connection using a token without manager username/password.
+- Added additive encrypted `api_token_enc` storage for registered panel connections. Existing database rows and username/password connections remain compatible.
+
+### Security and compatibility
+- Registry listings never expose encrypted token material. Tokens are decrypted only when constructing the exact selected Sanaei client.
+- Other X-UI-compatible panel types continue to use username/password. Representative reseller credentials remain isolated and are not replaced with the manager's API token.
+- Existing Sanaei token support for the primary/default connection remains unchanged.
+
+### Validation
+- CI validation pending for this commit. Real Sanaei API validation currently confirms read-only Bearer access (HTTP 200 and a valid Inbound list); no live account mutation has been performed.
+
 ## [0.13.14] - 2026-12-31
 
 ### Added
