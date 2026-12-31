@@ -908,11 +908,27 @@ async def finish_order(path,oid,identity,account_values,*,provider_link=None,pan
      str(provider_link["provider_username"]).strip(),str(provider_link.get("subscription_url") or "").strip(),
      json.dumps(provider_link.get("group_ids") or [],ensure_ascii=False,sort_keys=True),
      json.dumps(provider_link.get("metadata") or {},ensure_ascii=False,sort_keys=True)))
+   op_row=await (await db.execute(
+    "SELECT request_json FROM panel_operations WHERE id=? AND operation_type='create' AND order_id=?",
+    (int(panel_operation_id),int(oid))
+   )).fetchone()
+   if not op_row:
+    raise ValueError("Native panel create journal was not found; refusing to finalize the order.")
+   try:
+    operation_request=json.loads(op_row['request_json'] or '{}')
+   except (TypeError,ValueError) as exc:
+    raise ValueError("Native panel create journal is invalid; refusing to finalize the order.") from exc
+   if str(provider_link["panel_type"]).strip().lower()=="node_agent":
+    # The account row above already stores its encrypted credential. Remove the
+    # temporary retry copy from the operation journal in this same transaction.
+    operation_request.pop("wg_private_key_enc",None)
+    operation_request.pop("wg_public_key",None)
    op=await db.execute("""
-    UPDATE panel_operations SET status='succeeded',result_json=?,error=NULL,
+    UPDATE panel_operations SET status='succeeded',result_json=?,request_json=?,error=NULL,
      account_id=?,updated_at=CURRENT_TIMESTAMP,completed_at=CURRENT_TIMESTAMP
     WHERE id=? AND operation_type='create' AND order_id=? AND status IN ('pending','unknown')
    """,(json.dumps(provider_link.get("operation_result") or {},ensure_ascii=False,sort_keys=True),
+     json.dumps(operation_request,ensure_ascii=False,sort_keys=True),
      account_id,int(panel_operation_id),int(oid)))
    if op.rowcount!=1:
     raise ValueError("Native panel create journal was not pending; refusing to finalize the order.")

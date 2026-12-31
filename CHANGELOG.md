@@ -1,3 +1,7 @@
+## [0.13.76] - 2026-12-31
+### Security
+- Remove the temporary encrypted WireGuard private-key copy from the create-operation journal in the same transaction that stores the encrypted account credential and marks provisioning successful; the account remains the sole durable credential record after finalization.
+
 ## [0.13.75] - 2026-12-31
 ### Tests
 - Extend the Node Agent paid-order regression test to retry a journaled create operation and prove the same encrypted private/public keypair is reused without generating a second client identity.
