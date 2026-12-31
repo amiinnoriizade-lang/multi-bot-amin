@@ -27,10 +27,10 @@ A panel selected as local must already be installed and reachable on the bot hos
 - Remnawave
 
 Each Native connection has its own immutable instance ID, endpoint, encrypted credentials and explicit plan mapping. The installer independently asks whether that panel is on the bot host or a separate host, then performs that driver's own authentication flow before saving it:
-- **PasarGuard:** admin username/password exchanged at `/api/admin/token` for a Bearer access token.
-- **Marzban:** admin username/password exchanged at `/api/admin/token` for a Bearer access token.
-- **Marzneshin:** admin username/password exchanged at `/api/admins/token` for a Bearer access token.
-- **Remnawave:** admin username/password exchanged at `/api/auth/login` for a JWT access token.
+- **PasarGuard:** supports its native admin API key (`X-Api-Key`, created in Admin → API Keys; grant the required users/groups permissions) or admin username/password exchanged at `/api/admin/token` for a Bearer access token.
+- **Marzban:** admin username/password exchanged at `/api/admin/token` for a Bearer access token (automatic re-login on HTTP 401; no static panel API key mode in this driver).
+- **Marzneshin:** admin username/password exchanged at `/api/admins/token` for a Bearer access token (automatic re-login on HTTP 401; no static panel API key mode in this driver).
+- **Remnawave:** admin username/password exchanged at `/api/auth/login` for a JWT access token. If the panel is behind Remnawave Caddy Auth, an additional Caddy gate key is sent in `X-Api-Key`; it does not replace the JWT.
 Native account ownership is stored against the exact provider instance; provisioning, renewal, top-up, usage and account actions must not silently fall back to another provider. Native drivers have mocked API-contract and lifecycle tests, but **are not production-ready until staged against the exact real panel versions**.
 
 S-UI, Hiddify Manager, Rebecca, WGDashboard, MikroTik RouterOS and IBSng are not implemented and are not offered as working drivers.
