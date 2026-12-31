@@ -43,6 +43,27 @@ class TestNativePanelRegistry(unittest.TestCase):
         full = get_native_panel_instance(self.path, self.key, "pg-east", include_secret=True)
         self.assertEqual(full["password"], "do-not-store-plain")
 
+    def test_pasarguard_api_key_is_encrypted_and_plan_map_update_keeps_it(self):
+        row_id = save_native_panel_instance(
+            self.path, self.key, instance_id="pg-key-east", name="PasarGuard API Key",
+            panel_type="pasarguard", base_url="https://pg-key.example",
+            username="", password="", auth_mode="api_key",
+            api_key="pg_key_super_secret", plan_map=self.plan,
+        )
+        listed = list_native_panel_instances(self.path)[0]
+        self.assertEqual(listed["id"], row_id)
+        self.assertEqual(listed["auth_mode"], "api_key")
+        self.assertNotIn("pg_key_super_secret", str(listed))
+        full = get_native_panel_instance(
+            self.path, self.key, "pg-key-east", include_secret=True)
+        self.assertEqual(full["api_key"], "pg_key_super_secret")
+        self.assertEqual(full["password"], "")
+        self.assertTrue(update_native_panel_plan_map(
+            self.path, self.key, "pg-key-east", self.plan))
+        full_after = get_native_panel_instance(
+            self.path, self.key, "pg-key-east", include_secret=True)
+        self.assertEqual(full_after["api_key"], "pg_key_super_secret")
+
     def test_plan_routes_to_exact_instance(self):
         self.save()
         row = resolve_native_plan(self.path, self.key, "native-vless", "vless")
