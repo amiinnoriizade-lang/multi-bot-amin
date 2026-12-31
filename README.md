@@ -14,7 +14,7 @@ The project retains the sales-bot foundation: Telegram customer/admin workflows,
 - 3X-UI
 - Alireza X-UI
 
-These share an X-UI compatibility layer. Forks and versions can differ; support for a driver name is not a guarantee that every fork/version exposes identical behavior.
+These share an X-UI compatibility layer. Sanaei's default connection supports encrypted-at-rest API Token authentication using `Authorization: Bearer`; the installer stores the token Fernet-encrypted in `.env` and does not require panel username/password. Legacy session login remains available when no token is configured. Forks and versions can differ; support for a driver name is not a guarantee that every fork/version exposes identical behavior.
 
 ### Native API drivers
 - PasarGuard
