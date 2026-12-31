@@ -67,6 +67,9 @@ def load_config():
         except Exception as exc:
             raise RuntimeError("PANEL_API_TOKEN_ENC با APP_ENCRYPTION_KEY قابل رمزگشایی نیست.") from exc
 
+    if api_token and panel_type != "sanaei":
+        raise RuntimeError("PANEL_API_TOKEN_ENC فقط برای اتصال Sanaei پشتیبانی می‌شود.")
+
     if not native_only:
         if not base:
             raise RuntimeError("PANEL_BASE_URL لازم است.")
