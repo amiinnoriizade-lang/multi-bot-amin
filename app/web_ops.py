@@ -153,7 +153,7 @@ async def _approve_order_async(order_id):
             if not source_account:
                 raise ValueError("حساب مقصد تمدید پیدا نشد.")
             source_native_link = await get_panel_account_link(cfg.database_path, int(source_account["id"]))
-            if source_native_link:
+            if source_native_link and str(source_native_link.get("panel_type","")).lower() != "node_agent":
                 if pg_client is not None:
                     await pg_client.close()
                 _, pg_client, pg_adapter = _adapter_for_native_link(
@@ -232,7 +232,57 @@ async def _approve_order_async(order_id):
                     )).fetchone()
                 if not existing:
                     raise ValueError("حساب مقصد تمدید پیدا نشد.")
-                if source_native_link:
+                if source_native_link and str(source_native_link.get("panel_type","")).lower() == "node_agent":
+                    from .node_agent_sales import update_node_agent_account_limits
+                    from .service import add_months_ms, gb_bytes
+                    from .wireguard import render_wireguard_client_config
+                    metadata = source_native_link.get("metadata") or {}
+                    if isinstance(metadata, str):
+                        import json
+                        metadata = json.loads(metadata)
+                    if order["order_type"] == "topup":
+                        if int(existing["expiry_ms"] or 0) <= int(__import__("time").time()*1000):
+                            raise ValueError("افزایش حجم پس از پایان انقضا مجاز نیست؛ ابتدا تمدید کنید.")
+                        old_quota = int(metadata.get("quota_bytes") or 0)
+                        if old_quota <= 0:
+                            raise ValueError("افزایش حجم برای اشتراک نامحدود مجاز نیست.")
+                        new_quota = old_quota + gb_bytes(int(order["topup_gb"]))
+                        expiry = int(existing["expiry_ms"])
+                        operation_id, verified, config_peer = await update_node_agent_account_limits(
+                            cfg, int(existing["id"]), existing, source_native_link,
+                            order_id=int(order_id), operation_type="topup",
+                            quota_bytes=new_quota, expires_at_ms=expiry, reset_usage=False)
+                        native_operation_id = operation_id
+                        write_started = True
+                        await finish_topup(
+                            cfg.database_path, order_id, existing["id"], order["topup_gb"],
+                            panel_operation_id=operation_id)
+                        new_volume = int(existing["volume_gb"] or 0) + int(order["topup_gb"])
+                        delivery_note = f"\nحجم جدید: {new_volume} GB"
+                    else:
+                        expiry_base = max(int(existing["expiry_ms"] or 0), int(__import__("time").time()*1000))
+                        expiry = add_months_ms(int(order["months"]), from_ms=expiry_base)
+                        new_quota = gb_bytes(int(order["volume_gb"])) if int(order["volume_gb"]) else 0
+                        operation_id, verified, config_peer = await update_node_agent_account_limits(
+                            cfg, int(existing["id"]), existing, source_native_link,
+                            order_id=int(order_id), operation_type="renewal",
+                            quota_bytes=new_quota, expires_at_ms=expiry, reset_usage=True)
+                        native_operation_id = operation_id
+                        write_started = True
+                        await finish_renewal(
+                            cfg.database_path, order_id, existing["id"], expiry,
+                            int(order["volume_gb"]), panel_operation_id=operation_id)
+                        delivery_note = ""
+                    private_key = box.dec(existing["credential_enc"])
+                    config_text = render_wireguard_client_config(private_key, config_peer)
+                    connection = ""
+                    filename = f"{existing['username']}.conf"
+                    file_content = config_text.encode("utf-8")
+                    credential = private_key
+                    transport = "udp"
+                    username = existing["username"]
+                    profile = None
+                elif source_native_link:
                     if order["representative_id"] is not None or existing["representative_id"] is not None:
                         if (order["representative_id"] is None or existing["representative_id"] is None
                                 or int(order["representative_id"]) != int(existing["representative_id"])
