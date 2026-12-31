@@ -26,7 +26,10 @@ def ensure_schema(conn) -> None:
             panel_type TEXT NOT NULL,
             base_url TEXT NOT NULL,
             username TEXT NOT NULL,
-            password_enc TEXT NOT NULL,
+            password_enc TEXT NOT NULL DEFAULT '',
+            auth_mode TEXT NOT NULL DEFAULT 'password',
+            api_key_enc TEXT NOT NULL DEFAULT '',
+            caddy_auth_key_enc TEXT NOT NULL DEFAULT '',
             verify_tls INTEGER NOT NULL DEFAULT 1 CHECK(verify_tls IN (0,1)),
             enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
             plan_map_json TEXT NOT NULL DEFAULT '{}',
@@ -35,6 +38,10 @@ def ensure_schema(conn) -> None:
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
     """)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(native_panel_instances)")}
+    for name, declaration in (("auth_mode", "TEXT NOT NULL DEFAULT 'password'"), ("api_key_enc", "TEXT NOT NULL DEFAULT ''"), ("caddy_auth_key_enc", "TEXT NOT NULL DEFAULT ''")):
+        if name not in columns:
+            conn.execute(f"ALTER TABLE native_panel_instances ADD COLUMN {name} {declaration}")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_native_panel_instances_type_enabled ON native_panel_instances(panel_type,enabled,id)")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS representative_native_panel_links (
@@ -49,7 +56,7 @@ def ensure_schema(conn) -> None:
 
 def _validate_instance(instance_id: str, name: str, panel_type: str,
                        base_url: str, username: str, password: str,
-                       plan_map: dict[str, Any]) -> tuple[str, str, str, str, str]:
+                       plan_map: dict[str, Any], auth_mode: str = "password") -> tuple[str, str, str, str, str]:
     instance_id = str(instance_id).strip()
     name = " ".join(str(name).split())[:80]
     panel_type = str(panel_type).strip().lower()
@@ -57,8 +64,15 @@ def _validate_instance(instance_id: str, name: str, panel_type: str,
     username = str(username).strip()
     if not _INSTANCE_ID.fullmatch(instance_id):
         raise ValueError("instance_id must be 1-64 safe letters, digits, dot, underscore or hyphen.")
-    if not name or not username or not password:
-        raise ValueError("Panel name, username and password are required.")
+    auth_mode = str(auth_mode or "password").strip().lower()
+    if auth_mode not in {"password", "api_key"}:
+        raise ValueError("Unsupported native panel authentication mode.")
+    if not name:
+        raise ValueError("Panel name is required.")
+    if auth_mode == "password" and (not username or not password):
+        raise ValueError("Panel username and password are required for password authentication.")
+    if auth_mode == "api_key" and panel_type != "pasarguard":
+        raise ValueError("Static API-key authentication is currently supported only for PasarGuard.")
     if panel_type not in SUPPORTED_NATIVE_PANEL_TYPES:
         raise ValueError(f"Native panel driver {panel_type!r} is not implemented and cannot be registered.")
     parsed = urlparse(base_url)
@@ -93,11 +107,12 @@ def _validate_instance(instance_id: str, name: str, panel_type: str,
 
 def save_native_panel_instance(path: str, encryption_key: str, *,
         instance_id: str, name: str, panel_type: str, base_url: str,
-        username: str, password: str, plan_map: dict[str, Any],
+        username: str = "", password: str = "", plan_map: dict[str, Any],
+        auth_mode: str = "password", api_key: str = "", caddy_auth_key: str = "",
         verify_tls: bool = True, enabled: bool = True,
         panel_row_id: int | None = None) -> int:
     values = _validate_instance(instance_id, name, panel_type, base_url,
-                                username, password, plan_map)
+                                username, password, plan_map, auth_mode)
     if not verify_tls:
         raise ValueError("TLS verification cannot be disabled for native panel instances.")
     import sqlite3
@@ -115,20 +130,24 @@ def save_native_panel_instance(path: str, encryption_key: str, *,
                 raise ValueError("Panel type and endpoint are immutable; create a new instance to connect another panel.")
             conn.execute("""
                 UPDATE native_panel_instances SET name=?,panel_type=?,base_url=?,username=?,
-                    password_enc=?,verify_tls=1,enabled=?,plan_map_json=?,
+                    password_enc=?,auth_mode=?,api_key_enc=?,caddy_auth_key_enc=?,verify_tls=1,enabled=?,plan_map_json=?,
                     updated_at=CURRENT_TIMESTAMP WHERE id=?
             """, (values[1], values[2], values[3], values[4],
-                  SecretBox(encryption_key).enc(password), int(bool(enabled)),
+                  SecretBox(encryption_key).enc(password) if password else "", auth_mode,
+                  SecretBox(encryption_key).enc(api_key) if api_key else "",
+                  SecretBox(encryption_key).enc(caddy_auth_key) if caddy_auth_key else "", int(bool(enabled)),
                   json.dumps(plan_map, ensure_ascii=False, sort_keys=True), int(panel_row_id)))
             row_id = int(panel_row_id)
         else:
             cur = conn.execute("""
                 INSERT INTO native_panel_instances
-                    (instance_id,name,panel_type,base_url,username,password_enc,
+                    (instance_id,name,panel_type,base_url,username,password_enc,auth_mode,api_key_enc,caddy_auth_key_enc,
                      verify_tls,enabled,plan_map_json)
-                VALUES(?,?,?,?,?,?,1,?,?)
+                VALUES(?,?,?,?,?,?,?,?,?,1,?,?)
             """, (values[0], values[1], values[2], values[3], values[4],
-                  SecretBox(encryption_key).enc(password), int(bool(enabled)),
+                  SecretBox(encryption_key).enc(password) if password else "", auth_mode,
+                  SecretBox(encryption_key).enc(api_key) if api_key else "",
+                  SecretBox(encryption_key).enc(caddy_auth_key) if caddy_auth_key else "", int(bool(enabled)),
                   json.dumps(plan_map, ensure_ascii=False, sort_keys=True)))
             row_id = int(cur.lastrowid)
         conn.commit()
@@ -234,7 +253,7 @@ def list_native_panel_instances(path: str) -> list[dict[str, Any]]:
         conn.row_factory = sqlite3.Row
         ensure_schema(conn)
         rows = conn.execute("""
-            SELECT id,instance_id,name,panel_type,base_url,username,verify_tls,
+            SELECT id,instance_id,name,panel_type,base_url,username,auth_mode,verify_tls,
                    enabled,plan_map_json,created_at,updated_at
             FROM native_panel_instances ORDER BY id
         """).fetchall()
@@ -261,8 +280,12 @@ def get_native_panel_instance(path: str, encryption_key: str,
     item["plan_map"] = json.loads(item.pop("plan_map_json"))
     item["settings"] = json.loads(item.pop("settings_json"))
     encrypted = item.pop("password_enc")
+    api_key_enc = item.pop("api_key_enc", "")
+    caddy_key_enc = item.pop("caddy_auth_key_enc", "")
     if include_secret:
-        item["password"] = SecretBox(encryption_key).dec(encrypted)
+        item["password"] = SecretBox(encryption_key).dec(encrypted) if encrypted else ""
+        item["api_key"] = SecretBox(encryption_key).dec(api_key_enc) if api_key_enc else ""
+        item["caddy_auth_key"] = SecretBox(encryption_key).dec(caddy_key_enc) if caddy_key_enc else ""
     return item
 
 
@@ -278,10 +301,10 @@ def update_native_panel_plan_map(path: str, encryption_key: str, instance_id: st
         ).fetchone()
         if row is None:
             raise ValueError("Native panel instance was not found.")
-        password = SecretBox(encryption_key).dec(row["password_enc"])
+        password = SecretBox(encryption_key).dec(row["password_enc"]) if row["password_enc"] else ""
         _validate_instance(
             row["instance_id"], row["name"], row["panel_type"], row["base_url"],
-            row["username"], password, plan_map,
+            row["username"], password, plan_map, row["auth_mode"],
         )
         cur = conn.execute(
             "UPDATE native_panel_instances SET plan_map_json=?,updated_at=CURRENT_TIMESTAMP WHERE instance_id=?",
@@ -387,7 +410,7 @@ def build_native_panel_adapter(path: str, encryption_key: str, instance_id: str)
         from .pasarguard_sales import PasarGuardSalesAdapter, load_pasarguard_plan_map
         client = PasarGuardClient(
             instance["base_url"], instance["username"], instance["password"],
-            verify_tls=True,
+            api_key=instance.get("api_key", ""), verify_tls=True,
         )
         adapter = PasarGuardSalesAdapter(
             client, load_pasarguard_plan_map(
@@ -423,7 +446,7 @@ def build_native_panel_adapter(path: str, encryption_key: str, instance_id: str)
         from .remnawave_sales import RemnawaveSalesAdapter, load_remnawave_plan_map
         client = RemnawaveClient(
             instance["base_url"], instance["username"], instance["password"],
-            verify_tls=True,
+            caddy_auth_key=instance.get("caddy_auth_key", ""), verify_tls=True,
         )
         adapter = RemnawaveSalesAdapter(
             client, load_remnawave_plan_map(
