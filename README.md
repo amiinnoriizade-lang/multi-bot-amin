@@ -17,7 +17,7 @@ The project retains the sales-bot foundation: Telegram customer/admin workflows,
 These share an X-UI-compatible API layer, but each connection is configured independently. Every selected panel can be addressed through a service already running on the bot host or through a separate server. The installer asks this location separately for each connection and then requests that driver's own credentials:
 - **VPN-UI:** username/password session login through `POST /login`.
 - **Sanaei:** API Token with `Authorization: Bearer`; no panel username/password is requested when token authentication is selected.
-- **3X-UI and Alireza X-UI:** username/password session login, followed by a read-only Inbound API check.
+- **3X-UI:** scoped Bearer API token from Settings → Security → API Token, or username/password session login; the installer validates Inbound read access. **Alireza X-UI:** username/password session login and read-only Inbound API check; do not assume the Sanaei token contract.
 A panel selected as local must already be installed and reachable on the bot host; this installer configures the connection and does not silently install, replace or upgrade panel software. Forks and versions can differ, so the exact API is checked before the connection is accepted.
 
 ### Native API drivers
