@@ -1180,12 +1180,18 @@ async def main():
    if pre['representative_id'] is None:
     card_check=await get_setting(cfg.database_path,'card_number',cfg.card_number)
     holder_check=await get_setting(cfg.database_path,'cardholder_name',cfg.cardholder_name)
-    if len(''.join(x for x in str(card_check) if x.isdigit()))!=16 or not str(holder_check).strip(): raise ValueError('پرداخت آماده نیست؛ مدیر باید اطلاعات کارت را تنظیم کند.')
+    card_ready=(len(''.join(x for x in str(card_check) if x.isdigit()))==16 and bool(str(holder_check).strip()))
+    async with connect(cfg.database_path) as db:
+     gateway_check=await (await db.execute("SELECT COUNT(*) n FROM tenant_gateway_configs WHERE owner_type='manager' AND owner_id=0 AND enabled=1")).fetchone()
+    if not card_ready and not int(gateway_check['n'] or 0):
+     raise ValueError('پرداخت آماده نیست؛ مدیر باید کارت یا حداقل یک درگاه آنلاین فعال کند.')
    else:
     pay_check=await representative_payment_method(cfg.database_path,m.from_user.id)
     async with connect(cfg.database_path) as db:
      crypto_check=await (await db.execute("SELECT COUNT(*) n FROM representative_crypto_methods WHERE representative_id=? AND active=1",(int(pre['representative_id']),))).fetchone()
-    if not pay_check and not int(crypto_check['n'] or 0): raise ValueError('نماینده هنوز روش پرداخت فعالی ثبت نکرده است.')
+     gateway_check=await (await db.execute("SELECT COUNT(*) n FROM tenant_gateway_configs WHERE owner_type='representative' AND owner_id=? AND enabled=1",(int(pre['representative_id']),))).fetchone()
+    if not pay_check and not int(crypto_check['n'] or 0) and not int(gateway_check['n'] or 0):
+     raise ValueError('نماینده هنوز روش پرداخت فعالی ثبت نکرده است.')
    oid,info=await create_topup_order(cfg.database_path,m.from_user.id,aid,raw)
    await state.clear()
    rep_id=info['representative_id']
@@ -1199,6 +1205,13 @@ async def main():
     if payment: choices.append([('💳 کارت‌به‌کارت',f'reppay:card:{oid}')])
     for method in crypto_methods:
      choices.append([(f'₿ {method["asset"]} · {method["network"]}',f'reppay:crypto:{oid}:{method["id"]}')])
+    async with connect(cfg.database_path) as db:
+     gateway_providers=[str(x['provider']) for x in await (await db.execute(
+      "SELECT provider FROM tenant_gateway_configs WHERE owner_type='representative' AND owner_id=? AND enabled=1 ORDER BY provider",
+      (int(rep_id),))).fetchall()]
+    gateway_labels={'idpay':'آیدی‌پی','payping':'پی‌پینگ','nextpay':'نکست‌پی','vandar':'وند‌ار'}
+    for provider in gateway_providers:
+     choices.append([(f'🏦 پرداخت آنلاین · {gateway_labels.get(provider,provider)}',f'reppay:gateway:{oid}:{provider}')])
     if not choices: raise ValueError('نماینده هنوز روش پرداخت فعالی ثبت نکرده است.')
     await m.answer(
      f'سفارش افزایش حجم #{oid} ثبت شد.\n'
@@ -1209,17 +1222,21 @@ async def main():
    else:
     card=await get_setting(cfg.database_path,'card_number',cfg.card_number)
     holder=await get_setting(cfg.database_path,'cardholder_name',cfg.cardholder_name)
-    instructions=await get_setting(cfg.database_path,'payment_instructions',cfg.payment_instructions)
-    if len(''.join(x for x in str(card) if x.isdigit()))!=16 or not str(holder).strip():
-     raise ValueError('پرداخت آماده نیست؛ مدیر باید اطلاعات کارت را تنظیم کند.')
-    await state.update_data(order_id=oid)
-    await state.set_state(Flow.receipt)
+    card_ready=(len(''.join(x for x in str(card) if x.isdigit()))==16 and bool(str(holder).strip()))
+    async with connect(cfg.database_path) as db:
+     gateway_providers=[str(x['provider']) for x in await (await db.execute(
+      "SELECT provider FROM tenant_gateway_configs WHERE owner_type='manager' AND owner_id=0 AND enabled=1 ORDER BY provider")).fetchall()]
+    choices=[]
+    if card_ready: choices.append([('💳 کارت‌به‌کارت',f'paymethod:card:{oid}')])
+    gateway_labels={'idpay':'آیدی‌پی','payping':'پی‌پینگ','nextpay':'نکست‌پی','vandar':'وند‌ار'}
+    for provider in gateway_providers:
+     choices.append([(f'🏦 پرداخت آنلاین · {gateway_labels.get(provider,provider)}',f'paygateway:{oid}:{provider}')])
+    if not choices: raise ValueError('روش پرداخت فعالی برای مدیر تنظیم نشده است.')
     await m.answer(
      f'سفارش افزایش حجم #{oid}\nحجم اضافه: <b>{info["gigabytes"]} GB</b>\n'
      f'قیمت هر گیگ: {info["price_per_gb"]:,} تومان\n'
      f'مبلغ قابل پرداخت: <b>{info["amount"]:,} تومان</b>\n'
-     f'شماره کارت: <code>{escape(str(card))}</code>\nبه نام: <b>{escape(str(holder))}</b>\n'
-     f'{escape(str(instructions))}\nپس از واریز تصویر رسید را ارسال کنید.')
+     'روش پرداخت را انتخاب کنید:',reply_markup=kb(choices))
   except Exception as exc:
    await state.clear()
    await m.answer('ثبت سفارش افزایش حجم ناموفق بود: '+escape(str(exc)[:250]))
