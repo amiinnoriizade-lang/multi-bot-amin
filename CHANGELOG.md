@@ -1,3 +1,13 @@
+## [0.13.24] - 2026-12-31
+### Fixed
+- Fixed intermittent web-admin CSRF/session validation failures when WEB_SESSION_SECRET is missing: all Gunicorn workers now load the same persistent, permission-restricted fallback key instead of generating independent random keys.
+- Added no-store/no-cache response headers to HTML pages so login forms and CSRF tokens are not reused from stale browser caches.
+- Added regression tests for shared persistent session-secret generation, restrictive file permissions and login-page cache headers.
+
+### Validation
+- CI for this release commit must pass before applying the updater on the test server.
+- No Production deployment or merge to main.
+
 ## [0.13.23] - 2026-12-31
 ### Fixed
 - Native Remnawave connections now prefer the panel-issued API Token in Authorization: Bearer; the installer and web/Telegram connection tests perform a real users API read rather than treating token presence as verification. Admin JWT remains an explicit compatibility option, and API-token failures never fall back to password login.
