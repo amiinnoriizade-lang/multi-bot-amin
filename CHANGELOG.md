@@ -1,3 +1,9 @@
+## [0.13.83] - 2026-12-31
+### Fixed
+- Correct the paid-order retry regression fixture so the first attempt journals the baseline expiry and the retry simulates a later clock-derived expiry.
+### Docs
+- Replace outdated first-slice capability notes with the current WireGuard-only Node Agent status, including paid sales, repeat config delivery, quota/expiry enforcement and the remaining OpenVPN/SSH and staging limitations.
+
 ## [0.13.82] - 2026-12-31
 ### Fixed
 - Allow a Node Agent create retry to match its original order identity after the provisioning journal has appended the one-time WireGuard expiry and quota, alongside the encrypted keypair.

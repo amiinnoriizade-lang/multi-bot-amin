@@ -62,14 +62,30 @@ peer and address, so a lost response does not lose a client secret. The panel
 host generates and retains the private key; the Node Agent receives only the
 public key and never generates, stores or returns client private keys.
 
-## Explicitly not implemented in 0.13.36
+## Current capability status (0.13.82)
 
-OpenVPN certificate lifecycle, SSH/Linux-user lifecycle, quota/expiry accounting,
-traffic sampling, QR/client configuration delivery, paid-order integration, expiry/quota enforcement,
-traffic sampling and Telegram/web operation parity remain unavailable. The capability endpoint reports OpenVPN and SSH as unavailable;
-Multi-Bot must not advertise these as active until their independent drivers and
-tests exist. This release is a first node-agent vertical slice, not completion
-of every ShopVPN capability.
+- WireGuard is the only active Node Agent protocol driver. It supports peer
+  provisioning, list/readback, enable/disable, deletion, traffic counters,
+  quota enforcement, expiry enforcement, startup reconciliation and periodic
+  monitoring every 10 seconds.
+- Paid WireGuard orders are integrated with the manager sales flow. The panel
+  generates the client keypair, keeps the private key encrypted on the panel
+  host, journals the exact keypair/limits before the remote write, and returns
+  a .conf profile through the Telegram order-delivery flow. Customers can
+  request the profile again from their account card.
+- Renewal resets cumulative usage and establishes the current kernel counters
+  as a baseline. Top-up raises the cumulative quota ceiling without resetting
+  usage or changing the existing expiry. Both operations verify the remote
+  peer before local order finalization and reuse the operation journal on retry.
+- OpenVPN certificate/client lifecycle and SSH/Linux-user lifecycle are not
+  implemented. The capability endpoint reports both as unavailable; they must
+  not be enabled in the registry or advertised as working.
+- Node Agent sales for representative-owned nodes are not yet enabled.
+- The installer does not create the WireGuard server interface or configure
+  routes, IP forwarding, NAT, DNS forwarding or external firewall policy. Those
+  must be configured and tested on the node before customer use.
+- Automated tests use mocked Node Agent clients. A real separate-node end-to-end
+  test is still required before production use.
 
 ## systemd hardening template
 
@@ -94,7 +110,7 @@ For a separate Ubuntu/Debian node with an already active WireGuard interface, us
 
 ## WireGuard peer state operations
 
-The agent supports per-peer enable/disable. A disabled peer remains in the agent's SQLite registry but is removed from the live WireGuard interface; startup reconciliation does not re-add disabled peers. Re-enable reapplies the stored public key and allowed IP. Multi-Bot verifies the peer identity and reads the state back before changing the local account status. Quota top-ups and expiry enforcement are not yet supported by this agent.
+The agent supports per-peer enable/disable. A disabled peer remains in the agent's SQLite registry but is removed from the live WireGuard interface; startup reconciliation does not re-add disabled peers. Re-enable reapplies the stored public key and allowed IP. Multi-Bot verifies the peer identity and reads the state back before changing the local account status. Quota top-ups and expiry enforcement are supported by the current Node Agent release; see the current capability section above.
 
 
 ## Quota and expiry enforcement

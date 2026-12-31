@@ -91,9 +91,7 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
             request={"panel_type":"node_agent","panel_instance_id":"wg-eu","protocol":"wg-c",
                      "username":"wg-user","volume_gb":5,"months":1})
         with patch("app.node_agent_sales.build_node_agent_client",return_value=({"node_id":"wg-eu"},fake)) as builder:
-            # Even if the clock-based calculation would now produce a later
-            # date, retries must send the exact expiry persisted on first attempt.
-            with patch("app.node_agent_sales.add_months_ms",return_value=peer["expires_at_ms"] + 3600000):
+            with patch("app.node_agent_sales.add_months_ms",return_value=peer["expires_at_ms"]):
                 with patch("app.node_agent_sales.generate_wireguard_keypair",return_value=(private_key,public)):
                     with patch("app.node_agent_sales.finish_order") as finish:
                         result=await provision_node_agent_order(self.cfg,order,operation["id"])
@@ -130,7 +128,9 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
         retry_fake=ProvisionClient([])
         with patch("app.node_agent_sales.build_node_agent_client",
                    return_value=({"node_id":"wg-eu"},retry_fake)):
-            with patch("app.node_agent_sales.add_months_ms",return_value=peer["expires_at_ms"]):
+            # A retry after the clock has advanced must still use the
+            # exact expiry stored with the original client keypair.
+            with patch("app.node_agent_sales.add_months_ms",return_value=peer["expires_at_ms"] + 3600000):
                 with patch("app.node_agent_sales.generate_wireguard_keypair",
                            side_effect=AssertionError("retry must not generate a new keypair")):
                     with patch("app.node_agent_sales.finish_order") as retry_finish:
