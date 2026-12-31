@@ -78,6 +78,24 @@ ask_secret() {
   done
 }
 
+# Every panel has its own endpoint and can live on this host or on another host.
+# The installer only connects to an existing panel; it never silently installs
+# or modifies a panel service while setting up the bot.
+ask_panel_endpoint() {
+  local panel_title="$1" current="$2" required="${3:-yes}" where
+  echo
+  echo "محل پنل $panel_title را مشخص کنید:"
+  echo "  1) روی همین سرور ربات نصب شده است"
+  echo "  2) روی سرور جداگانه نصب شده است"
+  read -r -u 3 -p "محل پنل [2]: " where
+  where="${where:-2}"
+  case "$where" in
+    1) ask_value "آدرس کامل پنل محلی $panel_title (شامل scheme، پورت و Base Path)" "$current" "$required";;
+    2) ask_value "آدرس کامل پنل راه دور $panel_title (شامل scheme، پورت و Base Path)" "$current" "$required";;
+    *) echo "محل پنل نامعتبر است؛ فقط 1 یا 2 مجاز است." >&2; return 1;;
+  esac
+}
+
 echo "=== راه‌اندازی Multi-Bot چندپنلی ==="
 ask_secret 'توکن ربات تلگرام' "$(old_value BOT_TOKEN)" yes; BOT_TOKEN="$REPLY"
 ask_value 'نام کاربری ربات تلگرام بدون @ (برای لینک ارجاع نماینده)' "$(old_value TELEGRAM_BOT_USERNAME)" no; TELEGRAM_BOT_USERNAME="$REPLY"
@@ -134,9 +152,10 @@ if (( legacy_count > 0 )); then
   PANEL_PASSWORD="$(old_value PANEL_PASSWORD)"
   PANEL_PASSWORD="${PANEL_PASSWORD:-$(old_value VPNUI_PASSWORD)}"
   PANEL_API_TOKEN_ENC="$(old_value PANEL_API_TOKEN_ENC)"
-  ask_value 'آدرس پنل Sanaei روی سرور خارجی (همراه پورت و Base Path؛ اینجا نصب نمی‌شود)' "$PANEL_BASE_URL" yes; PANEL_BASE_URL="$REPLY"
+  case "$PANEL_TYPE" in vpn_ui) primary_title="VPN-UI";; sanaei) primary_title="Sanaei";; 3x_ui) primary_title="3X-UI";; alireza_xui) primary_title="Alireza X-UI";; esac
+  ask_panel_endpoint "$primary_title" "$PANEL_BASE_URL" yes; PANEL_BASE_URL="$REPLY"
   if [[ "$PANEL_TYPE" == "sanaei" ]]; then
-    echo "اتصال به پنل Sanaei از راه دور انجام می‌شود؛ روی این سرور نصب نخواهد شد."
+    echo "Sanaei می‌تواند روی همین سرور یا سرور جداگانه باشد؛ در این مرحله فقط اتصال API تنظیم می‌شود."
     echo "احراز هویت فقط با API Token و Bearer انجام می‌شود؛ نام کاربری/رمز پنل درخواست نمی‌شود."
     if [[ -n "$PANEL_API_TOKEN_ENC" ]]; then
       read -r -s -u 3 -p 'API Token سنایی [Enter = حفظ توکن قبلی]: ' PANEL_API_TOKEN; echo >&2
@@ -205,7 +224,7 @@ for choice in "${selected_panels[@]}"; do
   echo
   echo "=== تنظیم اتصال اضافی $extra_name ==="
   ask_value "نام نمایشی اتصال $extra_name" "$extra_name" yes; extra_display_name="$REPLY"
-  ask_value "آدرس HTTPS پنل $extra_name همراه پورت و Base Path" "" yes; extra_url="$REPLY"
+  ask_panel_endpoint "$extra_name" "" yes; extra_url="$REPLY"
   extra_user=""; extra_password=""; extra_api_token=""
   if [[ "$extra_type" == "sanaei" ]]; then
     ask_secret "API Token سنایی $extra_name" "" yes; extra_api_token="$REPLY"
@@ -275,15 +294,38 @@ for choice in "${selected_panels[@]}"; do
   echo "=== تنظیم اتصال $native_name ==="
   default_id="${native_type}-primary"
   ask_value "شناسه یکتای اتصال $native_name" "$default_id" yes; native_id="$REPLY"
-  ask_value "آدرس HTTPS پنل $native_name" "" yes; native_url="$REPLY"
+  ask_panel_endpoint "$native_name" "" yes; native_url="$REPLY"
   ask_value "نام کاربری/API user پنل $native_name" "" yes; native_user="$REPLY"
   ask_secret "رمز/API password پنل $native_name" "" yes; native_password="$REPLY"
   NATIVE_PANEL_ID="$native_id" NATIVE_PANEL_NAME="$native_name" NATIVE_PANEL_TYPE="$native_type" \
   NATIVE_PANEL_URL="$native_url" NATIVE_PANEL_USER="$native_user" NATIVE_PANEL_PASSWORD="$native_password" \
   .venv/bin/python - <<'PY'
-import os
+import asyncio, os
 from pathlib import Path
 from app.native_panels import save_native_panel_instance
+
+async def verify():
+    kind = os.environ["NATIVE_PANEL_TYPE"]
+    if kind == "pasarguard":
+        from app.panels.pasarguard import PasarGuardClient
+        client = PasarGuardClient(os.environ["NATIVE_PANEL_URL"], os.environ["NATIVE_PANEL_USER"], os.environ["NATIVE_PANEL_PASSWORD"], verify_tls=True)
+    elif kind == "marzban":
+        from app.panels.marzban import MarzbanClient
+        client = MarzbanClient(os.environ["NATIVE_PANEL_URL"], os.environ["NATIVE_PANEL_USER"], os.environ["NATIVE_PANEL_PASSWORD"], verify_tls=True)
+    elif kind == "marzneshin":
+        from app.panels.marzneshin import MarzneshinClient
+        client = MarzneshinClient(os.environ["NATIVE_PANEL_URL"], os.environ["NATIVE_PANEL_USER"], os.environ["NATIVE_PANEL_PASSWORD"], verify_tls=True)
+    elif kind == "remnawave":
+        from app.panels.remnawave import RemnawaveClient
+        client = RemnawaveClient(os.environ["NATIVE_PANEL_URL"], os.environ["NATIVE_PANEL_USER"], os.environ["NATIVE_PANEL_PASSWORD"], verify_tls=True)
+    else:
+        raise RuntimeError(f"Unsupported native panel type: {kind}")
+    try:
+        await client.login()
+    finally:
+        await client.close()
+
+asyncio.run(verify())
 db_path = Path(os.environ.get("DATABASE_PATH", "./data/bot.sqlite3"))
 if not db_path.is_absolute():
     db_path = Path.cwd() / db_path
@@ -297,7 +339,7 @@ save_native_panel_instance(
     password=os.environ["NATIVE_PANEL_PASSWORD"],
     plan_map={}, verify_tls=True, enabled=True,
 )
-print("اتصال ثبت شد؛ رمز به‌صورت رمزنگاری‌شده ذخیره شد.")
+print("احراز هویت API موفق بود؛ اتصال ثبت و رمز به‌صورت رمزنگاری‌شده ذخیره شد.")
 PY
 done
 
