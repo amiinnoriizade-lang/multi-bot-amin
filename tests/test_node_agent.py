@@ -173,6 +173,30 @@ class NodeAgentTests(unittest.TestCase):
         self.assertEqual(changed, [peer["peer_id"]])
         self.assertTrue(self.store.by_id(peer["peer_id"])["expired"])
 
+    def test_update_peer_limits_can_restore_expired_peer_and_reset_usage(self):
+        public = self.public_key()
+        with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run") as run:
+            peer, _ = self.wg.create_peer({
+                "name": "renew-user", "public_key": public,
+                "allowed_ip": "10.8.0.2/32",
+            })
+            self.store.mark_expired(peer["peer_id"])
+            run.side_effect = lambda *args: (
+                f"{public}\t120\t80" if args[-1:] == ("transfer",)
+                else "server-public-key"
+            )
+            updated = self.wg.update_peer_limits(
+                peer["peer_id"], 5 * 1024**3, 2_000_000_000_000,
+                reset_usage=True,
+            )
+        self.assertEqual(updated["enabled"], 1)
+        self.assertEqual(updated["expired"], 0)
+        self.assertEqual(updated["quota_bytes"], 5 * 1024**3)
+        self.assertEqual(updated["rx_bytes_total"], 0)
+        self.assertEqual(updated["tx_bytes_total"], 0)
+        self.assertEqual(updated["last_rx_bytes"], 120)
+        self.assertEqual(updated["last_tx_bytes"], 80)
+
     def test_expired_peer_cannot_be_enabled(self):
         public = self.public_key()
         with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run"):

@@ -153,6 +153,26 @@ class Store:
             )
             return cur.rowcount == 1
 
+    def update_limits(self, peer_id: str, quota_bytes: int, expires_at_ms: int,
+                      *, reset_usage: bool = False, baseline_rx: int = 0,
+                      baseline_tx: int = 0) -> bool:
+        with self.connect() as db:
+            if reset_usage:
+                cur = db.execute(
+                    """UPDATE wg_peers SET quota_bytes=?,expires_at_ms=?,
+                       rx_bytes_total=0,tx_bytes_total=0,last_rx_bytes=?,last_tx_bytes=?,
+                       enabled=1,expired=0 WHERE peer_id=?""",
+                    (int(quota_bytes), int(expires_at_ms), int(baseline_rx),
+                     int(baseline_tx), peer_id),
+                )
+            else:
+                cur = db.execute(
+                    """UPDATE wg_peers SET quota_bytes=?,expires_at_ms=?,
+                       enabled=1,expired=0 WHERE peer_id=?""",
+                    (int(quota_bytes), int(expires_at_ms), peer_id),
+                )
+            return cur.rowcount == 1
+
     def set_enabled(self, peer_id: str, enabled: bool) -> bool:
         with self.connect() as db:
             cur = db.execute(
@@ -370,6 +390,47 @@ class WireGuard:
                     changed.append(peer["peer_id"])
             return changed
 
+    def update_peer_limits(self, peer_id: str, quota_bytes: int,
+                           expires_at_ms: int, *, reset_usage: bool = False):
+        if type(quota_bytes) is not int or quota_bytes < 0:
+            raise AgentError("quota_bytes must be a non-negative integer.")
+        if type(expires_at_ms) is not int or expires_at_ms <= __import__("time").time_ns() // 1_000_000:
+            raise AgentError("expires_at_ms must be a future Unix timestamp in milliseconds.")
+        if type(reset_usage) is not bool:
+            raise AgentError("reset_usage must be a boolean.")
+        with self.lock:
+            self.ensure_ready()
+            row = self.store.by_id(peer_id)
+            if not row:
+                raise AgentError("Peer was not found.")
+            baseline_rx = baseline_tx = 0
+            if reset_usage:
+                output = self.run("show", self.settings.interface, "transfer")
+                for line in output.splitlines():
+                    parts = line.split("\t")
+                    if len(parts) == 3 and parts[0] == row["public_key"]:
+                        try:
+                            baseline_rx, baseline_tx = int(parts[1]), int(parts[2])
+                        except ValueError:
+                            raise AgentError("WireGuard returned invalid transfer counters.")
+                        break
+            was_enabled = bool(row["enabled"])
+            if not was_enabled:
+                self.run("set", self.settings.interface, "peer", row["public_key"],
+                         "allowed-ips", row["allowed_ip"], "persistent-keepalive", "25")
+            try:
+                if not self.store.update_limits(
+                    peer_id, quota_bytes, expires_at_ms,
+                    reset_usage=reset_usage, baseline_rx=baseline_rx,
+                    baseline_tx=baseline_tx,
+                ):
+                    raise AgentError("Peer limits could not be persisted.")
+            except Exception:
+                if not was_enabled:
+                    self.run("set", self.settings.interface, "peer", row["public_key"], "remove")
+                raise
+            return self.store.by_id(peer_id)
+
     def set_peer_enabled(self, peer_id: str, enabled: bool):
         with self.lock:
             self.ensure_ready()
@@ -505,10 +566,19 @@ def build_handler(settings: Settings, store: Store, wg: WireGuard):
                 return self.send_json(400, {"error": "invalid_peer_id"})
             try:
                 payload = self.body_json()
-                if type(payload.get("enabled")) is not bool:
-                    raise AgentError("enabled must be a boolean.")
-                peer = wg.set_peer_enabled(peer_id, payload["enabled"])
-                return self.send_json(200, {"peer": peer})
+                if "enabled" in payload and type(payload.get("enabled")) is bool and len(payload) == 1:
+                    peer = wg.set_peer_enabled(peer_id, payload["enabled"])
+                    return self.send_json(200, {"peer": peer})
+                if (type(payload.get("quota_bytes")) is int
+                        and type(payload.get("expires_at_ms")) is int
+                        and type(payload.get("reset_usage", False)) is bool
+                        and set(payload).issubset({"quota_bytes", "expires_at_ms", "reset_usage"})):
+                    peer = wg.update_peer_limits(
+                        peer_id, payload["quota_bytes"], payload["expires_at_ms"],
+                        reset_usage=payload.get("reset_usage", False),
+                    )
+                    return self.send_json(200, {"peer": peer})
+                raise AgentError("PATCH requires either enabled or valid quota/expiry limits.")
             except AgentError as exc:
                 return self.send_json(400, {"error": str(exc)})
             except (subprocess.SubprocessError, OSError) as exc:

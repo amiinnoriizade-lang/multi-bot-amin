@@ -1,3 +1,8 @@
+## [0.13.60] - 2026-12-31
+### Added
+- Add authenticated Node Agent quota/expiry update operations, including safe reactivation of expired peers after renewal.
+- Support optional usage reset on renewal while preserving the current kernel transfer counters as a new baseline; quota top-ups can extend the existing cumulative cap without resetting usage.
+
 ## [0.13.59] - 2026-12-31
 ### Fixed
 - Import the Node Agent paid-order provisioner in its dedicated sales lifecycle regression test module.

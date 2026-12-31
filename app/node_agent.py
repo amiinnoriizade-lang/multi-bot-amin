@@ -114,6 +114,24 @@ class NodeAgentClient:
                                    json={"name": name, "public_key": public_key,
                                          "allowed_ip": allowed_ip})
 
+    async def update_wireguard_peer_limits(self, peer_id: str, *,
+                                            quota_bytes: int, expires_at_ms: int,
+                                            reset_usage: bool = False):
+        value = await self._request(
+            "PATCH", "/v1/wireguard/peers/" + quote(str(peer_id), safe=""),
+            json={"quota_bytes": int(quota_bytes),
+                  "expires_at_ms": int(expires_at_ms),
+                  "reset_usage": bool(reset_usage)},
+        )
+        peer = value.get("peer")
+        if not isinstance(peer, dict):
+            raise NodeAgentError("Node Agent limits response is malformed.")
+        if int(peer.get("quota_bytes", -1)) != int(quota_bytes):
+            raise NodeAgentError("Node Agent did not confirm the requested quota.")
+        if int(peer.get("expires_at_ms", -1)) != int(expires_at_ms):
+            raise NodeAgentError("Node Agent did not confirm the requested expiry.")
+        return peer
+
     async def set_wireguard_peer_enabled(self, peer_id: str, enabled: bool):
         value = await self._request(
             "PATCH", "/v1/wireguard/peers/" + quote(str(peer_id), safe=""),
