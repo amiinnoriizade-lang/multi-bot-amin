@@ -299,7 +299,7 @@ for choice in "${selected_panels[@]}"; do
   echo
   echo "=== تنظیم اتصال $native_name ==="
   case "$native_type" in
-    pasarguard) echo "PasarGuard: API Key مستقل با هدر X-Api-Key یا ورود مدیر از /api/admin/token و Bearer JWT.";;
+    pasarguard) echo "PasarGuard: API Key مستقل با هدر X-Api-Key یا ورود مدیر از /api/admin/token و Bearer JWT. برای API Key مجوز users.read/create/update/delete و groups.read با scope=all لازم است.";;
     marzban) echo "Marzban: ورود مدیر از POST /api/admin/token (OAuth2 password form) و Bearer access_token؛ کلید ثابت API در این درایور پشتیبانی رسمی/تأییدشده ندارد.";;
     marzneshin) echo "Marzneshin: ورود مدیر از POST /api/admins/token (OAuth2 password form) و Bearer access_token؛ کلید ثابت API در این درایور پشتیبانی رسمی/تأییدشده ندارد.";;
     remnawave) echo "Remnawave: POST /api/auth/login و Bearer JWT؛ در صورت استفاده از Caddy Auth، کلید درگاه X-Api-Key نیز جداگانه ارسال می‌شود.";;
