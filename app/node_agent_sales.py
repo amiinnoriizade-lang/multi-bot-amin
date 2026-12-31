@@ -301,7 +301,11 @@ async def update_node_agent_account_limits(
             await db.commit()
             if cur.rowcount != 1:
                 raise RuntimeError("Node Agent account metadata could not be updated.")
-        return int(operation["id"]), verified
+        config_peer = await client.provision_wireguard_peer(
+            name=str(account["username"]), public_key=expected_key,
+            quota_bytes=quota_bytes, expires_at_ms=expires_at_ms,
+        )
+        return int(operation["id"]), verified, config_peer
     except Exception as exc:
         await finish_panel_operation(
             cfg.database_path, int(operation["id"]), status="unknown",
