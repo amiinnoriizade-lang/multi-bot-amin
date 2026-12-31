@@ -127,6 +127,14 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(account["status"], "disabled")
         self.assertEqual(operation["status"], "succeeded")
 
+    async def test_deleted_account_never_calls_remote_node(self):
+        with patch("app.node_agent_sales.build_node_agent_client") as builder:
+            with self.assertRaisesRegex(ValueError, "already been deleted"):
+                await delete_node_agent_account(
+                    self.cfg, 7, {**self.account, "status": "deleted"}, self.link
+                )
+        builder.assert_not_called()
+
     async def test_non_wireguard_account_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "not WireGuard"):
             await delete_node_agent_account(

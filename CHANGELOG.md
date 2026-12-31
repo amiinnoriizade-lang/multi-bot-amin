@@ -1,3 +1,8 @@
+## [0.13.44] - 2026-12-31
+### Fixed
+- Reject Node Agent enable/disable/delete requests for locally deleted accounts before any remote API call, preventing stale mappings from mutating a peer after deletion.
+- Add a regression test proving deleted-account operations fail before contacting the remote node.
+
 ## [0.13.43] - 2026-12-31
 ### Added
 - Add persistent WireGuard peer enable/disable operations to the Linux Node Agent API.

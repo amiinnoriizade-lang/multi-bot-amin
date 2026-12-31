@@ -17,6 +17,8 @@ async def delete_node_agent_account(cfg, account_id: int, account, link) -> str:
     """Delete the exact mapped WireGuard peer and atomically mark the local account."""
     if str(link.get("panel_type", "")).lower() != "node_agent":
         raise ValueError("Account is not linked to a Node Agent.")
+    if str(account["status"] or "").lower() == "deleted":
+        raise ValueError("This account has already been deleted.")
     protocol = str(account["protocol"] or "").strip().lower()
     if protocol not in {"wg-c", "wireguard"}:
         raise ValueError("Node Agent account protocol is not WireGuard.")
@@ -90,6 +92,8 @@ async def set_node_agent_account_enabled(cfg, account_id: int, account, link, en
     """Enable/disable a mapped WireGuard peer and verify the remote state."""
     if str(link.get("panel_type", "")).lower() != "node_agent":
         raise ValueError("Account is not linked to a Node Agent.")
+    if str(account["status"] or "").lower() == "deleted":
+        raise ValueError("This account has already been deleted.")
     if str(account["protocol"] or "").strip().lower() not in {"wg-c", "wireguard"}:
         raise ValueError("Node Agent account protocol is not WireGuard.")
     node_id = str(link.get("panel_instance_id") or "").strip()
