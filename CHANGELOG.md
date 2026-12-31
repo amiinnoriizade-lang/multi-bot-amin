@@ -1,3 +1,10 @@
+## [0.13.26] - 2026-12-31
+### Fixed
+- Preserve route-specific HTTP cache directives while applying no-cache defaults to dynamic HTML pages, so the customer portal's stricter private cache policy and its regression test remain intact.
+
+### Validation
+- Final CI for this commit is pending.
+
 ## [0.13.25] - 2026-12-31
 ### Fixed
 - Persist the Flask session signing secret in a permission-restricted file when WEB_SESSION_SECRET is missing, preventing separate Gunicorn workers or restarts from invalidating each other's signed session cookies and CSRF tokens.
