@@ -91,7 +91,9 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
             request={"panel_type":"node_agent","panel_instance_id":"wg-eu","protocol":"wg-c",
                      "username":"wg-user","volume_gb":5,"months":1})
         with patch("app.node_agent_sales.build_node_agent_client",return_value=({"node_id":"wg-eu"},fake)) as builder:
-            with patch("app.node_agent_sales.add_months_ms",return_value=peer["expires_at_ms"]):
+            # Even if the clock-based calculation would now produce a later
+            # date, retries must send the exact expiry persisted on first attempt.
+            with patch("app.node_agent_sales.add_months_ms",return_value=peer["expires_at_ms"] + 3600000):
                 with patch("app.node_agent_sales.generate_wireguard_keypair",return_value=(private_key,public)):
                     with patch("app.node_agent_sales.finish_order") as finish:
                         result=await provision_node_agent_order(self.cfg,order,operation["id"])
@@ -134,6 +136,7 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
                     with patch("app.node_agent_sales.finish_order") as retry_finish:
                         retry_result=await provision_node_agent_order(self.cfg,order,operation["id"])
         self.assertEqual(retry_fake.request["public_key"],public)
+        self.assertEqual(retry_fake.request["expires_at_ms"],peer["expires_at_ms"])
         self.assertEqual(retry_result["credential"],private_key)
         retry_finish.assert_awaited_once()
         self.assertTrue(retry_fake.closed)

@@ -190,10 +190,10 @@ async def provision_node_agent_order(cfg, order, operation_id: int) -> dict:
     months = int(order["months"] or 0)
     if not node_id or not username or volume_gb < 0 or not 1 <= months <= 36:
         raise ValueError("WireGuard order identity, quota or duration is invalid.")
-    expiry_ms = add_months_ms(months)
     quota_bytes = gb_bytes(volume_gb) if volume_gb else 0
-    # Persist the encrypted private key and public key in the operation journal
-    # BEFORE any remote mutation. A retry after a timeout must reuse this keypair.
+    # Persist the complete provisioning identity and limits before the remote
+    # mutation. A retry must reuse the exact expiry too: the Node Agent treats a
+    # repeated public key with different limits as a conflicting request.
     from .db import connect
     box = SecretBox(cfg.encryption_key)
     async with connect(cfg.database_path) as db:
@@ -228,11 +228,30 @@ async def provision_node_agent_order(cfg, order, operation_id: int) -> dict:
             private_key, public_key = generate_wireguard_keypair()
             request["wg_private_key_enc"] = box.enc(private_key)
             request["wg_public_key"] = public_key
-            await db.execute(
-                "UPDATE panel_operations SET request_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                (json.dumps(request,ensure_ascii=False,sort_keys=True,separators=(",",":")),
-                 int(operation_id)),
-            )
+
+        stored_expiry = request.get("wg_expires_at_ms")
+        if stored_expiry is None:
+            expiry_ms = add_months_ms(months)
+            request["wg_expires_at_ms"] = expiry_ms
+        else:
+            if type(stored_expiry) is not int or stored_expiry <= 0:
+                await db.rollback()
+                raise RuntimeError("Stored WireGuard provisioning expiry is invalid.")
+            expiry_ms = stored_expiry
+        stored_quota = request.get("wg_quota_bytes")
+        if stored_quota is None:
+            request["wg_quota_bytes"] = quota_bytes
+        elif type(stored_quota) is not int or stored_quota != quota_bytes:
+            await db.rollback()
+            raise RuntimeError("Stored WireGuard provisioning quota does not match the paid order.")
+        if expiry_ms <= int(time.time() * 1000):
+            await db.rollback()
+            raise RuntimeError("The journaled WireGuard provisioning expiry has passed; manual reconciliation is required.")
+        await db.execute(
+            "UPDATE panel_operations SET request_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (json.dumps(request,ensure_ascii=False,sort_keys=True,separators=(",",":")),
+             int(operation_id)),
+        )
         await db.commit()
     _node, client = build_node_agent_client(cfg.database_path, cfg.encryption_key, node_id)
     try:

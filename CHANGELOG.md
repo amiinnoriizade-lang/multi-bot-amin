@@ -1,3 +1,10 @@
+## [0.13.80] - 2026-12-31
+### Reliability
+- Persist the exact WireGuard Node Agent provisioning expiry and quota in the encrypted create-operation journal before any remote write.
+- Reuse the same expiry and quota on retries, preventing idempotent peer provisioning from failing because a newly calculated expiry differs after a timeout.
+- Fail closed when the journaled expiry has elapsed or its quota no longer matches the paid order.
+- Extend the paid-order retry regression test to simulate a changed clock-derived expiry and verify the original expiry is reused.
+
 ## [0.13.79] - 2026-12-31
 ### Reliability
 - Reuse matching pending/unknown Node Agent delete and enable/disable operations after interrupted requests instead of creating a new idempotency key and leaving the account permanently blocked.
