@@ -628,11 +628,11 @@ async def main():
        raise ValueError('فروش پلن Native مدیر از مسیر نمایندگی مجاز نیست؛ نماینده باید پلن اختصاصی خود را از اتصال Native تخصیص‌یافته بسازد.')
       iid=0
      else:
-     iid=int(p['inbound_id'] or inbound(p['protocol']))
-     from .multi_vpnui import existing_usernames_for_route
-     remote=await existing_usernames_for_route(
-      cfg,iid,panel_id=p['panel_id'],representative_id=sale_rep_id)
-     if name.casefold() in remote: return await m.answer('این نام در پنل استفاده شده؛ نام دیگری انتخاب کنید.')
+      iid=int(p['inbound_id'] or inbound(p['protocol']))
+      from .multi_vpnui import existing_usernames_for_route
+      remote=await existing_usernames_for_route(
+       cfg,iid,panel_id=p['panel_id'],representative_id=sale_rep_id)
+      if name.casefold() in remote: return await m.answer('این نام در پنل استفاده شده؛ نام دیگری انتخاب کنید.')
     oid,plan=await add_order(cfg.database_path,m.from_user.id,p['code'],name,iid,code or None)
   except Exception as e:
    return await m.answer('ثبت سفارش انجام نشد: '+escape(str(e)[:250])+'\nاگر کد تخفیف اشتباه است، کد صحیح یا «بدون کد» را وارد کنید.')
