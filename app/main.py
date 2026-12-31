@@ -538,11 +538,17 @@ async def main():
     rep_plans=await representative_catalog(cfg.database_path,m.from_user.id)
     selected=next((x for x in (rep_plans or []) if int(x['id'])==int(data['representative_plan_id'])),None)
     if not selected: raise ValueError('پلن نماینده دیگر در دسترس نیست.')
-    from .multi_vpnui import existing_usernames_for_route
-    remote=await existing_usernames_for_route(
-     cfg,int(selected['inbound_id']),representative_id=int(rep_context['id']))
-    if name.casefold() in remote:
-     return await m.answer('این نام در پنل استفاده شده؛ نام دیگری انتخاب کنید.')
+    if selected.get('native_panel_instance_id'):
+     from .native_panels import native_user_exists
+     if await native_user_exists(
+      cfg.database_path,cfg.encryption_key,selected['native_panel_instance_id'],name):
+      return await m.answer('این نام کاربری از قبل در همین پنل Native وجود دارد؛ نام دیگری انتخاب کنید.')
+    else:
+     from .multi_vpnui import existing_usernames_for_route
+     remote=await existing_usernames_for_route(
+      cfg,int(selected['inbound_id']),representative_id=int(rep_context['id']))
+     if name.casefold() in remote:
+      return await m.answer('این نام در پنل استفاده شده؛ نام دیگری انتخاب کنید.')
     oid,plan=await add_representative_plan_order(cfg.database_path,m.from_user.id,
      int(data['representative_plan_id']),name,code or None,
      int(data['rep_volume_gb']) if data.get('rep_volume_gb') is not None else None)
@@ -564,8 +570,12 @@ async def main():
      cfg.database_path,cfg.encryption_key,p)
     sale_rep_id=(int(rep_context['id']) if rep_context else representative_for_bot(cfg.database_path,m.bot.id))
     if native_route:
+     from .native_panels import native_user_exists
+     if await native_user_exists(
+      cfg.database_path,cfg.encryption_key,native_route['instance_id'],name):
+      return await m.answer('این نام کاربری از قبل در همین پنل Native وجود دارد؛ نام دیگری انتخاب کنید.')
      if sale_rep_id is not None:
-      raise ValueError('فروش پلن Native از کاتالوگ نماینده هنوز به اتصال اختصاصی نماینده نگاشت نشده است؛ این پلن را از فروشگاه مدیر خریداری کنید.')
+      raise ValueError('فروش پلن Native مدیر از مسیر نمایندگی مجاز نیست؛ نماینده باید پلن اختصاصی خود را از اتصال Native تخصیص‌یافته بسازد.')
      iid=0
     else:
      iid=int(p['inbound_id'] or inbound(p['protocol']))
