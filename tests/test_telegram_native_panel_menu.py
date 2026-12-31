@@ -72,6 +72,12 @@ class TestTelegramNativePanelMenu(unittest.TestCase):
         self.assertIn("result['groups']", source)
         self.assertIn("result['users']", source)
 
+    def test_remnawave_telegram_connection_test_checks_real_api_access(self):
+        source = Path("app/main.py").read_text(encoding="utf-8")
+        self.assertIn("elif row['panel_type']=='remnawave':", source)
+        self.assertIn('await client.request("GET", "/api/users")', source)
+        self.assertIn("دسترسی خواندن API کاربران نیز تأیید شد", source)
+
     def test_native_panel_callback_handler_exists(self):
         source = Path("app/main.py").read_text(encoding="utf-8")
         self.assertIn("if action=='nativepanels':", source)
