@@ -64,3 +64,16 @@ These are real gaps, not completed features:
 ## UI identity
 
 Multi-Bot has a separate visual identity from aminui-sales-bot: a dark RGB control-room look, cyan/violet/magenta animated orbital geometry, a dedicated split-screen login, and Multi-Bot-specific browser theme storage. Keep the product name, login copy, logo and visual components independent; do not reuse AMIN SALES branding defaults.
+
+## Primary upstream references
+
+- [Sanaei 3x-ui API authentication](https://docs.sanaei.dev/docs/reference/api/authentication/) — Bearer token and cookie session authentication.
+- [PasarGuard Telegram settings](https://docs.pasarguard.org/en/panel/settings/) — Bot token, webhook/long-polling, Mini App and admin-only mode.
+- [PasarGuard API Keys](https://docs.pasarguard.org/en/panel/api_keys/) — create/revoke keys, permission inheritance/custom permissions, `X-Api-Key` header.
+- [PasarGuard Admin Roles](https://docs.pasarguard.org/en/panel/admin_roles/) — resource permissions and Own/All scopes.
+- [Marzban upstream README](https://github.com/Gozargah/Marzban/blob/master/README.md) — `TELEGRAM_API_TOKEN`, `TELEGRAM_ADMIN_ID`, integrated bot and backup service.
+- [Marzneshin upstream environment example](https://github.com/marzneshin/marzneshin/blob/master/.env.example) — `TELEGRAM_API_TOKEN`, admin IDs, logger channel and proxy.
+- [Remnawave upstream environment variables](https://github.com/remnawave/panel/blob/main/docs/install/environment-variables.md) — notification bot token and separate chat/thread destinations.
+- [Alireza X-UI upstream repository](https://github.com/alireza0/x-ui) — built-in Telegram bot, session login and OpenAPI/API routes.
+- [Alireza S-UI API documentation](https://github.com/alireza0/s-ui/wiki/API-Documentation) — distinct `/apiv2` Token-header REST API.
+- [Telegram Bot API](https://core.telegram.org/bots/api) — one BotFather-issued token authorizes one Telegram bot identity.
