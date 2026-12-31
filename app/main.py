@@ -1275,19 +1275,7 @@ async def main():
    native_link=await (await db.execute(
     "SELECT panel_type,panel_instance_id FROM panel_account_links WHERE account_id=?",(aid,)
    )).fetchone()
-  if a['representative_id'] is not None:
-   ps=[p for p in await representative_catalog(cfg.database_path,c.from_user.id) or []
-       if normalize_protocol(p['protocol'])==normalize_protocol(a['protocol'])
-       and int(p['inbound_id'])==int(a['inbound_id'])]
-   if not ps: return await c.message.answer('نماینده برای این پروتکل و Inbound پلن تمدید فعالی ندارد.')
-   buttons=[]
-   for p in ps:
-    vol=(f"حجم فعلی حساب · {a['volume_gb']}GB" if p['pricing_mode']=='per_gb'
-         else ('نامحدود' if int(p['volume_gb'])==0 else volume_display_label(p['volume_gb'])))
-    price=(f"هر گیگ/ماه {int(p['price']):,} تومان" if p['pricing_mode']=='per_gb'
-           else f"{int(p['price']):,} تومان")
-    buttons.append([(f"{p['name'][:24]} | {vol} | {p['months']} ماه | {price}",f"renewrepplan:{aid}:{p['id']}")])
-  elif native_link:
+  if native_link:
    from .native_panels import resolve_catalog_native_plan
    ps=[]
    for candidate in await plans(cfg.database_path):
@@ -1303,6 +1291,18 @@ async def main():
    for p in ps:
     vol='نامحدود' if p['volume_gb']==0 else volume_display_label(p['volume_gb'])
     buttons.append([(f"{vol} | {persian_number(p['months'])} ماه | {p['price']:,} تومان",f"renewplan:{aid}:{p['code']}")])
+  elif a['representative_id'] is not None:
+   ps=[p for p in await representative_catalog(cfg.database_path,c.from_user.id) or []
+       if normalize_protocol(p['protocol'])==normalize_protocol(a['protocol'])
+       and int(p['inbound_id'])==int(a['inbound_id'])]
+   if not ps: return await c.message.answer('نماینده برای این پروتکل و Inbound پلن تمدید فعالی ندارد.')
+   buttons=[]
+   for p in ps:
+    vol=(f"حجم فعلی حساب · {a['volume_gb']}GB" if p['pricing_mode']=='per_gb'
+         else ('نامحدود' if int(p['volume_gb'])==0 else volume_display_label(p['volume_gb'])))
+    price=(f"هر گیگ/ماه {int(p['price']):,} تومان" if p['pricing_mode']=='per_gb'
+           else f"{int(p['price']):,} تومان")
+    buttons.append([(f"{p['name'][:24]} | {vol} | {p['months']} ماه | {price}",f"renewrepplan:{aid}:{p['id']}")])
   else:
    from .panel_routing import resolve_vpnui_panel_id
    try:
