@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import uuid
+import time
 
 from .node_registry import build_node_agent_client
 from .panel_accounts import begin_panel_operation
@@ -92,8 +93,13 @@ async def set_node_agent_account_enabled(cfg, account_id: int, account, link, en
     """Enable/disable a mapped WireGuard peer and verify the remote state."""
     if str(link.get("panel_type", "")).lower() != "node_agent":
         raise ValueError("Account is not linked to a Node Agent.")
-    if str(account["status"] or "").lower() == "deleted":
+    status = str(account["status"] or "").strip().lower()
+    if status == "deleted":
         raise ValueError("This account has already been deleted.")
+    if enabled:
+        expiry_ms = int(account["expiry_ms"] or 0)
+        if status == "expired" or (expiry_ms > 0 and expiry_ms <= int(time.time() * 1000)):
+            raise ValueError("Expired WireGuard accounts cannot be re-enabled; renew the account first.")
     if str(account["protocol"] or "").strip().lower() not in {"wg-c", "wireguard"}:
         raise ValueError("Node Agent account protocol is not WireGuard.")
     node_id = str(link.get("panel_instance_id") or "").strip()

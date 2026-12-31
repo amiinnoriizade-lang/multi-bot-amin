@@ -127,6 +127,28 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(account["status"], "disabled")
         self.assertEqual(operation["status"], "succeeded")
 
+    async def test_expired_account_cannot_be_reenabled_or_contact_node(self):
+        from app.node_agent_sales import set_node_agent_account_enabled
+        with patch("app.node_agent_sales.build_node_agent_client") as builder:
+            with self.assertRaisesRegex(ValueError, "Expired WireGuard accounts"):
+                await set_node_agent_account_enabled(
+                    self.cfg, 7,
+                    {**self.account, "status": "expired", "expiry_ms": 1},
+                    self.link, True,
+                )
+        builder.assert_not_called()
+
+    async def test_account_with_elapsed_expiry_cannot_be_reenabled(self):
+        from app.node_agent_sales import set_node_agent_account_enabled
+        with patch("app.node_agent_sales.build_node_agent_client") as builder:
+            with self.assertRaisesRegex(ValueError, "Expired WireGuard accounts"):
+                await set_node_agent_account_enabled(
+                    self.cfg, 7,
+                    {**self.account, "status": "disabled", "expiry_ms": 1},
+                    self.link, True,
+                )
+        builder.assert_not_called()
+
     async def test_deleted_account_never_calls_remote_node(self):
         with patch("app.node_agent_sales.build_node_agent_client") as builder:
             with self.assertRaisesRegex(ValueError, "already been deleted"):

@@ -1,3 +1,8 @@
+## [0.13.46] - 2026-12-31
+### Fixed
+- Prevent re-enabling a Node Agent WireGuard account whose stored status is expired or whose expiry timestamp has elapsed.
+- Reject expired-account enable attempts before contacting the remote node, and add regression tests for both explicit and timestamp-derived expiry.
+
 ## [0.13.45] - 2026-12-31
 ### Fixed
 - Align the Node Agent sales test account fixture with the production account schema by including its status field; the prior CI run correctly exposed the incomplete fixture.
