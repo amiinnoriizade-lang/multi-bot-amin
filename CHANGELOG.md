@@ -1,3 +1,7 @@
+## [0.13.78] - 2026-12-31
+### Reliability
+- Make Node Agent top-up target quota derive from the unfinalized local account volume rather than potentially already-updated remote metadata, preventing a retry after partial success from applying the same top-up twice.
+
 ## [0.13.77] - 2026-12-31
 ### Reliability
 - Permit pending/unknown Node Agent renewal and top-up operations to resume using the same idempotency key and exact request after an interrupted remote response or local finalization failure.

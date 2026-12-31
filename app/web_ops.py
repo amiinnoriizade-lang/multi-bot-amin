@@ -246,7 +246,10 @@ async def _approve_order_async(order_id):
                         old_quota = int(metadata.get("quota_bytes") or 0)
                         if old_quota <= 0:
                             raise ValueError("افزایش حجم برای اشتراک نامحدود مجاز نیست.")
-                        new_quota = old_quota + gb_bytes(int(order["topup_gb"]))
+                        # Derive the target from the still-unfinalized local account row.
+                        # The remote mapping may already contain the target after a prior
+                        # attempt reached the node but failed before finish_topup committed.
+                        new_quota = gb_bytes(int(existing["volume_gb"] or 0) + int(order["topup_gb"]))
                         expiry = int(existing["expiry_ms"])
                         write_started = True
                         operation_id, verified, config_peer = await update_node_agent_account_limits(
