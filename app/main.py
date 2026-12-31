@@ -1099,34 +1099,8 @@ async def main():
     return await c.message.answer('افزایش حجم فقط برای اکانت‌های حجمی امکان‌پذیر است.')
    if int(account['expiry_ms'] or 0)<=int(__import__('time').time()*1000):
     return await c.message.answer('مهلت زمانی این اکانت به پایان رسیده است؛ برای استفاده مجدد باید تمدید انجام دهید.')
-   native_link=await get_panel_account_link(cfg.database_path,int(account['id']))
-   if native_link:
-    _,account_panel,native_adapter=build_native_panel_adapter(
-     cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
-    try:
-     provider_user=await native_adapter.get_user(native_link['provider_user_id'])
-     from .panel_status import normalize_native_account_status
-     used_value=normalize_native_account_status(native_link['panel_type'],provider_user)['used_bytes']
-     if used_value is None: raise ValueError('پنل Native مصرف را گزارش نکرد؛ افزایش حجم برای جلوگیری از محاسبه اشتباه متوقف شد.')
-     used=int(used_value)
-    finally:
-     await account_panel.close()
-   else:
-    if account['representative_id'] is not None:
-     from .representative_panel import panel_for_representative
-     account_panel=panel_for_representative(cfg,int(account['representative_id']))
-    else:
-     from .multi_vpnui import panel_client_for_account
-     account_panel=panel_client_for_account(cfg,account)
-    try:
-     traffic=await account_panel.get_client_traffic(account['panel_identity'])
-     used=int(traffic.get('up') or 0)+int(traffic.get('down') or 0)
-    finally:
-     await account_panel.close()
-   quota=int(account['volume_gb'])*1024**3
-   if used<quota:
-    remaining=(quota-used)/1024**3
-    return await c.message.answer(f'حجم این اکانت هنوز تمام نشده است؛ حدود {remaining:.2f} گیگابایت باقی مانده. افزایش حجم فقط پس از اتمام حجم و در زمان باقی‌مانده اعتبار ممکن است.')
+   # Top-ups are allowed before quota exhaustion; the added quota extends the
+   # existing limit while preserving current traffic counters and expiry.
    price=await topup_price_per_gb(cfg.database_path,account['representative_id'])
    await state.update_data(topup_account_id=aid)
    await state.set_state(Flow.topup_gb)
@@ -1151,32 +1125,8 @@ async def main():
    if not pre: raise ValueError('اکانت فعال متعلق به شما پیدا نشد.')
    if int(pre['volume_gb'] or 0)<=0: raise ValueError('افزایش حجم فقط برای اکانت‌های حجمی امکان‌پذیر است.')
    if int(pre['expiry_ms'] or 0)<=int(__import__('time').time()*1000): raise ValueError('مهلت اکانت به پایان رسیده است؛ ابتدا باید تمدید شود.')
-   native_link=await get_panel_account_link(cfg.database_path,int(pre['id']))
-   if native_link:
-    _,account_panel,native_adapter=build_native_panel_adapter(
-     cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
-    try:
-     provider_user=await native_adapter.get_user(native_link['provider_user_id'])
-     from .panel_status import normalize_native_account_status
-     used_value=normalize_native_account_status(native_link['panel_type'],provider_user)['used_bytes']
-     if used_value is None:
-      raise ValueError('پنل Native مصرف را گزارش نکرد؛ افزایش حجم برای جلوگیری از محاسبه اشتباه متوقف شد.')
-     used=int(used_value)
-    finally:
-     await account_panel.close()
-   else:
-    if pre['representative_id'] is not None:
-     from .representative_panel import panel_for_representative
-     account_panel=panel_for_representative(cfg,int(pre['representative_id']))
-    else:
-     from .multi_vpnui import panel_client_for_account
-     account_panel=panel_client_for_account(cfg,pre)
-    try:
-     traffic=await account_panel.get_client_traffic(pre['panel_identity'])
-     used=int(traffic.get('up') or 0)+int(traffic.get('down') or 0)
-    finally:
-     await account_panel.close()
-   if used<int(pre['volume_gb'])*1024**3: raise ValueError('حجم اکانت هنوز تمام نشده است؛ فقط پس از اتمام حجم می‌توانید حجم اضافه بخرید.')
+   # The account and expiry are revalidated above; no quota-exhaustion gate:
+   # the paid top-up adds to totalGB and preserves usage and expiry.
    if pre['representative_id'] is None:
     card_check=await get_setting(cfg.database_path,'card_number',cfg.card_number)
     holder_check=await get_setting(cfg.database_path,'cardholder_name',cfg.cardholder_name)
@@ -1333,23 +1283,12 @@ async def main():
            else f"{int(p['price']):,} تومان")
     buttons.append([(f"{p['name'][:24]} | {vol} | {p['months']} ماه | {price}",f"renewrepplan:{aid}:{p['id']}")])
   else:
-   from .panel_routing import resolve_vpnui_panel_id
-   try:
-    account_route=resolve_vpnui_panel_id(cfg.database_path,int(a['inbound_id']),a['panel_id'])
-   except Exception as exc:
-    return await c.message.answer('اتصال مبدأ این حساب در دسترس یا قابل تشخیص نیست؛ تمدید متوقف شد: '+escape(str(exc)[:180]))
-   ps=[]
-   for candidate in await plans(cfg.database_path):
-    if candidate['protocol']!=a['protocol'] or (candidate['inbound_id'] and int(candidate['inbound_id'])!=int(a['inbound_id'])):
-     continue
-    try:
-     candidate_route=resolve_vpnui_panel_id(
-      cfg.database_path,int(candidate['inbound_id'] or a['inbound_id']),candidate.get('panel_id'))
-    except Exception:
-     continue
-    if candidate_route==account_route:
-     ps.append(candidate)
-   if not ps: return await c.message.answer('پلن تمدید برای همین سرور، Inbound و پروتکل تعریف نشده است.')
+   # A fixed plan is a commercial catalog item, not a binding to the server
+   # where a customer happened to buy it. Renewal always targets the account's
+   # stored panel_id/inbound_id; only protocol compatibility is required here.
+   ps=[p for p in await plans(cfg.database_path)
+       if normalize_protocol(p['protocol'])==normalize_protocol(a['protocol'])]
+   if not ps: return await c.message.answer('هیچ پلن فعال سازگار با پروتکل این اکانت برای تمدید وجود ندارد.')
    buttons=[]
    for p in ps:
     vol='نامحدود' if p['volume_gb']==0 else volume_display_label(p['volume_gb'])
