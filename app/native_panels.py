@@ -56,7 +56,7 @@ def ensure_schema(conn) -> None:
 
 def _validate_instance(instance_id: str, name: str, panel_type: str,
                        base_url: str, username: str, password: str,
-                       plan_map: dict[str, Any], auth_mode: str = "password") -> tuple[str, str, str, str, str]:
+                       plan_map: dict[str, Any], auth_mode: str = "password", api_key: str = "") -> tuple[str, str, str, str, str]:
     instance_id = str(instance_id).strip()
     name = " ".join(str(name).split())[:80]
     panel_type = str(panel_type).strip().lower()
@@ -69,6 +69,8 @@ def _validate_instance(instance_id: str, name: str, panel_type: str,
         raise ValueError("Unsupported native panel authentication mode.")
     if not name:
         raise ValueError("Panel name is required.")
+    if auth_mode == "api_key" and not api_key:
+        raise ValueError("PasarGuard API key is required for API-key authentication.")
     if auth_mode == "password" and (not username or not password):
         raise ValueError("Panel username and password are required for password authentication.")
     if auth_mode == "api_key" and panel_type != "pasarguard":
@@ -112,7 +114,7 @@ def save_native_panel_instance(path: str, encryption_key: str, *,
         verify_tls: bool = True, enabled: bool = True,
         panel_row_id: int | None = None) -> int:
     values = _validate_instance(instance_id, name, panel_type, base_url,
-                                username, password, plan_map, auth_mode)
+                                username, password, plan_map, auth_mode, api_key)
     if not verify_tls:
         raise ValueError("TLS verification cannot be disabled for native panel instances.")
     import sqlite3
