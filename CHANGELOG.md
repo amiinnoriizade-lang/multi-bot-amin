@@ -1,3 +1,7 @@
+## [0.13.75] - 2026-12-31
+### Tests
+- Extend the Node Agent paid-order regression test to retry a journaled create operation and prove the same encrypted private/public keypair is reused without generating a second client identity.
+
 ## [0.13.74] - 2026-12-31
 ### Tests
 - Add the required paid-order fixture before journaling the Node Agent create operation, fixing the foreign-key error in the encrypted-key persistence regression test.

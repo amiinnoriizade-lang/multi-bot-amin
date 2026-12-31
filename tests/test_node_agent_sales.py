@@ -117,6 +117,27 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(journal_data.get("wg_public_key"),public)
         self.assertTrue(fake.closed)
 
+        # A retry must reuse the journaled encrypted keypair, never generate a
+        # second client identity after a lost response from the remote node.
+        retry_op,created=await begin_panel_operation(
+            self.path,order_id=77,operation_type="create",idempotency_key="order:77:create",
+            request={"panel_type":"node_agent","panel_instance_id":"wg-eu","protocol":"wg-c",
+                     "username":"wg-user","volume_gb":5,"months":1})
+        self.assertFalse(created)
+        self.assertEqual(retry_op["id"],operation["id"])
+        retry_fake=ProvisionClient([])
+        with patch("app.node_agent_sales.build_node_agent_client",
+                   return_value=({"node_id":"wg-eu"},retry_fake)):
+            with patch("app.node_agent_sales.add_months_ms",return_value=peer["expires_at_ms"]):
+                with patch("app.node_agent_sales.generate_wireguard_keypair",
+                           side_effect=AssertionError("retry must not generate a new keypair")):
+                    with patch("app.node_agent_sales.finish_order") as retry_finish:
+                        retry_result=await provision_node_agent_order(self.cfg,order,operation["id"])
+        self.assertEqual(retry_fake.request["public_key"],public)
+        self.assertEqual(retry_result["credential"],private_key)
+        retry_finish.assert_awaited_once()
+        self.assertTrue(retry_fake.closed)
+
     async def test_node_agent_limit_update_verifies_peer_and_updates_encrypted_mapping(self):
         import json
         async with connect(self.path) as db:
