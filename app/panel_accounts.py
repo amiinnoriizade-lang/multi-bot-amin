@@ -150,10 +150,21 @@ async def begin_panel_operation(
         )).fetchone()
         if existing:
             row = dict(existing)
+            stored_request = json.loads(row["request_json"] or "{}")
+            incoming_request = json.loads(request_json)
+            # A Node Agent create operation may append encrypted, panel-generated
+            # WireGuard key material after journaling. Retries must match the
+            # original order identity while preserving that same keypair.
+            if (operation_type == "create"
+                    and stored_request.get("panel_type") == "node_agent"
+                    and "wg_private_key_enc" in stored_request
+                    and "wg_public_key" in stored_request):
+                stored_request.pop("wg_private_key_enc", None)
+                stored_request.pop("wg_public_key", None)
             if ((account_id is not None and row["account_id"] != int(account_id))
                 or row["order_id"] != (int(order_id) if order_id is not None else None)
                 or row["operation_type"] != operation_type
-                or row["request_json"] != request_json):
+                or _json_dump(stored_request) != request_json):
                 await db.rollback()
                 raise ValueError("Idempotency key was already used for a different operation.")
             await db.commit()

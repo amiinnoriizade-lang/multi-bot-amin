@@ -78,16 +78,21 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
         fake=ProvisionClient([])
         order={"id":77,"telegram_id":123,"username":"wg-user","protocol":"wg-c",
                "native_panel_instance_id":"wg-eu","volume_gb":5,"months":1}
+        from app.panel_accounts import begin_panel_operation
+        operation,_=await begin_panel_operation(
+            self.path,order_id=77,operation_type="create",idempotency_key="order:77:create",
+            request={"panel_type":"node_agent","panel_instance_id":"wg-eu","protocol":"wg-c",
+                     "username":"wg-user","volume_gb":5,"months":1})
         with patch("app.node_agent_sales.build_node_agent_client",return_value=({"node_id":"wg-eu"},fake)) as builder:
             with patch("app.node_agent_sales.add_months_ms",return_value=peer["expires_at_ms"]):
                 with patch("app.node_agent_sales.generate_wireguard_keypair",return_value=(base64.b64encode(b"k"*32).decode(),public)):
                     with patch("app.node_agent_sales.finish_order") as finish:
-                        result=await provision_node_agent_order(self.cfg,order,9)
+                        result=await provision_node_agent_order(self.cfg,order,operation["id"])
         builder.assert_called_once_with(self.path,self.cfg.encryption_key,"wg-eu")
         finish.assert_awaited_once()
         args,kwargs=finish.await_args
         self.assertEqual(args[1:3],(77,"peer-new"))
-        self.assertEqual(kwargs["panel_operation_id"],9)
+        self.assertEqual(kwargs["panel_operation_id"],operation["id"])
         self.assertEqual(kwargs["provider_link"]["panel_type"],"node_agent")
         self.assertEqual(kwargs["provider_link"]["metadata"]["public_key"],public)
         self.assertNotIn("private_key",kwargs["provider_link"]["metadata"])
@@ -95,6 +100,14 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(SecretBox(self.cfg.encryption_key).dec(args[3][5]),base64.b64encode(b"k"*32).decode())
         self.assertIn(b"[Interface]",result["file_content"])
         self.assertIn(b"[Peer]",result["file_content"])
+        async with connect(self.path) as db:
+            journal=await (await db.execute(
+                "SELECT request_json FROM panel_operations WHERE id=?",(operation["id"],)
+            )).fetchone()
+        journal_data=__import__("json").loads(journal["request_json"])
+        self.assertNotIn(private_key if "private_key" in locals() else "PRIVATE",journal_data.values())
+        self.assertTrue(journal_data.get("wg_private_key_enc"))
+        self.assertEqual(journal_data.get("wg_public_key"),public)
         self.assertTrue(fake.closed)
 
     async def test_node_agent_limit_update_verifies_peer_and_updates_encrypted_mapping(self):

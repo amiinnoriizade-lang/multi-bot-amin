@@ -13,7 +13,8 @@ import time
 from .node_registry import build_node_agent_client
 from .panel_accounts import begin_panel_operation, finish_panel_operation
 from .security import SecretBox
-from .wireguard import generate_wireguard_keypair, render_wireguard_client_config
+from .wireguard import (generate_wireguard_keypair, render_wireguard_client_config,
+                        wireguard_public_key)
 from .service import add_months_ms, gb_bytes
 from .db import finish_order
 
@@ -184,7 +185,48 @@ async def provision_node_agent_order(cfg, order, operation_id: int) -> dict:
         raise ValueError("WireGuard order identity, quota or duration is invalid.")
     expiry_ms = add_months_ms(months)
     quota_bytes = gb_bytes(volume_gb) if volume_gb else 0
-    private_key, public_key = generate_wireguard_keypair()
+    # Persist the encrypted private key and public key in the operation journal
+    # BEFORE any remote mutation. A retry after a timeout must reuse this keypair.
+    from .db import connect
+    box = SecretBox(cfg.encryption_key)
+    async with connect(cfg.database_path) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        row = await (await db.execute(
+            "SELECT order_id,operation_type,status,request_json FROM panel_operations WHERE id=?",
+            (int(operation_id),),
+        )).fetchone()
+        if (row is None or row["order_id"] != int(order["id"])
+                or row["operation_type"] != "create"
+                or row["status"] not in {"pending", "unknown"}):
+            await db.rollback()
+            raise RuntimeError("Node Agent create operation journal is missing or not retryable.")
+        request = json.loads(row["request_json"] or "{}")
+        expected = {"panel_type":"node_agent","panel_instance_id":node_id,
+                    "protocol":"wg-c","username":username,
+                    "volume_gb":volume_gb,"months":months}
+        if any(request.get(k) != v for k,v in expected.items()):
+            await db.rollback()
+            raise RuntimeError("Node Agent create operation does not match the paid order.")
+        encrypted_private = request.get("wg_private_key_enc")
+        public_key = request.get("wg_public_key")
+        if encrypted_private and public_key:
+            private_key = box.dec(encrypted_private)
+            if wireguard_public_key(private_key) != public_key:
+                await db.rollback()
+                raise RuntimeError("Stored WireGuard keypair failed integrity validation.")
+        elif encrypted_private or public_key:
+            await db.rollback()
+            raise RuntimeError("Node Agent operation contains incomplete WireGuard key material.")
+        else:
+            private_key, public_key = generate_wireguard_keypair()
+            request["wg_private_key_enc"] = box.enc(private_key)
+            request["wg_public_key"] = public_key
+            await db.execute(
+                "UPDATE panel_operations SET request_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (json.dumps(request,ensure_ascii=False,sort_keys=True,separators=(",",":")),
+                 int(operation_id)),
+            )
+        await db.commit()
     _node, client = build_node_agent_client(cfg.database_path, cfg.encryption_key, node_id)
     try:
         health = await client.health()

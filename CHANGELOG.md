@@ -1,3 +1,10 @@
+## [0.13.70] - 2026-12-31
+### Security and reliability
+- Encrypt and persist the panel-generated WireGuard private key in the create-operation journal before contacting a Node Agent.
+- Reuse and cryptographically validate the exact same keypair when a paid-order provisioning operation is retried after a timeout or interrupted response.
+- Allow a pending/unknown Node Agent create operation to resume idempotently instead of generating an orphan peer or a different client key.
+- Add regression tests for encrypted key journaling and public-key derivation.
+
 ## [0.13.69] - 2026-12-31
 ### Hardened
 - Validate Node Agent DNS entries as comma-separated IP addresses and restrict custom API tokens to safe environment-file characters.

@@ -82,3 +82,15 @@ def render_wireguard_client_config(private_key: str, peer: dict) -> str:
         f"Endpoint = {endpoint}\n"
         "PersistentKeepalive = 25\n"
     )
+
+
+def wireguard_public_key(private_key: str) -> str:
+    """Derive and return the canonical public key for a stored client private key."""
+    private_key = _key(private_key, "private key")
+    raw = base64.b64decode(private_key, validate=True)
+    private = X25519PrivateKey.from_private_bytes(raw)
+    public_raw = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    return base64.b64encode(public_raw).decode("ascii")

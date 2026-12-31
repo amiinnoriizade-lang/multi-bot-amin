@@ -400,8 +400,8 @@ async def _approve_order_async(order_id):
                         request={"panel_type":"node_agent","panel_instance_id":node_agent_instance_id,
                                  "protocol":"wg-c","username":str(order["username"]),
                                  "volume_gb":int(order["volume_gb"]),"months":int(order["months"])})
-                    if not created:
-                        raise RuntimeError("برای این سفارش عملیات ساخت قبلی ثبت شده است؛ ابتدا نتیجه نود را تطبیق دهید.")
+                    if not created and op["status"] not in {"pending", "unknown"}:
+                        raise RuntimeError("عملیات ساخت این سفارش قبلاً نهایی شده است؛ وضعیت سفارش را بررسی کنید.")
                     native_operation_id = int(op["id"])
                     write_started = True
                     from .node_agent_sales import provision_node_agent_order

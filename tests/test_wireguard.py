@@ -52,3 +52,15 @@ class WireGuardKeyAndConfigTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WireGuardPublicKeyDerivationTests(unittest.TestCase):
+    def test_public_key_can_be_rederived_from_private_key(self):
+        from app.wireguard import generate_wireguard_keypair, wireguard_public_key
+        private, public = generate_wireguard_keypair()
+        self.assertEqual(wireguard_public_key(private), public)
+
+    def test_public_key_derivation_rejects_invalid_private_key(self):
+        from app.wireguard import wireguard_public_key
+        with self.assertRaises(ValueError):
+            wireguard_public_key("not-a-wireguard-key")
