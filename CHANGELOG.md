@@ -1,3 +1,23 @@
+## [0.13.14] - 2026-12-31
+
+### Added
+- Added Sanaei Bearer API Token authentication for the primary X-UI-compatible connection. API requests, including read and mutation operations, carry the configured `Authorization: Bearer` header and bypass browser-session login.
+- The installer now requests a Sanaei API Token and stores it Fernet-encrypted in `PANEL_API_TOKEN_ENC`; the application decrypts it at runtime using `APP_ENCRYPTION_KEY`.
+- Retained username/password session authentication as a backward-compatible fallback when no Sanaei API Token is configured.
+
+### Fixed
+- Default Inbound discovery and default panel-client creation now pass the configured API token through the shared panel factory.
+- Environment restore preserves the destination server's Sanaei token and primary panel connection settings.
+
+### Tests
+- Added mocked API-contract tests for token-authenticated Inbound reads and client mutations, verifying that no `POST /login` is sent.
+- Added configuration and factory tests for encrypted token loading and Sanaei Bearer header setup.
+
+### Validation and limitations
+- CI validation is pending for this commit. The read-only real Sanaei API test returned HTTP 200 and a valid Inbound list; real create/renew/top-up/delete operations have not yet been performed.
+- Bearer-token installer support in this release applies to the primary/default Sanaei connection. Additional X-UI registry connections retain their existing username/password credential form until separately migrated.
+- This change is not merged and is not deployed to Production.
+
 ## [0.13.13] - 2026-12-30
 
 ### Fixed
