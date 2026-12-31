@@ -15,7 +15,7 @@ class FakeSanaeiClient(SanaeiClient):
             "enable": True,
         }
         self.inbound_ids = [3]
-        self.traffic = {"up": gb_bytes(4), "down": gb_bytes(6), "total": gb_bytes(10)}
+        self.traffic = {"up": gb_bytes(1), "down": gb_bytes(2), "total": gb_bytes(3)}
         self.calls = []
 
     async def request(self, method, path, **kwargs):
@@ -46,7 +46,7 @@ class TestSanaeiClientLifecycle(unittest.IsolatedAsyncioTestCase):
         traffic = await panel.get_client_traffic("client-uuid")
         self.assertEqual(client["email"], "buyer@example.invalid")
         self.assertEqual(inbounds, [3])
-        self.assertEqual((traffic["up"], traffic["down"]), (gb_bytes(4), gb_bytes(6)))
+        self.assertEqual((traffic["up"], traffic["down"]), (gb_bytes(1), gb_bytes(2)))
 
     async def test_rejects_identity_not_attached_to_requested_inbound(self):
         panel = FakeSanaeiClient()
