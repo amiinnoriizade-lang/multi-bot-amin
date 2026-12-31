@@ -69,7 +69,8 @@ class TestSanaeiClientsAPI(unittest.TestCase):
             if path == "/panel/api/clients/update/alice":
                 return {"success": True}
             return {"success": True, "obj": {
-                "client": {"email": "alice", "id": "uuid-1"},
+                "client": {"email": "alice", "id": "uuid-1",
+                           "totalGB": 1024},
                 "inboundIds": [7],
             }}
 
