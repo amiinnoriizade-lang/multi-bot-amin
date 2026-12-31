@@ -459,3 +459,39 @@ def build_native_panel_adapter(path: str, encryption_key: str, instance_id: str)
     else:
         raise ValueError(f"Native panel driver {instance['panel_type']!r} is not implemented.")
     return instance, client, adapter
+
+
+async def native_user_exists(path: str, encryption_key: str, instance_id: str,
+                             username: str) -> bool:
+    """Check a username on one exact Native provider without leaking to X-UI.
+
+    A provider 404 means the name is available. Authentication, permission,
+    network and schema errors propagate so a failed lookup never becomes a
+    false claim that the username is free.
+    """
+    name = str(username or "").strip()
+    if not name:
+        raise ValueError("A username is required for a Native provider lookup.")
+    instance, client, _adapter = build_native_panel_adapter(
+        path, encryption_key, str(instance_id)
+    )
+    try:
+        if instance["panel_type"] in {"pasarguard", "remnawave"}:
+            lookup = client.get_user_by_username
+        else:
+            lookup = client.get_user
+        try:
+            user = await lookup(name)
+        except Exception as exc:
+            message = str(exc).casefold()
+            if "http 404" in message or "status code 404" in message or "404 not found" in message:
+                return False
+            raise
+        if not isinstance(user, dict):
+            raise RuntimeError("Native provider returned an invalid user lookup response.")
+        returned = str(user.get("username") or "").strip()
+        if returned.casefold() != name.casefold():
+            raise RuntimeError("Native provider returned a different username during lookup.")
+        return True
+    finally:
+        await client.close()
