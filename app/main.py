@@ -45,6 +45,38 @@ logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(messa
 class Flow(StatesGroup): rep_contract_plan_form=State(); rep_application=State(); rep_application_quantity=State(); rep_volume=State(); username=State(); coupon=State(); payment_choice=State(); crypto_txid=State(); receipt=State(); support=State(); support_reply=State(); price=State(); broadcast=State(); card_number=State(); cardholder=State(); payment_text=State(); plan_price=State(); static_plan_volume=State(); static_plan_months=State(); static_plan_price=State(); static_plan_description=State(); plan_description=State(); static_plan_transport=State(); volume=State(); svc_months=State(); svc_rate=State(); svc_min=State(); svc_max=State(); svc_description=State(); welcome_text=State(); svc_edit_months=State(); svc_edit_rate=State(); svc_edit_min=State(); svc_edit_max=State(); svc_edit_discount_from=State(); svc_edit_discount_rate=State(); svc_edit_description=State(); svc_transport=State(); rep_settlement_amount=State(); rep_price_markup=State(); rep_price_rule=State(); rep_link_telegram=State(); rep_plan_name=State(); rep_plan_fixed_volume=State(); rep_plan_min=State(); rep_plan_max=State(); rep_plan_months=State(); rep_plan_price=State(); rep_plan_description=State(); crm_search=State(); crm_note=State(); crm_tags=State(); promotion_create=State(); referral_reward=State(); support_reply_admin=State(); finance_expense=State(); finance_adjustment=State(); renewal_days=State(); automation_hours=State(); automation_template=State(); staff_link_telegram=State(); brand_name=State(); brand_tagline=State(); brand_primary=State(); brand_secondary=State(); brand_public_url=State(); brand_logo=State(); rep_brand_name=State(); topup_gb=State(); topup_price=State(); catalog_order=State(); native_panel_map=State(); native_catalog_plan=State()
 def kb(rows): return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t,callback_data=d) for t,d in r] for r in rows])
 
+
+async def _verify_topup_target(cfg, account):
+ """Verify the existing account is reachable on its exact panel before checkout."""
+ native_link=await get_panel_account_link(cfg.database_path,int(account['id']))
+ if native_link:
+  _,account_panel,native_adapter=build_native_panel_adapter(
+   cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
+  try:
+   provider_user=await native_adapter.get_user(native_link['provider_user_id'])
+   from .panel_status import normalize_native_account_status
+   used_value=normalize_native_account_status(native_link['panel_type'],provider_user)['used_bytes']
+   if used_value is None:
+    raise ValueError('پنل Native مصرف را گزارش نکرد؛ افزایش حجم برای جلوگیری از محاسبه اشتباه متوقف شد.')
+  finally:
+   await account_panel.close()
+  return
+ if account['representative_id'] is not None:
+  from .representative_panel import panel_for_representative
+  account_panel=panel_for_representative(cfg,int(account['representative_id']))
+ else:
+  from .multi_vpnui import panel_client_for_account
+  account_panel=panel_client_for_account(cfg,account)
+ try:
+  if callable(getattr(account_panel,'get_client_record_by_identity',None)):
+   await account_panel.get_client_record_by_identity(
+    int(account['inbound_id']),account['panel_identity'])
+  else:
+   await account_panel.get_client_traffic(account['panel_identity'])
+ finally:
+  await account_panel.close()
+
+
 async def main():
  cfg=load_config(); await init_db(cfg.database_path,cfg.default_plans,{'vless':cfg.vless_inbound,'l2tp':cfg.l2tp_inbound}); await asyncio.to_thread(initialize_tenant_gateway_storage,cfg.database_path); box=SecretBox(cfg.encryption_key)
  main_bot=Bot(cfg.bot_token,default=DefaultBotProperties(parse_mode=ParseMode.HTML)); dp=Dispatcher(storage=MemoryStorage())
@@ -1099,8 +1131,9 @@ async def main():
     return await c.message.answer('افزایش حجم فقط برای اکانت‌های حجمی امکان‌پذیر است.')
    if int(account['expiry_ms'] or 0)<=int(__import__('time').time()*1000):
     return await c.message.answer('مهلت زمانی این اکانت به پایان رسیده است؛ برای استفاده مجدد باید تمدید انجام دهید.')
-   # Top-ups are allowed before quota exhaustion; the added quota extends the
-   # existing limit while preserving current traffic counters and expiry.
+   # Confirm the existing account and its exact provider connection are reachable.
+   # Remaining traffic does not prevent purchasing an additional quota.
+   await _verify_topup_target(cfg,account)
    price=await topup_price_per_gb(cfg.database_path,account['representative_id'])
    await state.update_data(topup_account_id=aid)
    await state.set_state(Flow.topup_gb)
@@ -1125,23 +1158,9 @@ async def main():
    if not pre: raise ValueError('اکانت فعال متعلق به شما پیدا نشد.')
    if int(pre['volume_gb'] or 0)<=0: raise ValueError('افزایش حجم فقط برای اکانت‌های حجمی امکان‌پذیر است.')
    if int(pre['expiry_ms'] or 0)<=int(__import__('time').time()*1000): raise ValueError('مهلت اکانت به پایان رسیده است؛ ابتدا باید تمدید شود.')
-   # Native providers still get a fresh read from the exact linked instance
-   # before checkout. This verifies account identity/availability, but does not
-   # require the customer's existing traffic quota to be exhausted.
-   native_link=await get_panel_account_link(cfg.database_path,int(pre['id']))
-   if native_link:
-    _,account_panel,native_adapter=build_native_panel_adapter(
-     cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
-    try:
-     provider_user=await native_adapter.get_user(native_link['provider_user_id'])
-     from .panel_status import normalize_native_account_status
-     used_value=normalize_native_account_status(native_link['panel_type'],provider_user)['used_bytes']
-     if used_value is None:
-      raise ValueError('پنل Native مصرف را گزارش نکرد؛ افزایش حجم برای جلوگیری از محاسبه اشتباه متوقف شد.')
-    finally:
-     await account_panel.close()
-   # The paid top-up adds to totalGB and preserves usage and expiry; remaining
-   # quota does not block a customer from purchasing additional traffic.
+   # Recheck the account's exact panel and provider identity before creating
+   # the payment order; do not require quota exhaustion.
+   await _verify_topup_target(cfg,pre)
    if pre['representative_id'] is None:
     card_check=await get_setting(cfg.database_path,'card_number',cfg.card_number)
     holder_check=await get_setting(cfg.database_path,'cardholder_name',cfg.cardholder_name)
