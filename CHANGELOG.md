@@ -1,3 +1,8 @@
+## [0.13.65] - 2026-12-31
+### Fixed
+- Import the panel-operation failure finalizer used by Node Agent renewal/top-up reconciliation.
+- Supply a complete account fixture to the limit-update regression test.
+
 ## [0.13.64] - 2026-12-31
 ### Fixed
 - Mark Node Agent renewal as a remote write before issuing the limit update, ensuring an uncertain response locks the paid order instead of releasing it for an unsafe retry.

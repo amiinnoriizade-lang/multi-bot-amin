@@ -11,7 +11,7 @@ import uuid
 import time
 
 from .node_registry import build_node_agent_client
-from .panel_accounts import begin_panel_operation
+from .panel_accounts import begin_panel_operation, finish_panel_operation
 from .security import SecretBox
 from .wireguard import generate_wireguard_keypair, render_wireguard_client_config
 from .service import add_months_ms, gb_bytes

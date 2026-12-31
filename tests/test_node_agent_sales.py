@@ -129,8 +129,9 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
                           "expires_at_ms":2000000000000}}
         with patch("app.node_agent_sales.build_node_agent_client",
                    return_value=({"node_id":"wg-eu"},fake)) as builder:
+            account=dict(self.account); account["username"]="wg-user"
             operation_id,verified,config_peer=await update_node_agent_account_limits(
-                self.cfg,7,self.account,link,order_id=88,operation_type="renewal",
+                self.cfg,7,account,link,order_id=88,operation_type="renewal",
                 quota_bytes=5*1024**3,expires_at_ms=2000000000000,reset_usage=True)
         self.assertGreater(operation_id,0)
         self.assertTrue(verified["enabled"])
