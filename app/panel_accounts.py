@@ -161,6 +161,12 @@ async def begin_panel_operation(
                     and "wg_public_key" in stored_request):
                 stored_request.pop("wg_private_key_enc", None)
                 stored_request.pop("wg_public_key", None)
+                # The Node Agent create flow journals the generated limits as
+                # well as the keypair. They are derived once and reused by the
+                # provisioning function; they are not part of the caller's
+                # original order identity used to look up this idempotency key.
+                stored_request.pop("wg_expires_at_ms", None)
+                stored_request.pop("wg_quota_bytes", None)
             if ((account_id is not None and row["account_id"] != int(account_id))
                 or row["order_id"] != (int(order_id) if order_id is not None else None)
                 or row["operation_type"] != operation_type

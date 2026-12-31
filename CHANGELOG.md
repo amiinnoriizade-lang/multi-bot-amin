@@ -1,3 +1,8 @@
+## [0.13.82] - 2026-12-31
+### Fixed
+- Allow a Node Agent create retry to match its original order identity after the provisioning journal has appended the one-time WireGuard expiry and quota, alongside the encrypted keypair.
+- Keep the persisted expiry/quota authoritative inside the provisioning adapter while allowing the order-level idempotency lookup to resume the same operation.
+
 ## [0.13.81] - 2026-12-31
 ### Reliability
 - Resume interrupted Node Agent renewal/top-up operations with the exact journaled expiry, quota and reset semantics instead of recalculating a changed renewal expiry on retry.
