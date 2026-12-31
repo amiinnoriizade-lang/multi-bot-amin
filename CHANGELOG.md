@@ -11,7 +11,7 @@
 - Installer validation for PasarGuard API keys checks group and user read access. Required write scopes must also be granted in PasarGuard for provisioning and lifecycle operations.
 
 ### Validation
-- Added mocked tests for Pasarguard API-key header behavior and encrypted native-registry storage. CI and full suite results are pending; real-panel staging is still required.
+- Added mocked tests for PasarGuard API-key header behavior, encrypted native-registry storage, and Remnawave Caddy gate header behavior. GitHub Actions run #797 passed: 516 unit tests, shell syntax and Python compilation. Real-panel staging is still required.
 
 ## [0.13.17] - 2026-12-31
 ### Fixed
