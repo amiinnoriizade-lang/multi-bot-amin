@@ -339,6 +339,8 @@ async def topup_panel_account(panel, account, gigabytes):
         current_total = int(client.get("totalGB") or 0)
         if current_total <= 0:
             raise VPNUIError("سقف حجم اکانت در Sanaei معتبر نیست؛ افزایش حجم متوقف شد.")
+        if current_total != gb_bytes(int(account["volume_gb"] or 0)):
+            raise VPNUIError("حجم ثبت‌شده در ربات با سقف واقعی Sanaei یکسان نیست؛ ابتدا مغایرت را بررسی کنید.")
         current_expiry = int(client.get("expiryTime") or 0)
         new_total = current_total + gb_bytes(gigabytes)
         if new_total <= current_total:
