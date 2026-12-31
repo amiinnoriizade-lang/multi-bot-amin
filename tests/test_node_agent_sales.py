@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from app.db import connect
 from app.panel_accounts import ensure_panel_account_schema
-from app.node_agent_sales import delete_node_agent_account
+from app.node_agent_sales import delete_node_agent_account, provision_node_agent_order
 
 
 class FakeNodeClient:

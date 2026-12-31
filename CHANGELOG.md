@@ -1,3 +1,7 @@
+## [0.13.59] - 2026-12-31
+### Fixed
+- Import the Node Agent paid-order provisioner in its dedicated sales lifecycle regression test module.
+
 ## [0.13.58] - 2026-12-31
 ### Fixed
 - Correct indentation in Telegram catalog routing for Node Agent WireGuard plans so the standard VPN-UI fallback remains nested under its native-route branch.
