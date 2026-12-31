@@ -52,7 +52,8 @@ For every selected panel, the installer separately asks whether the service is a
 Authentication is driver-specific:
 - VPN-UI uses its username/password session login at `/login`.
 - Sanaei uses its API Token in `Authorization: Bearer`; the primary token is encrypted in `.env`, and additional connection tokens are encrypted in the panel registry.
-- 3X-UI and Alireza X-UI use their username/password session login and X-UI API compatibility checks.
+- 3X-UI supports the documented scoped Bearer API token (Settings → Security → API Token) or username/password session login; the installer verifies Inbound read access in either mode.
+- Alireza X-UI uses its documented username/password session login and X-UI API compatibility checks; do not assume Sanaei/3X-UI Bearer token support.
 - PasarGuard supports a native admin API key in `X-Api-Key` (created in **Admin → API Keys**) or username/password at `/api/admin/token`. API-key permissions must cover the required resource actions (users: read/create/update/delete; groups: read) and the applicable scope must include the target users. PasarGuard documents custom resource permissions and Own/All scopes; choose the narrowest role/scope that still covers the bot's managed users. The installer verifies read access to groups and users; write permissions must be granted in the panel. API keys are encrypted at rest.
 - Marzban uses admin username/password at `/api/admin/token` (OAuth2 password form) and `Authorization: Bearer <access_token>`. The client obtains a new access token after HTTP 401; no static API-key authentication mode is implemented by this driver.
 - Marzneshin uses admin username/password at `/api/admins/token` (OAuth2 password form) and `Authorization: Bearer <access_token>`. The client obtains a new access token after HTTP 401; no static API-key authentication mode is implemented by this driver.
