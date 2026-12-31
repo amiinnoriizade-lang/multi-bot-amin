@@ -309,6 +309,31 @@ class TestRemnawaveNativeRegistry(unittest.TestCase):
                 self.assertIsInstance(adapter, RemnawaveSalesAdapter)
             finally:
                 asyncio.run(client.close())
+ 
+    def test_native_registry_encrypts_and_routes_remnawave_api_token(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = str(Path(tmp) / "panels.sqlite")
+            key = Fernet.generate_key().decode()
+            save_native_panel_instance(
+                db, key, instance_id="remna-token", name="Remnawave token",
+                panel_type="remnawave", base_url="https://rw.example",
+                auth_mode="api_key", api_key="rw_secret_token", caddy_auth_key="caddy-secret",
+                plan_map=load_remnawave_plan_map(PLAN),
+            )
+            from app.native_panels import get_native_panel_instance, list_native_panel_instances
+            listed = list_native_panel_instances(db)
+            self.assertEqual(listed[0]["auth_mode"], "api_key")
+            self.assertNotIn("rw_secret_token", str(listed))
+            instance = get_native_panel_instance(db, key, "remna-token", include_secret=True)
+            self.assertEqual(instance["api_key"], "rw_secret_token")
+            self.assertEqual(instance["password"], "")
+            _instance, client, adapter = build_native_panel_adapter(db, key, "remna-token")
+            try:
+                self.assertEqual(client.api_token, "rw_secret_token")
+                self.assertEqual(client.caddy_auth_key, "caddy-secret")
+                self.assertIsInstance(adapter, RemnawaveSalesAdapter)
+            finally:
+                asyncio.run(client.close())
 
 
 if __name__ == "__main__":
