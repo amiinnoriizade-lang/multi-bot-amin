@@ -35,7 +35,7 @@ Native account ownership is stored against the exact provider instance; provisio
 
 S-UI, Hiddify Manager, Rebecca, WGDashboard, MikroTik RouterOS and IBSng are not implemented and are not offered as working drivers.
 
-See [Multi-panel architecture](docs/MULTI_PANEL.md) for routing rules and provider-specific limitations.
+See [Multi-panel architecture](docs/MULTI_PANEL.md) for routing rules and provider-specific limitations, and [panel Telegram integration + feature parity](docs/PANEL_TELEGRAM_AND_FEATURE_PARITY.md) for the upstream Telegram/API findings, single-bot architecture and known feature gaps.
 
 ## Multi-panel installation
 
@@ -54,9 +54,9 @@ The installer supports:
 
 The local/remote choice configures the endpoint only. The panel software must already be installed and reachable at that endpoint; Multi-Bot does not currently provision third-party panel software as part of its own installation. The initial X-UI-compatible connection remains the legacy default; additional X-UI-compatible connections are independently registered in the panel registry.
 
-The installer then configures the Telegram bot and systemd service and invokes the web-admin installer. The web installer accepts administrator usernames/passwords without an artificial length limit; blank values are generated securely. Protect the terminal output containing the generated login details.
+The installer asks once for the Multi-Bot BotFather token and administrator Telegram IDs. Individual panels may have their own built-in Telegram bots, but those are separate optional panel features; they are not the API credentials for Multi-Bot and are not required when Multi-Bot is the central customer/admin bot. The installer then configures the Multi-Bot Telegram bot and systemd service and invokes the web-admin installer. The web installer accepts administrator usernames/passwords without an artificial length limit; blank values are generated securely. Protect the terminal output containing the generated login details.
 
-## Native-only limitations
+## Telegram architecture\n\nMulti-Bot uses one Telegram bot token for the whole installation. Each panel connection uses its own HTTP API credentials (for example Sanaei Bearer API token, PasarGuard API key, or the documented username/password-to-access-token flow for Marzban and Marzneshin). Do not paste a panel's built-in Telegram bot token into a panel API-token field. See [the full panel-by-panel Telegram/API matrix](docs/PANEL_TELEGRAM_AND_FEATURE_PARITY.md).\n\n## Native-only limitations
 
 Native-only mode hides X-UI-only menu actions and fails closed when an operation requires an X-UI endpoint. Full backup/restore also works without an X-UI endpoint: the archive preserves the SQLite Native-instance registry, encrypted credentials and account ownership links, while skipping X-UI Inbound export/import. Mixed installations still require a configured, empty destination X-UI panel when the archive contains Inbounds. Native-only sales, account lifecycle, representative workflows and upgrades still require the release-gate audit described in the architecture guide. Native provider staging is also required before production use.
 
