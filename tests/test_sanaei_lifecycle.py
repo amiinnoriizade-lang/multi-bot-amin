@@ -24,16 +24,16 @@ class FakeSanaeiClient(SanaeiClient):
             return {"success": True, "obj": [{
                 **self.client, "inboundIds": list(self.inbound_ids)
             }]}
-        if method == "GET" and path == "/panel/api/clients/get/buyer@example.invalid":
+        if method == "GET" and path == "/panel/api/clients/get/buyer%40example.invalid":
             return {"success": True, "obj": {
                 "client": dict(self.client), "inboundIds": list(self.inbound_ids)
             }}
-        if method == "GET" and path == "/panel/api/clients/traffic/buyer@example.invalid":
+        if method == "GET" and path == "/panel/api/clients/traffic/buyer%40example.invalid":
             return {"success": True, "obj": dict(self.traffic)}
         if method == "POST" and path == "/panel/api/clients/update/buyer@example.invalid":
             self.client.update(kwargs.get("json") or {})
             return {"success": True}
-        if method == "POST" and path == "/panel/api/clients/resetTraffic/buyer@example.invalid":
+        if method == "POST" and path == "/panel/api/clients/resetTraffic/buyer%40example.invalid":
             self.traffic.update({"up": 0, "down": 0, "total": 0})
             return {"success": True}
         raise AssertionError(f"Unexpected Sanaei API call: {method} {path}")
