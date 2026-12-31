@@ -58,6 +58,13 @@ class TestTelegramNativePanelMenu(unittest.TestCase):
         self.assertIn("INSERT INTO accounts(telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,volume_gb,expiry_ms,status,order_id,panel_id)", source)
         self.assertIn("existing_usernames_for_route", source)
 
+    def test_pasarguard_telegram_connection_test_checks_read_permissions(self):
+        source = Path("app/main.py").read_text(encoding="utf-8")
+        self.assertIn("if row['panel_type']=='pasarguard':", source)
+        self.assertIn("result=await client.verify_compatibility()", source)
+        self.assertIn("result['groups']", source)
+        self.assertIn("result['users']", source)
+
     def test_native_panel_callback_handler_exists(self):
         source = Path("app/main.py").read_text(encoding="utf-8")
         self.assertIn("if action=='nativepanels':", source)
