@@ -98,10 +98,22 @@ async def _approve_order_async(order_id):
             raise ValueError("سفارش پیدا نشد.")
         native_instance_id = None
         native_panel_type = None
+        node_agent_instance_id = None
         if not order["renewal_account_id"]:
-            from .native_panels import resolve_catalog_native_plan
-            native_route = resolve_catalog_native_plan(
-                cfg.database_path, cfg.encryption_key, order)
+            if str(order.get("native_plan_code") or "") == "__node_agent_wireguard__":
+                node_agent_instance_id = str(order.get("native_panel_instance_id") or "").strip()
+                from .node_registry import get_node_agent
+                node = get_node_agent(cfg.database_path, cfg.encryption_key, node_agent_instance_id)
+                if "wireguard" not in {str(x).lower() for x in node.get("protocols", [])}:
+                    raise ValueError("Selected Node Agent is not registered for WireGuard.")
+                if str(order["protocol"]).lower() not in {"wg-c", "wireguard"}:
+                    raise ValueError("Node Agent plan protocol must be WireGuard.")
+                if order["representative_id"] is not None:
+                    raise ValueError("Node Agent sales are not yet assigned to representative-owned nodes.")
+            else:
+                from .native_panels import resolve_catalog_native_plan
+                native_route = resolve_catalog_native_plan(
+                    cfg.database_path, cfg.encryption_key, order)
             _reject_duplicate_legacy_native_mapping(order, cfg, pg_adapter, native_route)
             if native_route is not None:
                 native_instance_id = native_route["instance_id"]
@@ -163,7 +175,7 @@ async def _approve_order_async(order_id):
                               source_account["representative_id"] is None and
                               source_account["panel_id"] is None else source_account["panel_id"])
         else:
-            if native_instance_id or legacy_pasarguard_route or order["representative_id"] is not None:
+            if native_instance_id or node_agent_instance_id or legacy_pasarguard_route or order["representative_id"] is not None:
                 order_panel_id = None
             else:
                 from .multi_vpnui import panel_client
@@ -178,7 +190,7 @@ async def _approve_order_async(order_id):
                     panel = panel_client(cfg, panel_id=order_panel_id)
             # Persist the exact source identity, including 0 for the legacy default.
             # This prevents future registry changes from silently rerouting old accounts.
-            if (not native_instance_id and not legacy_pasarguard_route
+            if (not native_instance_id and not node_agent_instance_id and not legacy_pasarguard_route
                     and order["representative_id"] is None and order["panel_id"] is None):
                 async with connect(cfg.database_path) as db:
                     await db.execute(
@@ -329,7 +341,28 @@ async def _approve_order_async(order_id):
                     transport = existing["transport"]
                     username = existing["username"]
             else:
-                if native_instance_id or legacy_pasarguard_route:
+                if node_agent_instance_id:
+                    op, created = await begin_panel_operation(
+                        cfg.database_path, order_id=int(order_id), operation_type="create",
+                        idempotency_key=f"order:{order_id}:create",
+                        request={"panel_type":"node_agent","panel_instance_id":node_agent_instance_id,
+                                 "protocol":"wg-c","username":str(order["username"]),
+                                 "volume_gb":int(order["volume_gb"]),"months":int(order["months"])})
+                    if not created:
+                        raise RuntimeError("برای این سفارش عملیات ساخت قبلی ثبت شده است؛ ابتدا نتیجه نود را تطبیق دهید.")
+                    native_operation_id = int(op["id"])
+                    write_started = True
+                    from .node_agent_sales import provision_node_agent_order
+                    made = await provision_node_agent_order(cfg, order, native_operation_id)
+                    connection = ""
+                    delivery_note = f"\nحجم: {int(order['volume_gb'])} GB · مدت: {int(order['months'])} ماه"
+                    credential = made["credential"]
+                    transport = "udp"
+                    username = order["username"]
+                    inbound = None
+                    filename = made["filename"]
+                    file_content = made["file_content"]
+                elif native_instance_id or legacy_pasarguard_route:
                     if pg_adapter is None:
                         raise RuntimeError("PasarGuard adapter is not configured.")
                     # Local representative plan IDs differ from provider mapping keys.
