@@ -134,9 +134,21 @@ class SanaeiClient(XUICompatibleClient):
         email = str(client.get("email") or "").strip()
         if not email:
             raise VPNUIError("برای ویرایش کلاینت Sanaei، email لازم است.")
+        # Sanaei's independent GET API serializes client.id as a JSON
+        # number, while the update endpoint's Go clientPayloadWithHwid
+        # contract requires id to be a string. Normalize only this field;
+        # preserve every other server-owned field and counter unchanged.
+        payload = dict(client)
+        client_id = payload.get("id")
+        if isinstance(client_id, bool):
+            raise VPNUIError("شناسه کلاینت Sanaei نامعتبر است.")
+        if isinstance(client_id, int):
+            payload["id"] = str(client_id)
+        elif client_id is not None and not isinstance(client_id, str):
+            raise VPNUIError("نوع شناسه کلاینت Sanaei برای ویرایش پشتیبانی نمی‌شود.")
         result = await self.request(
             "POST", f"/panel/api/clients/update/{quote(email, safe='')}",
-            json=client,
+            json=payload,
         )
         if not isinstance(result, dict) or result.get("success") is False:
             raise VPNUIError("Sanaei ویرایش کلاینت را تأیید نکرد.")
