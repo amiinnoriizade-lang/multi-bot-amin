@@ -90,7 +90,10 @@ class TestTelegramNativePanelMenu(unittest.TestCase):
     def test_representative_native_renewal_uses_native_instance_before_xui_catalog(self):
         source = Path("app/main.py").read_text(encoding="utf-8")
         handler = source.split("@dp.callback_query(F.data.startswith('renew:'))", 1)[1].split("@dp.callback_query(F.data.startswith('renewplan:'))", 1)[0]
-        self.assertLess(handler.index("if native_link:"), handler.index("elif a['representative_id'] is not None:"))
+        self.assertLess(handler.index("if native_link and a['representative_id'] is not None:"), handler.index("elif native_link:"))
+        self.assertLess(handler.index("elif native_link:"), handler.index("elif a['representative_id'] is not None:"))
+        self.assertIn("p.get('native_panel_instance_id')", handler)
+        self.assertIn("renewrepplan:{aid}:{p['id']}", handler)
         self.assertIn("route['instance_id']==native_link['panel_instance_id']", handler)
         self.assertIn("renewplan:{aid}:{p['code']}", handler)
 
