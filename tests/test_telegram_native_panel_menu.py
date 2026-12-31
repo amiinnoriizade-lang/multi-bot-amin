@@ -78,14 +78,18 @@ class TestTelegramNativePanelMenu(unittest.TestCase):
         self.assertIn('await client.request("GET", "/api/users")', source)
         self.assertIn("دسترسی خواندن API کاربران نیز تأیید شد", source)
 
-    def test_customer_native_topup_rechecks_usage_on_exact_provider_instance(self):
+    def test_customer_topup_preflights_exact_provider_without_exhaustion_gate(self):
         source = Path("app/main.py").read_text(encoding="utf-8")
+        helper = source.split("async def _verify_topup_target", 1)[1].split("async def main", 1)[0]
         handler = source.split("@dp.message(Flow.topup_gb)", 1)[1].split("@dp.message(Flow.topup_price)", 1)[0]
-        self.assertIn("get_panel_account_link(cfg.database_path,int(pre['id']))", handler)
-        self.assertIn("build_native_panel_adapter(", handler)
-        self.assertIn("native_adapter.get_user(native_link['provider_user_id'])", handler)
-        self.assertIn("normalize_native_account_status(native_link['panel_type'],provider_user)", handler)
-        self.assertIn("پنل Native مصرف را گزارش نکرد", handler)
+        self.assertIn("get_panel_account_link(cfg.database_path,int(account['id']))", helper)
+        self.assertIn("build_native_panel_adapter(", helper)
+        self.assertIn("native_adapter.get_user(native_link['provider_user_id'])", helper)
+        self.assertIn("normalize_native_account_status(native_link['panel_type'],provider_user)", helper)
+        self.assertIn("پنل Native مصرف را گزارش نکرد", helper)
+        self.assertIn("get_client_record_by_identity", helper)
+        self.assertIn("await _verify_topup_target(cfg,pre)", handler)
+        self.assertNotIn("حجم اکانت هنوز تمام نشده", handler)
 
     def test_representative_native_renewal_uses_native_instance_before_xui_catalog(self):
         source = Path("app/main.py").read_text(encoding="utf-8")
