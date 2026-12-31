@@ -2,6 +2,12 @@
 
 Multi-Bot is a standalone fork of the AminUI sales-bot foundation. The existing sales, Telegram, web-admin, representative, payment, accounting, backup and database modules are retained. The panel boundary is being separated behind `app.panels`.
 
+## Sanaei API Token authentication (0.13.15)
+
+The primary/default Sanaei connection and additional Sanaei connections in the X-UI connection registry can authenticate with an API Token using `Authorization: Bearer <token>`. The installer prompts for a token for each selected Sanaei connection; the web admin form accepts a token when registering an additional Sanaei connection. Tokens are encrypted with the application's Fernet key before storage (the default token is stored as `PANEL_API_TOKEN_ENC`; registry tokens are stored in the encrypted `api_token_enc` column). Raw tokens are never returned by the registry listing or rendered back into the web UI.
+
+For Sanaei, either a Bearer token or the legacy username/password session login can be used. Other X-UI-compatible panel types continue to require username/password. Representative reseller logins remain separate identities and must use the representative's own credentials; a manager API token is never substituted for a reseller login. Existing registry rows are migrated additively and retain their prior username/password credentials.
+
 ## Drivers enabled in this release
 
 | Panel | Driver status | Notes |
