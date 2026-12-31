@@ -52,6 +52,30 @@ class TestConfig(unittest.TestCase):
                     os.environ[key] = value
 
 
+    def test_sanaei_token_is_rejected_for_other_xui_panel_types(self):
+        key = Fernet.generate_key()
+        values = {
+            "BOT_TOKEN": "123456:TEST_TOKEN",
+            "ADMIN_IDS": "123456789",
+            "PANEL_TYPE": "3x_ui",
+            "PANEL_BASE_URL": "https://xui.example.com",
+            "PANEL_USERNAME": "",
+            "PANEL_PASSWORD": "",
+            "PANEL_API_TOKEN_ENC": Fernet(key).encrypt(b"wrong-panel-token").decode(),
+            "APP_ENCRYPTION_KEY": key.decode(),
+        }
+        old = {name: os.environ.get(name) for name in values}
+        try:
+            os.environ.update(values)
+            with self.assertRaisesRegex(RuntimeError, "فقط برای اتصال Sanaei"):
+                load_config()
+        finally:
+            for name, value in old.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
     def test_sanaei_accepts_encrypted_bearer_token_without_password(self):
         from cryptography.fernet import Fernet
         key = Fernet.generate_key()
