@@ -46,11 +46,23 @@ class NodeAgentClient:
             follow_redirects=False,
         )
 
+    def _verify_response_certificate(self, response: httpx.Response) -> None:
+        """Pin the certificate actually presented by the TLS peer, not just the local CA file."""
+        try:
+            stream = response.extensions["network_stream"]
+            ssl_object = stream.get_extra_info("ssl_object")
+            peer_der = ssl_object.getpeercert(binary_form=True)
+        except Exception as exc:
+            raise NodeAgentError("Could not verify the Node Agent TLS peer certificate.") from exc
+        if not peer_der or not hashlib.sha256(peer_der).hexdigest() == self.fingerprint:
+            raise NodeAgentError("Node Agent TLS certificate fingerprint mismatch.")
+
     async def _request(self, method: str, path: str, *, json: dict[str, Any] | None = None):
         try:
             response = await self._http.request(method, path, json=json)
         except httpx.HTTPError as exc:
             raise NodeAgentError("Node Agent transport/TLS request failed.") from exc
+        self._verify_response_certificate(response)
         if response.status_code >= 400:
             try:
                 detail = response.json().get("error", "request rejected")

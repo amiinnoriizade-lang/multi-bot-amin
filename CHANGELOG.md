@@ -1,3 +1,9 @@
+## [0.13.37] - 2026-12-31
+### Security
+- Verify the SHA-256 fingerprint of the actual TLS peer certificate on every Node Agent response, in addition to normal certificate validation.
+- Add a hardened systemd unit template using a dedicated service account and only CAP_NET_ADMIN for WireGuard operations.
+- Add generated-certificate tests for valid peer pinning, mismatch rejection, missing TLS peer data and HTTPS/token validation.
+
 ## [0.13.36] - 2026-12-31
 ### Added
 - Introduce an independently implemented Linux Node Agent service with mandatory TLS, bearer authentication, source-CIDR allowlisting, bounded JSON requests, and a fixed operation surface.

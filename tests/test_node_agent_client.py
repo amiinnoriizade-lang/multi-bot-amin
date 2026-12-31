@@ -1,36 +1,94 @@
+import hashlib
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import patch
 
-from app.node_agent import NodeAgentClient
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
+
+from app.node_agent import NodeAgentClient, NodeAgentError
 
 
-class NodeAgentClientValidationTests(unittest.TestCase):
+class FakeSSLObject:
+    def __init__(self, certificate):
+        self.certificate = certificate
+
+    def getpeercert(self, binary_form=False):
+        return self.certificate if binary_form else {}
+
+
+class FakeNetworkStream:
+    def __init__(self, certificate):
+        self.ssl_object = FakeSSLObject(certificate)
+
+    def get_extra_info(self, name):
+        return self.ssl_object if name == "ssl_object" else None
+
+
+class FakeResponse:
+    def __init__(self, certificate):
+        self.extensions = {"network_stream": FakeNetworkStream(certificate)}
+
+
+class NodeAgentClientPinTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.cert = Path(self.tmp.name) / "cert.pem"
-        self.cert.write_text(
-            "-----BEGIN CERTIFICATE-----\n"
-            "MIIBszCCAVmgAwIBAgIUJ2JqQXo3a0d4cW5hR2Zha2VDZXJ0aWZpY2F0ZTAKBggqhkjOPQQDAjASMRAwDgYDVQQDDAd0ZXN0LWNhMB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEwMTAwMDAwMFowEjEQMA4GA1UEAwwHdGVzdC1jYTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABKQ0f0bJ7nY7VY9t8x4K7mQj7V2gQ7J0v7mG2s9p8k1v2m3n4b5c6d7e8f9g0h1i2j3k4l5m6n7o8p9q0r1s2jUzBRMB0GA1UdDgQWBBQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAfBgNVHSMEGDAWgBQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNIADBFAiEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACIBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==\n"
-            "-----END CERTIFICATE-----\n"
+        self.cert_path = Path(self.tmp.name) / "node-cert.pem"
+        self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "node-agent.test")])
+        self.cert = (
+            x509.CertificateBuilder()
+            .subject_name(name).issuer_name(name).public_key(self.key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(datetime.now(timezone.utc) - timedelta(minutes=1))
+            .not_valid_after(datetime.now(timezone.utc) + timedelta(days=30))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName("node-agent.test")]), critical=False)
+            .sign(self.key, hashes.SHA256())
         )
+        self.der = self.cert.public_bytes(serialization.Encoding.DER)
+        self.cert_path.write_bytes(self.cert.public_bytes(serialization.Encoding.PEM))
+        self.fingerprint = hashlib.sha256(self.der).hexdigest()
 
     def tearDown(self):
         self.tmp.cleanup()
 
+    def make_client(self, url="https://node-agent.test", fingerprint=None):
+        return NodeAgentClient(url, "t" * 40, ca_cert=str(self.cert_path),
+                               certificate_sha256=fingerprint or self.fingerprint)
+
     def test_requires_https_and_long_token(self):
         with self.assertRaises(ValueError):
-            NodeAgentClient("http://node.example", "x" * 40,
-                            ca_cert=str(self.cert), certificate_sha256="0" * 64)
+            NodeAgentClient("http://node-agent.test", "t" * 40,
+                            ca_cert=str(self.cert_path), certificate_sha256=self.fingerprint)
         with self.assertRaises(ValueError):
-            NodeAgentClient("https://node.example", "short",
-                            ca_cert=str(self.cert), certificate_sha256="0" * 64)
+            NodeAgentClient("https://node-agent.test", "short",
+                            ca_cert=str(self.cert_path), certificate_sha256=self.fingerprint)
 
-    def test_rejects_malformed_fingerprint(self):
+    def test_rejects_mismatched_configured_fingerprint(self):
         with self.assertRaises(ValueError):
-            NodeAgentClient("https://node.example", "x" * 40,
-                            ca_cert=str(self.cert), certificate_sha256="not-a-fingerprint")
+            self.make_client(fingerprint="0" * 64)
+
+    def test_pins_actual_peer_certificate(self):
+        client = self.make_client()
+        try:
+            client._verify_response_certificate(FakeResponse(self.der))
+            with self.assertRaises(NodeAgentError):
+                client._verify_response_certificate(FakeResponse(b"other certificate"))
+        finally:
+            import asyncio
+            asyncio.run(client.close())
+
+    def test_fails_closed_when_transport_has_no_tls_peer(self):
+        client = self.make_client()
+        try:
+            with self.assertRaises(NodeAgentError):
+                client._verify_response_certificate(FakeResponse(b""))
+        finally:
+            import asyncio
+            asyncio.run(client.close())
 
 
 if __name__ == "__main__":

@@ -16,6 +16,9 @@ node operation: WireGuard peer create/list/delete.
   be internet-facing, enforce the same source restriction in the host firewall.
 - Store the token in a root-readable environment file (mode 0600), not in shell
   history or source control. Use a dedicated TLS certificate and protect its key.
+- The Multi-Bot client validates the certificate chain against the supplied PEM
+  certificate and pins the SHA-256 fingerprint of the actual TLS peer certificate
+  on every response. Supply the exact node certificate and its SHA-256 fingerprint.
 
 ## WireGuard prerequisites
 
@@ -65,3 +68,12 @@ unavailable. The capability endpoint reports OpenVPN and SSH as unavailable;
 Multi-Bot must not advertise these as active until their independent drivers and
 tests exist. This release is a first node-agent vertical slice, not completion
 of every ShopVPN capability.
+
+## systemd hardening template
+
+A unit template is provided at `deploy/multi-bot-node-agent.service`. Review
+its paths and WireGuard interface before installation. It runs under a dedicated
+unprivileged account and grants only `CAP_NET_ADMIN` for the required WireGuard
+operations. Create the account, directories, environment file and certificate
+permissions explicitly; do not enable the service until the interface, source
+CIDR, TLS files and firewall policy have been verified.
