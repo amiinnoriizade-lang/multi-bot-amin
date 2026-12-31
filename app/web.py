@@ -48,7 +48,9 @@ app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Lax",SES
 @app.after_request
 def _disable_html_cache(response):
  if response.mimetype=="text/html":
-  response.headers["Cache-Control"]="no-store, no-cache, must-revalidate, max-age=0"
+  cache_control=response.headers.get("Cache-Control","").lower()
+  if "no-store" not in cache_control:
+   response.headers["Cache-Control"]="no-store, no-cache, must-revalidate, max-age=0"
   response.headers["Pragma"]="no-cache"
   response.headers["Expires"]="0"
  return response
