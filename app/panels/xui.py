@@ -35,6 +35,72 @@ class SanaeiClient(XUICompatibleClient):
             raise VPNUIError("ساختار پاسخ کلاینت Sanaei نامعتبر است.")
         return client, inbound_ids
 
+    async def _find_client_email(self, identity):
+        """Resolve a legacy UUID/password identity to the independent Clients API email."""
+        data = await self.request("GET", "/panel/api/clients/list")
+        rows = data.get("obj") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise VPNUIError("فهرست کلاینت‌های مستقل Sanaei معتبر نیست.")
+        needle = str(identity)
+        matches = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            client = row.get("client") if isinstance(row.get("client"), dict) else row
+            values = {
+                str(client.get(key) or "")
+                for key in ("id", "uuid", "email", "password", "auth")
+            }
+            if needle in values:
+                email = str(client.get("email") or row.get("email") or "").strip()
+                if email:
+                    matches.append(email)
+        if len(set(matches)) != 1:
+            raise VPNUIError(
+                "هویت اکانت در Sanaei پیدا نشد یا یکتا نیست؛ عملیات متوقف شد."
+            )
+        return matches[0]
+
+    async def get_client_record_by_identity(self, inbound_id, identity):
+        """Read a client through the Sanaei Clients API and verify its inbound link."""
+        email = await self._find_client_email(identity)
+        client, inbound_ids = await self._get_client_record(email)
+        if int(inbound_id) not in {int(value) for value in inbound_ids}:
+            raise VPNUIError("اکانت Sanaei به Inbound ثبت‌شده متصل نیست؛ عملیات متوقف شد.")
+        values = {
+            str(client.get(key) or "")
+            for key in ("id", "uuid", "email", "password", "auth")
+        }
+        if str(identity) not in values:
+            raise VPNUIError("هویت اکانت خوانده‌شده از Sanaei با حساب ذخیره‌شده مطابقت ندارد.")
+        return client, inbound_ids
+
+    async def get_client_traffic(self, identity):
+        """Read independent Sanaei traffic counters using the client's unique email."""
+        from urllib.parse import quote
+        email = await self._find_client_email(identity)
+        data = await self.request(
+            "GET", f"/panel/api/clients/traffic/{quote(email, safe='')}"
+        )
+        obj = data.get("obj") if isinstance(data, dict) else None
+        if not isinstance(obj, dict):
+            raise VPNUIError("ساختار آمار مصرف کلاینت Sanaei نامعتبر است.")
+        for field in ("up", "down"):
+            value = obj.get(field)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+                raise VPNUIError("شمارنده مصرف Sanaei نامعتبر است؛ عملیات متوقف شد.")
+        return obj
+
+    async def reset_client_traffic(self, email):
+        """Reset usage only for a renewal; top-ups must never call this endpoint."""
+        from urllib.parse import quote
+        result = await self.request(
+            "POST", f"/panel/api/clients/resetTraffic/{quote(str(email), safe='')}"
+        )
+        if not isinstance(result, dict) or result.get("success") is False:
+            raise VPNUIError("Sanaei صفرشدن مصرف اکانت را تأیید نکرد.")
+        return result
+
     async def add_client(self, inbound_id, client):
         if self.dry_run:
             return {"success": True, "dry_run": True, "msg": "No API write sent (DRY_RUN)."}
@@ -72,9 +138,14 @@ class SanaeiClient(XUICompatibleClient):
             "POST", f"/panel/api/clients/update/{quote(email, safe='')}",
             json=client,
         )
+        if not isinstance(result, dict) or result.get("success") is False:
+            raise VPNUIError("Sanaei ویرایش کلاینت را تأیید نکرد.")
         saved, inbound_ids = await self._get_client_record(email)
         if int(inbound_id) not in {int(x) for x in inbound_ids}:
             raise VPNUIError("پس از ویرایش، اتصال کلاینت Sanaei به Inbound تأیید نشد.")
+        for field in ("totalGB", "expiryTime", "enable"):
+            if field in client and saved.get(field) != client.get(field):
+                raise VPNUIError(f"مقدار {field} پس از ویرایش در Sanaei تأیید نشد.")
         return result
 
     async def delete_client(self, inbound_id, identity):
