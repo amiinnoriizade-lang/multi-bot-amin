@@ -1002,7 +1002,7 @@ async def main():
    exp='بدون انقضا' if not a['expiry_ms'] else __import__('datetime').datetime.fromtimestamp(a['expiry_ms']/1000).strftime('%Y-%m-%d %H:%M')
    usage='\\nمصرف: نامشخص'
    provider_state=''
-   topup_eligible=False
+   topup_eligible=(a['status']=='active' and int(a['volume_gb'] or 0)>0 and int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000))
    native_link=await get_panel_account_link(cfg.database_path,int(a['id']))
    if native_link:
     pg_client=None
@@ -1019,7 +1019,6 @@ async def main():
       if quota not in (None,0):
        left=max(0,quota-used)
        usage+=f" از {quota/1024**3:.2f} GB | باقی‌مانده: {left/1024**3:.2f} GB"
-       topup_eligible=(int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000) and used>=quota)
     except Exception as e:
      provider_state='\nوضعیت واقعی پنل: نامشخص'
      logging.warning('Native panel traffic lookup failed for account %s: %s',a['id'],e)
@@ -1039,7 +1038,6 @@ async def main():
      up=int(tr.get('up') or 0); down=int(tr.get('down') or 0)
      used=up+down
      usage=f"\nمصرف: {used/1024**3:.2f} GB"
-     topup_eligible=(int(a['volume_gb'] or 0)>0 and int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000) and used>=int(a['volume_gb'])*1024**3)
      if a['volume_gb']:
       left=max(0,int(a['volume_gb'])*1024**3-used)
       usage+=f" از {volume_display_label(a['volume_gb'])} | باقی‌مانده: {left/1024**3:.2f} GB"
