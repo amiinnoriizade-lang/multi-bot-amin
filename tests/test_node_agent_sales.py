@@ -66,7 +66,9 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
         import base64
         from cryptography.fernet import Fernet
         self.cfg.encryption_key = Fernet.generate_key().decode()
-        public = base64.b64encode(b"p" * 32).decode()
+        from app.wireguard import wireguard_public_key
+        private_key = base64.b64encode(b"k" * 32).decode()
+        public = wireguard_public_key(private_key)
         server_key = base64.b64encode(b"s" * 32).decode()
         peer = {"peer_id":"peer-new","public_key":public,"address":"10.8.0.2/32",
                 "endpoint":"vpn.example.test:51820","server_public_key":server_key,
@@ -85,7 +87,7 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
                      "username":"wg-user","volume_gb":5,"months":1})
         with patch("app.node_agent_sales.build_node_agent_client",return_value=({"node_id":"wg-eu"},fake)) as builder:
             with patch("app.node_agent_sales.add_months_ms",return_value=peer["expires_at_ms"]):
-                with patch("app.node_agent_sales.generate_wireguard_keypair",return_value=(base64.b64encode(b"k"*32).decode(),public)):
+                with patch("app.node_agent_sales.generate_wireguard_keypair",return_value=(private_key,public)):
                     with patch("app.node_agent_sales.finish_order") as finish:
                         result=await provision_node_agent_order(self.cfg,order,operation["id"])
         builder.assert_called_once_with(self.path,self.cfg.encryption_key,"wg-eu")
@@ -105,8 +107,8 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
                 "SELECT request_json FROM panel_operations WHERE id=?",(operation["id"],)
             )).fetchone()
         journal_data=__import__("json").loads(journal["request_json"])
-        self.assertNotIn(private_key if "private_key" in locals() else "PRIVATE",journal_data.values())
-        self.assertTrue(journal_data.get("wg_private_key_enc"))
+        self.assertNotEqual(journal_data.get("wg_private_key_enc"),private_key)
+        self.assertEqual(SecretBox(self.cfg.encryption_key).dec(journal_data["wg_private_key_enc"]),private_key)
         self.assertEqual(journal_data.get("wg_public_key"),public)
         self.assertTrue(fake.closed)
 

@@ -1,3 +1,7 @@
+## [0.13.71] - 2026-12-31
+### Tests
+- Correct the encrypted-key retry regression fixture to use a cryptographically matching X25519 private/public keypair and assert that the journal stores only the encrypted private key.
+
 ## [0.13.70] - 2026-12-31
 ### Security and reliability
 - Encrypt and persist the panel-generated WireGuard private key in the create-operation journal before contacting a Node Agent.
