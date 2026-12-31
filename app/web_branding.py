@@ -44,14 +44,14 @@ def branding_page():
         if logo else '<div class="empty">لوگویی ثبت نشده است.</div>'
     )
     body = (
-        '<section class="glass panel"><h3>هویت بصری فروشگاه</h3>'
-        '<p class="muted">نام و رنگ‌ها در وب‌پنل و عنوان‌های نمایشی استفاده می‌شوند. '
+        '<section class="glass panel"><h3>هویت بصری Multi-Bot</h3>'
+        '<p class="muted">نام و رنگ‌ها در وب‌پنل و عنوان‌های نمایشی Multi-Bot استفاده می‌شوند. '
         'لوگو فقط به‌صورت PNG، JPEG یا WebP و حداکثر ۲۵۰ کیلوبایت پذیرفته می‌شود.</p>'
         f'<div style="margin:15px 0">{preview}</div>'
         '<form method="post" action="/branding" enctype="multipart/form-data" class="form-grid">'
         f'<input type="hidden" name="_csrf" value="{token()}">'
-        f'<div><label>نام برند</label><input class="field" name="brand_name" maxlength="40" value="{escape(values.get("brand_name","AMIN SALES"),quote=True)}" required></div>'
-        f'<div><label>شعار کوتاه</label><input class="field" name="brand_tagline" maxlength="120" value="{escape(values.get("brand_tagline","مدیریت یکپارچه فروش ربات تلگرام و وب‌پنل"),quote=True)}"></div>'
+        f'<div><label>نام برند</label><input class="field" name="brand_name" maxlength="40" value="{escape(values.get("brand_name","MULTI-BOT"),quote=True)}" required></div>'
+        f'<div><label>شعار کوتاه</label><input class="field" name="brand_tagline" maxlength="120" value="{escape(values.get("brand_tagline","سامانه یکپارچه مدیریت چند پنل VPN"),quote=True)}"></div>'
         f'<div><label>رنگ اصلی HEX</label><input class="field" name="brand_primary" pattern="#[0-9A-Fa-f]{{6}}" value="{escape(values.get("brand_primary","#37E8EF"),quote=True)}" required></div>'
         f'<div><label>رنگ دوم HEX</label><input class="field" name="brand_secondary" pattern="#[0-9A-Fa-f]{{6}}" value="{escape(values.get("brand_secondary","#A879FF"),quote=True)}" required></div>'
         f'<div class="wide"><label>دامنه عمومی مشتریان (HTTPS)</label><input class="field" style="max-width:none;width:100%" name="brand_public_url" placeholder="https://sales.example.com" value="{escape(values.get("brand_public_url",""),quote=True)}">'
@@ -60,7 +60,7 @@ def branding_page():
         '<div><label><input type="checkbox" name="clear_logo" value="1"> حذف لوگوی فعلی</label></div>'
         '<div><button class="btn">ذخیره هویت برند</button></div></form></section>'
     )
-    return page("شخصی‌سازی برند", body)
+    return page("هویت بصری Multi-Bot", body)
 
 
 @app.post("/branding")
