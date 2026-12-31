@@ -29,7 +29,7 @@ Hiddify Manager, S-UI, Rebecca, WGDashboard, MikroTik RouterOS and IBSng remain 
 - A driver must validate the panel's API response before reporting an account as created or renewed.
 - Unsupported operations must raise a clear error; never return a fake success.
 - TLS verification remains enabled by default.
-- Panel credentials stay in the local `.env` file with restrictive permissions.
+- Panel credentials stay in the local `.env` file with restrictive permissions. The primary Sanaei API token is stored Fernet-encrypted as `PANEL_API_TOKEN_ENC`; the encryption key must be backed up separately.
 - A new driver is not considered stable until API contract tests and an end-to-end test against a real panel version pass.
 
 ## Install
@@ -40,7 +40,7 @@ Run `bash bootstrap.sh` as root on Ubuntu/Debian. The installer accepts a comma-
 - `all` selects all four native drivers and asks which single X-UI-compatible variant to add (or `0` for native-only). The X-UI forks are alternatives and cannot currently be selected together because the legacy router uses provider Inbound IDs as global route keys.
 - Hiddify, S-UI, Rebecca, WGDashboard, MikroTik and IBSng are not offered until their drivers are implemented.
 
-For every selected native panel, the installer asks for a unique instance ID, HTTPS URL and API credentials. Credentials are encrypted in the local registry. Plan maps start empty and must be completed in **Web Admin → Native Panels** before selling through that panel. The sales catalog now has a separate **Add Native Plan** form that creates a local plan using an exact mapped provider plan code (with no X-UI Inbound ID). The Telegram catalog can display/sell such plans, while creating/editing the native plan map remains a web-admin action. The Telegram admin menu can list, enable/disable and test native connections; adding/editing connection credentials remains a web-admin action.
+For a selected Sanaei primary panel, the installer asks for its HTTPS base URL and API Token; it encrypts the token with `APP_ENCRYPTION_KEY` before writing `.env`. Other X-UI-compatible primary panels continue to use username/password session authentication. For every selected native panel, the installer asks for a unique instance ID, HTTPS URL and API credentials. Credentials are encrypted in the local registry. Plan maps start empty and must be completed in **Web Admin → Native Panels** before selling through that panel. The sales catalog now has a separate **Add Native Plan** form that creates a local plan using an exact mapped provider plan code (with no X-UI Inbound ID). The Telegram catalog can display/sell such plans, while creating/editing the native plan map remains a web-admin action. The Telegram admin menu can list, enable/disable and test native connections; adding/editing connection credentials remains a web-admin action.
 
 The web installer asks for a custom admin username and password without an artificial length restriction. Leaving either blank generates a cryptographically random value. At the end it prints the web login URL and credentials. Protect that terminal output and keep the `.env` file private.
 
