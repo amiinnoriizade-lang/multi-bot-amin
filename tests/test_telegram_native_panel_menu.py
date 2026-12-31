@@ -78,6 +78,15 @@ class TestTelegramNativePanelMenu(unittest.TestCase):
         self.assertIn('await client.request("GET", "/api/users")', source)
         self.assertIn("دسترسی خواندن API کاربران نیز تأیید شد", source)
 
+    def test_customer_native_topup_rechecks_usage_on_exact_provider_instance(self):
+        source = Path("app/main.py").read_text(encoding="utf-8")
+        handler = source.split("@dp.message(Flow.topup_gb)", 1)[1].split("@dp.message(Flow.topup_price)", 1)[0]
+        self.assertIn("get_panel_account_link(cfg.database_path,int(pre['id']))", handler)
+        self.assertIn("build_native_panel_adapter(", handler)
+        self.assertIn("native_adapter.get_user(native_link['provider_user_id'])", handler)
+        self.assertIn("normalize_native_account_status(native_link['panel_type'],provider_user)", handler)
+        self.assertIn("پنل Native مصرف را گزارش نکرد", handler)
+
     def test_native_panel_callback_handler_exists(self):
         source = Path("app/main.py").read_text(encoding="utf-8")
         self.assertIn("if action=='nativepanels':", source)
