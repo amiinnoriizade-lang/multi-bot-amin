@@ -1273,12 +1273,15 @@ def native_panels_test(instance_id):
     try:
         from .config import load_config
         cfg = load_config()
-        _, client, _ = build_native_panel_adapter(
+        instance, client, _ = build_native_panel_adapter(
             str(dbpath()), cfg.encryption_key, instance_id
         )
         async def verify():
             try:
-                await client.login()
+                if instance["panel_type"] == "pasarguard":
+                    await client.verify_compatibility()
+                else:
+                    await client.login()
             finally:
                 await client.close()
         asyncio.run(verify())
