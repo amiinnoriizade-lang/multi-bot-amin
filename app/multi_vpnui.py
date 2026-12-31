@@ -41,11 +41,11 @@ def save_panel(path,key,*,panel_id=None,name,base_url,username="",password="",ap
     spec=get_panel_spec(panel_type)
     if not spec.driver or spec.key not in ("vpn_ui","sanaei","3x_ui","alireza_xui"):
         raise ValueError("نوع پنل X-UI انتخاب‌شده در این نسخه درایور فعال ندارد.")
-    if spec.key == "sanaei":
+    if spec.key in {"sanaei", "3x_ui"}:
         if not api_token and not (username and password):
-            raise ValueError("برای Sanaei باید API Token یا نام کاربری و رمز عبور وارد شود.")
+            raise ValueError(f"برای {spec.title} باید API Token یا نام کاربری و رمز عبور وارد شود.")
     elif api_token:
-        raise ValueError("API Token در این نسخه فقط برای Sanaei پشتیبانی می‌شود.")
+        raise ValueError("API Token فقط برای Sanaei و 3X-UI پشتیبانی می‌شود.")
     elif not (username and password):
         raise ValueError("نام کاربری و رمز عبور الزامی است.")
     u=urlparse(base_url)
