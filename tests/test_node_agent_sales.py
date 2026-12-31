@@ -190,6 +190,21 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(operation["operation_type"],"renewal")
         self.assertEqual(operation["status"],"pending")
 
+        # A retry after an uncertain remote response reuses the same journaled
+        # operation and reapplies the same limits idempotently.
+        fake_retry=LimitClient([{"peer_id":"peer-uuid","public_key":"pub-key-expected",
+                                 "enabled":False,"expired":True,"quota_bytes":1000,
+                                 "expires_at_ms":1000}])
+        with patch("app.node_agent_sales.build_node_agent_client",
+                   return_value=({"node_id":"wg-eu"},fake_retry)):
+            retry_id,retry_verified,retry_peer=await update_node_agent_account_limits(
+                self.cfg,7,account,link,order_id=88,operation_type="renewal",
+                quota_bytes=5*1024**3,expires_at_ms=2000000000000,reset_usage=True)
+        self.assertEqual(retry_id,operation_id)
+        self.assertTrue(retry_verified["enabled"])
+        self.assertEqual(retry_peer["peer_id"],"peer-uuid")
+        self.assertTrue(fake_retry.closed)
+
     async def test_delete_uses_exact_node_and_marks_local_state_after_remote_absence(self):
         fake = FakeNodeClient([{
             "peer_id": "peer-uuid", "public_key": "pub-key-expected"

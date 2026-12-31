@@ -1,3 +1,8 @@
+## [0.13.77] - 2026-12-31
+### Reliability
+- Permit pending/unknown Node Agent renewal and top-up operations to resume using the same idempotency key and exact request after an interrupted remote response or local finalization failure.
+- Add a regression test proving renewal retries reuse the existing operation journal.
+
 ## [0.13.76] - 2026-12-31
 ### Security
 - Remove the temporary encrypted WireGuard private-key copy from the create-operation journal in the same transaction that stores the encrypted account credential and marks provisioning successful; the account remains the sole durable credential record after finalization.

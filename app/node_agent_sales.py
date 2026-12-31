@@ -308,8 +308,8 @@ async def update_node_agent_account_limits(
                  "peer_id":peer_id,"quota_bytes":quota_bytes,
                  "expires_at_ms":expires_at_ms,"reset_usage":bool(reset_usage)},
     )
-    if not created:
-        raise RuntimeError("A prior Node Agent limit update is already journaled.")
+    if not created and operation.get("status") not in {"pending", "unknown"}:
+        raise RuntimeError("This Node Agent limit update has already been finalized.")
     client = None
     try:
         _node, client = build_node_agent_client(
