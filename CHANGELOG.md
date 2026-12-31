@@ -1,3 +1,14 @@
+## [0.13.23] - 2026-12-31
+### Fixed
+- Native Remnawave connections now prefer the panel-issued API Token in Authorization: Bearer; the installer and web/Telegram connection tests perform a real users API read rather than treating token presence as verification. Admin JWT remains an explicit compatibility option, and API-token failures never fall back to password login.
+- Customer Telegram top-up quantity revalidation now reads usage from the exact Native provider instance instead of incorrectly falling through to an X-UI client.
+- Native account renewals now take precedence over representative X-UI catalog routing, allowing representative-owned Native accounts to renew against the same assigned provider instance.
+- Added manager and representative online-gateway payment choices to Telegram top-up checkout, alongside existing card and representative crypto methods.
+
+### Validation and limitations
+- Automated CI for the final 0.13.23 commit is pending. Mocked provider tests and regression tests cover the changed routing/authentication; real-provider staging is still required.
+- No Production deployment, merge to main, or operation on other projects/servers was performed.
+
 ## [0.13.22] - 2026-12-31
 ### Added
 - Added Remnawave's native API Token authentication using the Bearer token created in Remnawave Settings → API Tokens; administrator JWT login remains available as a compatibility mode.
