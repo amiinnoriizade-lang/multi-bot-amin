@@ -67,15 +67,15 @@ def load_config():
         except Exception as exc:
             raise RuntimeError("PANEL_API_TOKEN_ENC با APP_ENCRYPTION_KEY قابل رمزگشایی نیست.") from exc
 
-    if api_token and panel_type != "sanaei":
-        raise RuntimeError("PANEL_API_TOKEN_ENC فقط برای اتصال Sanaei پشتیبانی می‌شود.")
+    if api_token and panel_type not in {"sanaei", "3x_ui"}:
+        raise RuntimeError("PANEL_API_TOKEN_ENC فقط برای اتصال Sanaei و 3X-UI پشتیبانی می‌شود.")
 
     if not native_only:
         if not base:
             raise RuntimeError("PANEL_BASE_URL لازم است.")
-        if panel_type == "sanaei":
+        if panel_type in {"sanaei", "3x_ui"}:
             if not api_token and not all((user, password)):
-                raise RuntimeError("برای Sanaei باید PANEL_API_TOKEN_ENC یا PANEL_USERNAME و PANEL_PASSWORD تنظیم شوند.")
+                raise RuntimeError(f"برای {panel_type} باید API Token یا PANEL_USERNAME و PANEL_PASSWORD تنظیم شوند.")
         elif not all((user, password)):
             raise RuntimeError("PANEL_BASE_URL / PANEL_USERNAME / PANEL_PASSWORD لازم است؛ برای نصب فقط پنل‌های بومی PANEL_NATIVE_ONLY=true تنظیم شود.")
 
