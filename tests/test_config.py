@@ -11,6 +11,13 @@ class TestConfig(unittest.TestCase):
             "VPNUI_BASE_URL": "https://panel.example.com:2053",
             "VPNUI_USERNAME": "admin",
             "VPNUI_PASSWORD": "not-a-real-password",
+            # Explicitly isolate legacy VPN-UI config from PANEL_* values in the
+            # host .env; otherwise a server configured for Sanaei changes this test.
+            "PANEL_TYPE": "vpn_ui",
+            "PANEL_BASE_URL": "https://panel.example.com:2053",
+            "PANEL_USERNAME": "admin",
+            "PANEL_PASSWORD": "not-a-real-password",
+            "PANEL_NATIVE_ONLY": "false",
             "APP_ENCRYPTION_KEY": Fernet.generate_key().decode(),
             "PANEL_API_TOKEN_ENC": "",
             "DRY_RUN": "true",
