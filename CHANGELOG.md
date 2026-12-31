@@ -1,3 +1,7 @@
+## [0.13.66] - 2026-12-31
+### Security
+- Restrict top-up finalization for locally expired accounts to exact Node Agent-linked accounts whose time expiry is still valid; ordinary VPN-UI/native accounts cannot use the Node Agent quota-exhaustion exception.
+
 ## [0.13.65] - 2026-12-31
 ### Fixed
 - Import the panel-operation failure finalizer used by Node Agent renewal/top-up reconciliation.

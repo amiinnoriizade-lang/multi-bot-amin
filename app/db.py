@@ -964,6 +964,12 @@ async def finish_topup(path, order_id, account_id, gigabytes, *, panel_operation
   )).fetchone()
   if not order or not account or int(order['topup_gb'] or 0)!=int(gigabytes):
    raise ValueError('وضعیت سفارش افزایش حجم یا حساب مقصد تغییر کرده است.')
+  if account['status']=='expired':
+   node_link=await (await db.execute(
+    "SELECT panel_type FROM panel_account_links WHERE account_id=?",(int(account_id),)
+   )).fetchone()
+   if not node_link or str(node_link['panel_type']).lower()!='node_agent':
+    raise ValueError('تمدید حجم برای حساب منقضی‌شده فقط از مسیر Node Agent مجاز است.')
   if int(account['expiry_ms'] or 0) <= int(__import__('time').time()*1000):
    raise ValueError('افزایش حجم پس از پایان انقضا مجاز نیست؛ ابتدا تمدید کنید.')
   new_volume=int(account['volume_gb'] or 0)+int(gigabytes)
