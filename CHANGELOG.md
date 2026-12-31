@@ -1,3 +1,13 @@
+## [0.13.17] - 2026-12-31
+### Fixed
+- Configure the location and endpoint of every selected panel independently, allowing a panel already running on the bot host or on a separate server.
+- Replace the misleading Sanaei-only primary endpoint prompt with a panel-specific prompt for VPN-UI, Sanaei, 3X-UI and Alireza X-UI.
+- Verify each selected Native panel using its own API login endpoint before persisting its encrypted credentials: PasarGuard, Marzban, Marzneshin and Remnawave.
+### Security and compatibility
+- Local/remote selection configures only the API endpoint; the installer does not silently install, upgrade or overwrite third-party panel software.
+- Native connection setup fails before registry insertion when the provider's authentication check fails.
+- Real-panel end-to-end staging remains required; installer login checks do not certify every account lifecycle operation.
+
 ## [0.13.15] - 2026-12-31
 
 ### Added
