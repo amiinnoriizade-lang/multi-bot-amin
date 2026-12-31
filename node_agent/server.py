@@ -212,7 +212,7 @@ class WireGuard:
                 )
                 private_key = private_result.stdout.strip()
                 public_result = subprocess.run(
-                    ["wg", "pubkey"], input=private_key + "\\n",
+                    ["wg", "pubkey"], input=private_key + "\n",
                     check=True, capture_output=True, text=True, timeout=10,
                 )
                 public_key = public_result.stdout.strip()

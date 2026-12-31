@@ -1,3 +1,7 @@
+## [0.13.48] - 2026-12-31
+### Fixed
+- Correct the newline passed to `wg pubkey` during one-shot client key generation and assert the exact stdin payload in the provisioning regression test.
+
 ## [0.13.47] - 2026-12-31
 ### Added
 - Add authenticated WireGuard one-shot provisioning to the standalone Node Agent: generate a keypair in memory, allocate the next free host address from the configured server subnet, create the peer and return a client configuration over the pinned TLS connection.

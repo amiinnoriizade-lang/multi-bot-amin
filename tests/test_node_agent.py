@@ -111,11 +111,12 @@ class NodeAgentTests(unittest.TestCase):
              patch("node_agent.server.subprocess.run", side_effect=[
                  type("Result", (), {"stdout": private})(),
                  type("Result", (), {"stdout": public})(),
-             ]):
+             ]) as run_mock:
             result = self.wg.provision_peer("customer-1")
         self.assertEqual(result["private_key"], private)
         self.assertEqual(result["public_key"], public)
         self.assertEqual(result["address"], "10.8.0.2/32")
+        self.assertEqual(run_mock.call_args_list[1].kwargs["input"], private + "\n")
         stored = self.store.list()[0]
         self.assertEqual(stored["public_key"], public)
         self.assertNotIn("private_key", stored)
