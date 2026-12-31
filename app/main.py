@@ -1125,8 +1125,23 @@ async def main():
    if not pre: raise ValueError('اکانت فعال متعلق به شما پیدا نشد.')
    if int(pre['volume_gb'] or 0)<=0: raise ValueError('افزایش حجم فقط برای اکانت‌های حجمی امکان‌پذیر است.')
    if int(pre['expiry_ms'] or 0)<=int(__import__('time').time()*1000): raise ValueError('مهلت اکانت به پایان رسیده است؛ ابتدا باید تمدید شود.')
-   # The account and expiry are revalidated above; no quota-exhaustion gate:
-   # the paid top-up adds to totalGB and preserves usage and expiry.
+   # Native providers still get a fresh read from the exact linked instance
+   # before checkout. This verifies account identity/availability, but does not
+   # require the customer's existing traffic quota to be exhausted.
+   native_link=await get_panel_account_link(cfg.database_path,int(pre['id']))
+   if native_link:
+    _,account_panel,native_adapter=build_native_panel_adapter(
+     cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
+    try:
+     provider_user=await native_adapter.get_user(native_link['provider_user_id'])
+     from .panel_status import normalize_native_account_status
+     used_value=normalize_native_account_status(native_link['panel_type'],provider_user)['used_bytes']
+     if used_value is None:
+      raise ValueError('پنل Native مصرف را گزارش نکرد؛ افزایش حجم برای جلوگیری از محاسبه اشتباه متوقف شد.')
+    finally:
+     await account_panel.close()
+   # The paid top-up adds to totalGB and preserves usage and expiry; remaining
+   # quota does not block a customer from purchasing additional traffic.
    if pre['representative_id'] is None:
     card_check=await get_setting(cfg.database_path,'card_number',cfg.card_number)
     holder_check=await get_setting(cfg.database_path,'cardholder_name',cfg.cardholder_name)
