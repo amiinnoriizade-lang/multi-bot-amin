@@ -31,6 +31,8 @@ def create_vpnui_client(panel_type, base_url, username, password, verify_tls=Tru
         raise VPNUIError(
             f"پنل {spec.title} در فهرست Multi-Bot درایور عملیاتی ندارد؛ اتصال متوقف شد."
         )
+    if api_token and spec.key != "sanaei":
+        raise VPNUIError("API Token در این نسخه فقط برای Sanaei پشتیبانی می‌شود.")
     client_type = _CLIENTS[spec.key]
     return client_type(
         base_url, username, password, verify_tls=verify_tls,
