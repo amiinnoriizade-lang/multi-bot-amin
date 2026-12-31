@@ -1,3 +1,13 @@
+## [0.13.47] - 2026-12-31
+### Added
+- Add authenticated WireGuard one-shot provisioning to the standalone Node Agent: generate a keypair in memory, allocate the next free host address from the configured server subnet, create the peer and return a client configuration over the pinned TLS connection.
+- Persist only the peer public key on the node; never store the client private key in the Node Agent database or log it.
+- Add an explicit client method that validates the returned peer identity and required configuration fields.
+- Add tests for IP allocation, subnet exhaustion and private-key non-persistence.
+
+### Limitations
+- This is the Node Agent provisioning API slice only. It is not yet wired into paid-order finalization, encrypted local account credential storage, QR/config delivery, renewal or quota enforcement.
+
 ## [0.13.46] - 2026-12-31
 ### Fixed
 - Prevent re-enabling a Node Agent WireGuard account whose stored status is expired or whose expiry timestamp has elapsed.

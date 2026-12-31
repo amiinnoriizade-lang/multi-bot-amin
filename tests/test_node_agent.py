@@ -8,6 +8,9 @@ from node_agent.server import AgentError, Settings, Store, WireGuard
 
 class FakeSettings:
     interface = "wg0"
+    endpoint = "vpn.example.test:51820"
+    server_address = "10.8.0.1/24"
+    dns = "1.1.1.1"
 
 
 class NodeAgentTests(unittest.TestCase):
@@ -81,6 +84,41 @@ class NodeAgentTests(unittest.TestCase):
             self.wg.reconcile()
         self.assertIn(("set", "wg0", "peer", self.public_key(), "remove"), [c.args for c in run.call_args_list])
         self.assertFalse(any("allowed-ips" in c.args for c in run.call_args_list))
+
+    def test_ip_allocator_skips_server_and_existing_peer_addresses(self):
+        with patch.object(self.wg, "ensure_ready"):
+            self.wg.create_peer({"name": "one", "public_key": self.public_key(),
+                                 "allowed_ip": "10.8.0.2/32"})
+            self.assertEqual(self.wg._allocate_client_ip(), "10.8.0.3/32")
+
+    def test_ip_allocator_rejects_exhausted_subnet(self):
+        self.wg.settings.server_address = "192.0.2.1/30"
+        with patch.object(self.wg, "ensure_ready"):
+            self.wg.create_peer({"name": "one", "public_key": self.public_key(),
+                                 "allowed_ip": "192.0.2.2/32"})
+            with self.assertRaises(AgentError):
+                self.wg._allocate_client_ip()
+
+    def test_provision_peer_returns_private_key_once_and_persists_only_public_key(self):
+        private = base64.b64encode(b"p" * 32).decode()
+        public = base64.b64encode(b"q" * 32).decode()
+        def fake_run(*args):
+            if args == ("show", "wg0", "public-key"):
+                return "server-public-key"
+            return ""
+        with patch.object(self.wg, "ensure_ready"), \\
+             patch.object(self.wg, "run", side_effect=fake_run), \\
+             patch("node_agent.server.subprocess.run", side_effect=[
+                 type("Result", (), {"stdout": private})(),
+                 type("Result", (), {"stdout": public})(),
+             ]):
+            result = self.wg.provision_peer("customer-1")
+        self.assertEqual(result["private_key"], private)
+        self.assertEqual(result["public_key"], public)
+        self.assertEqual(result["address"], "10.8.0.2/32")
+        stored = self.store.list()[0]
+        self.assertEqual(stored["public_key"], public)
+        self.assertNotIn("private_key", stored)
 
     def test_delete_is_safe_for_unknown_peer(self):
         with patch.object(self.wg, "ensure_ready"):
