@@ -134,9 +134,10 @@ if (( legacy_count > 0 )); then
   PANEL_PASSWORD="$(old_value PANEL_PASSWORD)"
   PANEL_PASSWORD="${PANEL_PASSWORD:-$(old_value VPNUI_PASSWORD)}"
   PANEL_API_TOKEN_ENC="$(old_value PANEL_API_TOKEN_ENC)"
-  ask_value 'آدرس پنل همراه پورت و Base Path' "$PANEL_BASE_URL" yes; PANEL_BASE_URL="$REPLY"
+  ask_value 'آدرس پنل Sanaei روی سرور خارجی (همراه پورت و Base Path؛ اینجا نصب نمی‌شود)' "$PANEL_BASE_URL" yes; PANEL_BASE_URL="$REPLY"
   if [[ "$PANEL_TYPE" == "sanaei" ]]; then
-    echo "برای سنایی از API Token با احراز هویت Bearer استفاده می‌شود."
+    echo "اتصال به پنل Sanaei از راه دور انجام می‌شود؛ روی این سرور نصب نخواهد شد."
+    echo "احراز هویت فقط با API Token و Bearer انجام می‌شود؛ نام کاربری/رمز پنل درخواست نمی‌شود."
     if [[ -n "$PANEL_API_TOKEN_ENC" ]]; then
       read -r -s -u 3 -p 'API Token سنایی [Enter = حفظ توکن قبلی]: ' PANEL_API_TOKEN; echo >&2
     else
