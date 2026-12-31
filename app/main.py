@@ -1151,17 +1151,31 @@ async def main():
    if not pre: raise ValueError('اکانت فعال متعلق به شما پیدا نشد.')
    if int(pre['volume_gb'] or 0)<=0: raise ValueError('افزایش حجم فقط برای اکانت‌های حجمی امکان‌پذیر است.')
    if int(pre['expiry_ms'] or 0)<=int(__import__('time').time()*1000): raise ValueError('مهلت اکانت به پایان رسیده است؛ ابتدا باید تمدید شود.')
-   if pre['representative_id'] is not None:
-    from .representative_panel import panel_for_representative
-    account_panel=panel_for_representative(cfg,int(pre['representative_id']))
+   native_link=await get_panel_account_link(cfg.database_path,int(pre['id']))
+   if native_link:
+    _,account_panel,native_adapter=build_native_panel_adapter(
+     cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
+    try:
+     provider_user=await native_adapter.get_user(native_link['provider_user_id'])
+     from .panel_status import normalize_native_account_status
+     used_value=normalize_native_account_status(native_link['panel_type'],provider_user)['used_bytes']
+     if used_value is None:
+      raise ValueError('پنل Native مصرف را گزارش نکرد؛ افزایش حجم برای جلوگیری از محاسبه اشتباه متوقف شد.')
+     used=int(used_value)
+    finally:
+     await account_panel.close()
    else:
-    from .multi_vpnui import panel_client_for_account
-    account_panel=panel_client_for_account(cfg,pre)
-   try:
-    traffic=await account_panel.get_client_traffic(pre['panel_identity'])
-    used=int(traffic.get('up') or 0)+int(traffic.get('down') or 0)
-   finally:
-    await account_panel.close()
+    if pre['representative_id'] is not None:
+     from .representative_panel import panel_for_representative
+     account_panel=panel_for_representative(cfg,int(pre['representative_id']))
+    else:
+     from .multi_vpnui import panel_client_for_account
+     account_panel=panel_client_for_account(cfg,pre)
+    try:
+     traffic=await account_panel.get_client_traffic(pre['panel_identity'])
+     used=int(traffic.get('up') or 0)+int(traffic.get('down') or 0)
+    finally:
+     await account_panel.close()
    if used<int(pre['volume_gb'])*1024**3: raise ValueError('حجم اکانت هنوز تمام نشده است؛ فقط پس از اتمام حجم می‌توانید حجم اضافه بخرید.')
    if pre['representative_id'] is None:
     card_check=await get_setting(cfg.database_path,'card_number',cfg.card_number)
