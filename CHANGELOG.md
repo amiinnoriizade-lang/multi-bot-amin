@@ -1,3 +1,20 @@
+## [0.13.19] - 2026-12-31
+### Added
+- Added a dedicated Multi-Bot split-screen RGB login experience with animated cyan/violet/magenta orbital artwork, responsive layout and a product identity separate from AMIN SALES.
+- Changed Multi-Bot branding defaults and browser theme preference storage so the web UI no longer reuses the AMIN SALES default identity or its local theme key.
+- Added a panel-by-panel research matrix distinguishing each upstream panel's built-in Telegram bot/notification feature from the API authentication Multi-Bot itself requires.
+- Documented the single Multi-Bot Telegram bot architecture and the common feature-parity contract across connected panel instances.
+
+### Audited requirements and known gaps
+- Confirmed that Sanaei/3X-UI exposes a Bearer API-token flow for external automation, while its built-in Telegram bot uses a separate BotFather token and admin chat IDs.
+- Confirmed separate built-in Telegram configurations for PasarGuard, Marzban and Marzneshin; these are optional panel-side bots and are not required credentials for Multi-Bot's central bot.
+- Confirmed Remnawave Telegram notifications and Telegram OAuth are distinct features; neither replaces Multi-Bot's own customer/admin bot or its JWT API authentication.
+- Distinguished Alireza X-UI from Alireza S-UI. S-UI has a separate `/apiv2` Token-header API and remains a planned, separate driver.
+- Recorded remaining parity gaps: full native account operations in Telegram, guided provider plan discovery in web admin, live per-user speed/online metrics where supported, representative Native purchase-path audit, and real-panel staging.
+
+### Validation
+- Added a web test asserting the distinct Multi-Bot RGB login identity and separate browser theme key. Full CI validation for this release is pending; real-panel staging remains required.
+
 ## [0.13.18] - 2026-12-31
 ### Added
 - Added PasarGuard native API-key authentication using the panel's documented `X-Api-Key` header, alongside the existing OAuth2 password login.
