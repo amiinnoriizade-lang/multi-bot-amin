@@ -212,8 +212,12 @@ class WireGuard:
                 "ssh": {"available": False, "reason": "not implemented"}}
 
     def reconcile(self):
-        """Re-apply durable peer state after an interface or host restart."""
+        """Enforce expiry/quota before restoring durable peers after a restart."""
         with self.lock:
+            # Kernel counters may reset on interface restart, but persisted totals
+            # remain authoritative. Expired/exhausted peers must never be briefly
+            # re-added to the interface during service startup.
+            self.enforce_limits()
             self.ensure_ready()
             for peer in self.store.list():
                 if peer["enabled"]:

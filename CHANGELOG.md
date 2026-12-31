@@ -1,3 +1,8 @@
+## [0.13.73] - 2026-12-31
+### Security
+- Enforce persisted WireGuard expiry and quota state before restoring peers into the kernel during Node Agent startup, preventing a reboot from briefly reactivating expired/exhausted accounts.
+- Add a startup reconciliation regression test for already-expired peers.
+
 ## [0.13.72] - 2026-12-31
 ### Fixed
 - Replace the obsolete Node Agent administration message that claimed renewal and top-up were unsupported; those operations now run through the paid-order workflow, while this administrative action remains limited to enable/disable/delete.

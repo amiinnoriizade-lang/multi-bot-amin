@@ -62,6 +62,28 @@ class NodeAgentTests(unittest.TestCase):
         self.assertEqual(run.call_args_list[-1].args,
                          ("set", "wg0", "peer", self.public_key(), "remove"))
 
+    def test_reconcile_does_not_restore_peer_already_expired_by_time(self):
+        import time
+        public_key = self.public_key()
+        self.store.insert("expired-client", public_key, "10.8.0.2/32",
+                          quota_bytes=0,
+                          expires_at_ms=(time.time_ns() // 1_000_000) - 1000)
+        calls = []
+        def fake_run(*args):
+            calls.append(args)
+            if args == ("show", "wg0", "transfer"):
+                return ""
+            return "server-public-key"
+        self.wg.run = fake_run
+        self.wg.reconcile()
+        peer = self.store.list()[0]
+        self.assertFalse(peer["enabled"])
+        self.assertTrue(peer["expired"])
+        self.assertIn(("set", "wg0", "peer", public_key, "remove"), calls)
+        self.assertNotIn(("set", "wg0", "peer", public_key,
+                          "allowed-ips", "10.8.0.2/32",
+                          "persistent-keepalive", "25"), calls)
+
     def test_enable_disable_updates_kernel_and_persistent_state(self):
         with patch.object(self.wg, "ensure_ready"), patch.object(self.wg, "run") as run:
             peer, _ = self.wg.create_peer({"name": "one", "public_key": self.public_key(),
