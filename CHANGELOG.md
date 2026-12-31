@@ -1,3 +1,7 @@
+## [0.13.56] - 2026-12-31
+### Fixed
+- Add the exact-peer Node Agent usage helper used by customer account status and traffic display.
+
 ## [0.13.55] - 2026-12-31
 ### Added
 - Add customer-side Node Agent usage/status display from the Node Agent's persisted WireGuard counters.

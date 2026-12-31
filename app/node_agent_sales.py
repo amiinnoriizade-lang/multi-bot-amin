@@ -220,3 +220,19 @@ async def provision_node_agent_order(cfg, order, operation_id: int) -> dict:
                 "username": username, "transport": "udp"}
     finally:
         await client.close()
+
+async def node_agent_peer_usage(client, peer_id: str) -> dict:
+    """Return the exact persisted peer counters from the recorded Node Agent."""
+    peer_id = str(peer_id or "").strip()
+    if not peer_id:
+        raise ValueError("Node Agent peer identity is missing.")
+    peers = await client.list_wireguard_peers()
+    match = next((item for item in peers if str(item.get("peer_id") or "") == peer_id), None)
+    if match is None:
+        raise RuntimeError("The mapped WireGuard peer is missing from its recorded Node Agent.")
+    for field in ("rx_bytes_total", "tx_bytes_total", "quota_bytes", "expires_at_ms"):
+        try:
+            match[field] = int(match.get(field) or 0)
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("Node Agent returned invalid usage or limit data.") from exc
+    return match
