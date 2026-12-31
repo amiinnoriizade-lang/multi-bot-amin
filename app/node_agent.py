@@ -1,0 +1,93 @@
+"""Authenticated client for a separately hosted Multi-Bot Linux Node Agent."""
+from __future__ import annotations
+
+import hashlib
+import ssl
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+
+
+class NodeAgentError(RuntimeError):
+    pass
+
+
+class NodeAgentClient:
+    def __init__(self, base_url: str, token: str, *, ca_cert: str,
+                 certificate_sha256: str, timeout: float = 10.0):
+        self.base_url = str(base_url or "").strip().rstrip("/")
+        self.token = str(token or "")
+        self.ca_cert = str(ca_cert or "")
+        self.fingerprint = str(certificate_sha256 or "").replace(":", "").lower()
+        if not self.base_url.startswith("https://"):
+            raise ValueError("Node Agent connections require HTTPS.")
+        if len(self.token) < 32:
+            raise ValueError("Node Agent token must contain at least 32 characters.")
+        if not Path(self.ca_cert).is_file():
+            raise ValueError("A readable Node Agent CA/certificate file is required.")
+        if len(self.fingerprint) != 64 or any(c not in "0123456789abcdef" for c in self.fingerprint):
+            raise ValueError("Node Agent certificate SHA-256 fingerprint must be 64 hexadecimal characters.")
+        try:
+            pem = Path(self.ca_cert).read_text(encoding="ascii")
+            der = ssl.PEM_cert_to_DER_cert(pem)
+        except Exception as exc:
+            raise ValueError("Node Agent certificate file must contain a PEM certificate.") from exc
+        actual = hashlib.sha256(der).hexdigest()
+        if actual != self.fingerprint:
+            raise ValueError("Node Agent certificate fingerprint does not match the pinned value.")
+        self._http = httpx.AsyncClient(
+            base_url=self.base_url,
+            verify=self.ca_cert,
+            timeout=httpx.Timeout(timeout),
+            headers={"Authorization": "Bearer " + self.token,
+                     "Accept": "application/json"},
+            follow_redirects=False,
+        )
+
+    async def _request(self, method: str, path: str, *, json: dict[str, Any] | None = None):
+        try:
+            response = await self._http.request(method, path, json=json)
+        except httpx.HTTPError as exc:
+            raise NodeAgentError("Node Agent transport/TLS request failed.") from exc
+        if response.status_code >= 400:
+            try:
+                detail = response.json().get("error", "request rejected")
+            except Exception:
+                detail = "request rejected"
+            raise NodeAgentError(f"Node Agent returned HTTP {response.status_code}: {detail}")
+        try:
+            value = response.json()
+        except ValueError as exc:
+            raise NodeAgentError("Node Agent returned invalid JSON.") from exc
+        if not isinstance(value, dict):
+            raise NodeAgentError("Node Agent returned an invalid response shape.")
+        return value
+
+    async def health(self):
+        return await self._request("GET", "/v1/health")
+
+    async def capabilities(self):
+        return await self._request("GET", "/v1/capabilities")
+
+    async def list_wireguard_peers(self):
+        value = await self._request("GET", "/v1/wireguard/peers")
+        items = value.get("items")
+        if not isinstance(items, list):
+            raise NodeAgentError("Node Agent peer list is malformed.")
+        return items
+
+    async def create_wireguard_peer(self, *, name: str, public_key: str, allowed_ip: str):
+        return await self._request("POST", "/v1/wireguard/peers",
+                                   json={"name": name, "public_key": public_key,
+                                         "allowed_ip": allowed_ip})
+
+    async def delete_wireguard_peer(self, peer_id: str):
+        value = await self._request("DELETE", "/v1/wireguard/peers/" + quote(str(peer_id), safe=""))
+        if not isinstance(value.get("deleted"), bool):
+            raise NodeAgentError("Node Agent delete response is malformed.")
+        return value["deleted"]
+
+    async def close(self):
+        await self._http.aclose()

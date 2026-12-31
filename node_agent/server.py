@@ -142,6 +142,14 @@ class WireGuard:
                 "openvpn": {"available": False, "reason": "not implemented"},
                 "ssh": {"available": False, "reason": "not implemented"}}
 
+    def reconcile(self):
+        """Re-apply durable peer state after an interface or host restart."""
+        with self.lock:
+            self.ensure_ready()
+            for peer in self.store.list():
+                self.run("set", self.settings.interface, "peer", peer["public_key"],
+                         "allowed-ips", peer["allowed_ip"], "persistent-keepalive", "25")
+
     def list_peers(self):
         self.ensure_ready()
         return self.store.list()
@@ -288,7 +296,7 @@ def main():
     settings = Settings()
     store = Store(settings.db)
     wg = WireGuard(settings, store)
-    wg.ensure_ready()
+    wg.reconcile()
     server = ThreadingHTTPServer((settings.host, settings.port),
                                  build_handler(settings, store, wg))
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
