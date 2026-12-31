@@ -38,6 +38,32 @@ class TestMultiVPNUIRegistry(unittest.TestCase):
         self.assertNotIn("super-secret", str(rows))
         self.assertNotIn("another-secret", str(rows))
 
+    def test_sanaei_registry_encrypts_bearer_token_and_constructs_token_client(self):
+        pid = save_panel(
+            self.path, self.key, name="Token Sanaei", base_url="https://sanaei-token.example",
+            api_token="sanaei-private-token", verify_tls=True, inbound_ids=[9], panel_type="sanaei",
+        )
+        rows = list_panels(self.path)
+        self.assertNotIn("sanaei-private-token", str(rows))
+        with sqlite3.connect(self.path) as db:
+            encrypted = db.execute("SELECT api_token_enc,password_enc,username FROM vpnui_panels WHERE id=?", (pid,)).fetchone()
+        self.assertNotEqual(encrypted[0], "sanaei-private-token")
+        self.assertEqual(SecretBox(self.key).dec(encrypted[0]), "sanaei-private-token")
+        self.assertEqual(encrypted[1], "")
+        self.assertEqual(encrypted[2], "")
+        cfg = SimpleNamespace(
+            database_path=self.path, encryption_key=self.key,
+            panel_base_url="", panel_username="", panel_password="",
+            verify_tls=True, dry_run=False,
+        )
+        fake = object()
+        with patch("app.panels.factory.create_vpnui_client", return_value=fake) as factory:
+            self.assertIs(panel_client(cfg, panel_id=pid), fake)
+        factory.assert_called_once_with(
+            "sanaei", "https://sanaei-token.example", "", "", True, False,
+            api_token="sanaei-private-token",
+        )
+
     def test_inbound_lookup_without_panel_id_fails_closed_when_ids_overlap(self):
         save_panel(
             self.path, self.key, name="Node A", base_url="https://vpn-a.example.com",
@@ -69,7 +95,7 @@ class TestMultiVPNUIRegistry(unittest.TestCase):
         fake = object()
         with patch("app.panels.factory.create_vpnui_client", return_value=fake) as factory:
             self.assertIs(panel_client(cfg, panel_id=pid), fake)
-        factory.assert_called_once_with("sanaei", "https://sanaei.example", "api", "secret", True, False)
+        factory.assert_called_once_with("sanaei", "https://sanaei.example", "api", "secret", True, False, api_token="")
 
     def test_explicit_missing_panel_never_falls_back_to_legacy_credentials(self):
         cfg = SimpleNamespace(
