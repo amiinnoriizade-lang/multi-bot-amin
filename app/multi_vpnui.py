@@ -83,7 +83,7 @@ def panel_client(cfg,panel_id=None,inbound_id=None):
             raise ValueError("شناسه پنل VPN-UI نمی‌تواند منفی باشد.")
         if selected==0:
             from .panels.factory import create_vpnui_client
-            return create_vpnui_client(getattr(cfg,"panel_type","vpn_ui"),cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,cfg.dry_run)
+            return create_vpnui_client(getattr(cfg,"panel_type","vpn_ui"),cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,cfg.dry_run,api_token=getattr(cfg,"panel_api_token",None))
     if panel_id is not None or inbound_id is not None:
         conn=sqlite3.connect(cfg.database_path,timeout=5); conn.row_factory=sqlite3.Row
         try:
@@ -112,7 +112,7 @@ def panel_client(cfg,panel_id=None,inbound_id=None):
                 return create_vpnui_client(row["panel_type"],row["base_url"],row["username"],SecretBox(cfg.encryption_key).dec(row["password_enc"]),bool(row["verify_tls"]),cfg.dry_run)
         finally: conn.close()
     from .panels.factory import create_vpnui_client
-    return create_vpnui_client(getattr(cfg,"panel_type","vpn_ui"),cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,cfg.dry_run)
+    return create_vpnui_client(getattr(cfg,"panel_type","vpn_ui"),cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,cfg.dry_run,api_token=getattr(cfg,"panel_api_token",None))
 
 def panel_client_for_account(cfg, account):
     """Open the exact stored or safely inferred VPN-UI connection for an account.
@@ -171,7 +171,7 @@ async def list_all_inbounds(cfg):
     # Do not attempt a request against an empty URL.
     if cfg.panel_base_url and cfg.panel_username and cfg.panel_password:
         from .panels.factory import create_vpnui_client
-        legacy = create_vpnui_client(getattr(cfg,"panel_type","vpn_ui"),cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,False)
+        legacy = create_vpnui_client(getattr(cfg,"panel_type","vpn_ui"),cfg.panel_base_url,cfg.panel_username,cfg.panel_password,cfg.verify_tls,False,api_token=getattr(cfg,"panel_api_token",None))
         clients.append((legacy, None, None, "پیش‌فرض", getattr(cfg,"panel_type","vpn_ui")))
     for panel in list_panels(cfg.database_path):
         if not panel["enabled"]:
