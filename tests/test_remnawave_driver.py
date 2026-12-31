@@ -207,6 +207,30 @@ class TestRemnawaveClient(unittest.TestCase):
                 await client.close()
         asyncio.run(run())
 
+    def test_caddy_auth_key_is_sent_alongside_jwt(self):
+        async def run():
+            calls = []
+            user = {"id": 7, "username": "amin_user"}
+            def handler(request):
+                calls.append((request.url.path, request.headers.get("x-api-key"), request.headers.get("authorization")))
+                if request.url.path == "/api/auth/login":
+                    return httpx.Response(200, json={"response": {"accessToken": "jwt-token"}})
+                if request.url.path == "/api/users/7":
+                    return httpx.Response(200, json={"response": user})
+                return httpx.Response(404, json={"message": "not found"})
+            client = RemnawaveClient(
+                "https://rw.example", "admin", "secret",
+                caddy_auth_key="caddy-gate-secret",
+                transport=httpx.MockTransport(handler),
+            )
+            try:
+                await client.get_user(7)
+                self.assertEqual(calls[0], ("/api/auth/login", "caddy-gate-secret", None))
+                self.assertEqual(calls[1], ("/api/users/7", "caddy-gate-secret", "Bearer jwt-token"))
+            finally:
+                await client.close()
+        asyncio.run(run())
+
     def test_rejects_http_invalid_usernames_and_ids(self):
         with self.assertRaises(ValueError):
             RemnawaveClient("http://rw.example", "admin", "secret")
