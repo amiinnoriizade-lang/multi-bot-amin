@@ -1,3 +1,11 @@
+## [0.13.34] - 2026-12-31
+### Fixed
+- Normalize numeric client IDs returned by Sanaei's independent Clients GET API to strings only in the /clients/update/{email} payload, matching the endpoint's Go clientPayloadWithHwid.id contract.
+- Preserve all other client fields, traffic counters, reset settings and expiry values unchanged during the update.
+
+### Tests
+- Add regression coverage for numeric and string IDs, preservation of the remaining payload, and rejection of boolean IDs before any remote write.
+
 ## [0.13.33] - 2026-12-31
 ### Fixed
 - Always show the customer Telegram “Increase volume” action for active, unexpired accounts with a finite quota, regardless of remaining traffic or whether the live traffic lookup succeeds.
