@@ -48,11 +48,13 @@ app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Lax",SES
 @app.after_request
 def _disable_html_cache(response):
  if response.mimetype=="text/html":
-  cache_control=response.headers.get("Cache-Control","").lower()
-  if "no-store" not in cache_control:
+  # Keep route-specific directives such as the customer portal's
+  # "no-store, private" policy intact.
+  if not response.headers.get("Cache-Control"):
    response.headers["Cache-Control"]="no-store, no-cache, must-revalidate, max-age=0"
-  response.headers["Pragma"]="no-cache"
-  response.headers["Expires"]="0"
+  response.headers.setdefault("Pragma","no-cache")
+  response.headers.setdefault("Expires","0")
+  response.headers.setdefault("Vary","Cookie")
  return response
 USER=os.getenv("WEB_ADMIN_USER","admin"); PASSWORD=os.getenv("WEB_ADMIN_PASSWORD","")
 if not PASSWORD: raise RuntimeError("WEB_ADMIN_PASSWORD must be configured in .env")
