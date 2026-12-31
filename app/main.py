@@ -1595,10 +1595,16 @@ async def main():
     row=next((x for x in list_native_panel_instances(cfg.database_path) if int(x['id'])==row_id),None)
     if row is None: raise ValueError('اتصال پنل پیدا نشد.')
     _,client,_=build_native_panel_adapter(cfg.database_path,cfg.encryption_key,row['instance_id'])
-    try: await client.login()
+    try:
+     if row['panel_type']=='pasarguard':
+      result=await client.verify_compatibility()
+      detail=f" و خواندن {result['groups']} گروه و {result['users']} کاربر آزمایش شد"
+     else:
+      await client.login()
+      detail=''
     finally: await client.close()
     client=None
-    return await c.message.answer('ورود API موفق بود؛ این آزمایش فقط احراز هویت را تأیید می‌کند.',reply_markup=kb([[('بازگشت به اتصال','admin:nativepanel:'+str(row_id))]]))
+    return await c.message.answer('اتصال API موفق بود'+detail+'؛ عملیات تغییردهنده اجرا نشد.',reply_markup=kb([[('بازگشت به اتصال','admin:nativepanel:'+str(row_id))]]))
    except Exception as exc:
     if client is not None:
      try: await client.close()
