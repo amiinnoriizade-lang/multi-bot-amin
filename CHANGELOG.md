@@ -1,3 +1,8 @@
+## [0.13.67] - 2026-12-31
+### Updated
+- Advertise WireGuard provisioning, limit updates, traffic counters, quota enforcement and expiry enforcement in the Node Agent capability response.
+- Correct the Node Agent sales module documentation to reflect the implemented WireGuard lifecycle.
+
 ## [0.13.66] - 2026-12-31
 ### Security
 - Restrict top-up finalization for locally expired accounts to exact Node Agent-linked accounts whose time expiry is still valid; ordinary VPN-UI/native accounts cannot use the Node Agent quota-exhaustion exception.

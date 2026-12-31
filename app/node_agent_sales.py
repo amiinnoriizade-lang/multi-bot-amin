@@ -1,8 +1,8 @@
-"""Sales lifecycle operations for accounts mapped to independent Node Agents.
+"""Provision and manage WireGuard accounts mapped to independent Node Agents.
 
-This first slice deliberately implements deletion only. WireGuard has no native
-per-peer enable flag, and quota/expiry enforcement needs a traffic/lease service;
-those operations fail closed until implemented rather than pretending to work.
+Client private keys remain encrypted on the panel host. Peer creation, status,
+quota, expiry, usage and deletion are confirmed against the exact registered
+Node Agent before local order/account state is finalized.
 """
 from __future__ import annotations
 

@@ -207,7 +207,7 @@ class WireGuard:
 
     def capabilities(self) -> dict[str, Any]:
         self.ensure_ready()
-        return {"wireguard": {"available": True, "operations": ["list", "create", "enable", "disable", "delete"]},
+        return {"wireguard": {"available": True, "operations": ["list", "provision", "create", "enable", "disable", "update_limits", "delete"], "quota_enforcement": True, "expiry_enforcement": True, "traffic_counters": True},
                 "openvpn": {"available": False, "reason": "not implemented"},
                 "ssh": {"available": False, "reason": "not implemented"}}
 
