@@ -1,3 +1,11 @@
+## [0.13.33] - 2026-12-31
+### Fixed
+- Always show the customer Telegram “Increase volume” action for active, unexpired accounts with a finite quota, regardless of remaining traffic or whether the live traffic lookup succeeds.
+- Keep exact-provider identity and reachability verification in the top-up checkout before an order can be created.
+
+### Tests
+- Add a regression test for the account-menu visibility rule, including accounts that still have quota remaining.
+
 ## [0.13.32] - 2026-12-31
 ### Fixed
 - Treat manager fixed plans as protocol-level sales catalog entries during renewal; an existing customer's renewal order is always pinned to the original account's panel connection and inbound, regardless of the catalog plan's original inbound/panel selection.
