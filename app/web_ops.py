@@ -602,7 +602,7 @@ async def _account_action_async(account_id, action):
                     cfg, int(account_id), account, native_link, action == "enable"
                 )
             raise ValueError(
-                "تمدید و افزایش حجم Node Agent تا تکمیل کنترل ترافیک و انقضا پشتیبانی نمی‌شوند."
+                "برای Node Agent فقط فعال‌سازی، غیرفعال‌سازی و حذف از این بخش مجاز است؛ تمدید و افزایش حجم از مسیر سفارش پرداخت‌شده انجام می‌شود."
             )
         if native_link:
             if account["status"] == "deleted":

@@ -1,3 +1,7 @@
+## [0.13.72] - 2026-12-31
+### Fixed
+- Replace the obsolete Node Agent administration message that claimed renewal and top-up were unsupported; those operations now run through the paid-order workflow, while this administrative action remains limited to enable/disable/delete.
+
 ## [0.13.71] - 2026-12-31
 ### Tests
 - Correct the encrypted-key retry regression fixture to use a cryptographically matching X25519 private/public keypair and assert that the journal stores only the encrypted private key.
