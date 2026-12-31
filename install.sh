@@ -201,12 +201,18 @@ for choice in "${selected_panels[@]}"; do
   echo "=== تنظیم اتصال اضافی $extra_name ==="
   ask_value "نام نمایشی اتصال $extra_name" "$extra_name" yes; extra_display_name="$REPLY"
   ask_value "آدرس HTTPS پنل $extra_name همراه پورت و Base Path" "" yes; extra_url="$REPLY"
-  ask_value "نام کاربری پنل $extra_name" "" yes; extra_user="$REPLY"
-  ask_secret "رمز عبور پنل $extra_name" "" yes; extra_password="$REPLY"
+  extra_user=""; extra_password=""; extra_api_token=""
+  if [[ "$extra_type" == "sanaei" ]]; then
+    ask_secret "API Token سنایی $extra_name" "" yes; extra_api_token="$REPLY"
+  else
+    ask_value "نام کاربری پنل $extra_name" "" yes; extra_user="$REPLY"
+    ask_secret "رمز عبور پنل $extra_name" "" yes; extra_password="$REPLY"
+  fi
   ask_value "شناسه Inboundهای مجاز این پنل (با کاما، مانند 1,2,7)" "" yes; extra_inbounds="$REPLY"
   EXTRA_PANEL_TYPE="$extra_type" EXTRA_PANEL_NAME="$extra_display_name" \
   EXTRA_PANEL_URL="$extra_url" EXTRA_PANEL_USER="$extra_user" \
-  EXTRA_PANEL_PASSWORD="$extra_password" EXTRA_PANEL_INBOUNDS="$extra_inbounds" \
+  EXTRA_PANEL_PASSWORD="$extra_password" EXTRA_PANEL_API_TOKEN="$extra_api_token" \
+  EXTRA_PANEL_INBOUNDS="$extra_inbounds" \
   .venv/bin/python - <<'PY'
 import asyncio, os
 from app.config import load_config
@@ -219,6 +225,7 @@ panel_type = os.environ["EXTRA_PANEL_TYPE"]
 base_url = os.environ["EXTRA_PANEL_URL"]
 username = os.environ["EXTRA_PANEL_USER"]
 password = os.environ["EXTRA_PANEL_PASSWORD"]
+api_token = os.environ.get("EXTRA_PANEL_API_TOKEN", "")
 name = os.environ["EXTRA_PANEL_NAME"]
 try:
     inbound_ids = sorted({int(x.strip()) for x in os.environ["EXTRA_PANEL_INBOUNDS"].split(",") if x.strip()})
@@ -229,7 +236,7 @@ if not inbound_ids or any(x <= 0 for x in inbound_ids):
 
 async def verify():
     await init_db(cfg.database_path, [])
-    client = create_vpnui_client(panel_type, base_url, username, password, True, False)
+    client = create_vpnui_client(panel_type, base_url, username, password, True, False, api_token=api_token)
     try:
         await client.login()
         live = await client.list_inbounds()
@@ -243,7 +250,7 @@ async def verify():
 asyncio.run(verify())
 save_panel(
     cfg.database_path, cfg.encryption_key, name=name, panel_type=panel_type,
-    base_url=base_url, username=username, password=password,
+    base_url=base_url, username=username, password=password, api_token=api_token,
     verify_tls=True, inbound_ids=inbound_ids,
 )
 print("اتصال X-UI ثبت و API آن بررسی شد؛ رمز به‌صورت رمزنگاری‌شده ذخیره شد.")
