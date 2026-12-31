@@ -443,6 +443,11 @@
 
 All notable changes to Multi-Bot are documented here.
 
+## [0.13.16] - 2026-12-31
+### Fixed
+- Make the public bootstrap installer and updater follow `feature/multi-panel-installer-v2` by default instead of silently switching installations to `main`.
+- Clarify that Sanaei is a remote panel endpoint and is never installed on the Multi-Bot host; its connection uses an encrypted API Token with Bearer authentication.
+
 ## [0.1.0] - 2026-12-28
 
 ### Added
