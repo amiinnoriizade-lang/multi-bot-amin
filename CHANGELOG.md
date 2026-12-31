@@ -1,3 +1,18 @@
+## [0.13.18] - 2026-12-31
+### Added
+- Added PasarGuard native API-key authentication using the panel's documented `X-Api-Key` header, alongside the existing OAuth2 password login.
+- Added encrypted storage for PasarGuard API keys and optional Remnawave Caddy Auth gate keys in the independent native-panel registry.
+- Updated the installer and web admin to collect provider-specific credentials; PasarGuard API-key mode no longer asks for a username/password.
+- Remnawave requests now send the optional Caddy Auth key in `X-Api-Key` while continuing to authenticate to the panel API with the JWT returned by `/api/auth/login`.
+
+### Authentication contract
+- Marzban and Marzneshin continue to use their documented OAuth2 password-token endpoints; the clients reacquire a Bearer access token after HTTP 401.
+- A Remnawave Caddy Auth key is a reverse-proxy gate credential, not a replacement for the panel JWT.
+- Installer validation for PasarGuard API keys checks group and user read access. Required write scopes must also be granted in PasarGuard for provisioning and lifecycle operations.
+
+### Validation
+- Added mocked tests for Pasarguard API-key header behavior and encrypted native-registry storage. CI and full suite results are pending; real-panel staging is still required.
+
 ## [0.13.17] - 2026-12-31
 ### Fixed
 - Configure the location and endpoint of every selected panel independently, allowing a panel already running on the bot host or on a separate server.
