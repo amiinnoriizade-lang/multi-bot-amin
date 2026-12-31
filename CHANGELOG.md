@@ -1,3 +1,9 @@
+## [0.13.39] - 2026-12-31
+### Added
+- Add an admin-only Web Admin page to register, inspect, enable and disable independent Linux Node Agents; node credentials are submitted only over the authenticated web UI and never through Telegram.
+- Add Telegram admin parity for listing, inspecting, enabling/disabling and read-only health/capability testing of registered Node Agents.
+- Keep node tests read-only; no WireGuard peer or account mutation is performed by a connection test.
+
 ## [0.13.38] - 2026-12-31
 ### Added
 - Add an encrypted multi-node registry for independently hosted Linux Node Agents, with strict HTTPS URL validation, local PEM certificate path validation, SHA-256 certificate pinning, per-node protocol allowlists and enabled/disabled routing state.

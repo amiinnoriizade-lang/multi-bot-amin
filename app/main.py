@@ -1487,6 +1487,7 @@ async def main():
     [('🌐 مشاهده Inboundهای پنل','admin:inbounds'),('🧪 Inbound اکانت تست','admin:trialinbound')],
     [('🔗 مدیریت چند اتصال VPN-UI','admin:vpnui_panels')]])
   rows.extend([[('🧩 مدیریت اتصال‌های پنل بومی','admin:nativepanels')],
+   [('🛰 مدیریت نودهای مستقل','admin:nodeagents')],
    [('💬 متن خوش‌آمدگویی','admin:welcome')],[('➕ قیمت افزایش حجم','admin:topupprice')],
    [('🎨 شخصی‌سازی برند','admin:branding')],[('💳 تنظیمات پرداخت','admin:payment')],
    [('📋 سفارش‌های در انتظار','admin:orders'),('👥 کاربران','admin:users')],
@@ -1559,6 +1560,44 @@ async def main():
     return await c.message.answer(f'اتصال API موفق بود؛ {len(rows)} Inbound دریافت شد.\\n'+summary,reply_markup=kb([[('بازگشت به اتصال','admin:vpnui_panel:'+str(row_id))]]))
    except Exception as exc:
     return await c.message.answer('آزمایش اتصال ناموفق بود: '+escape(str(exc)[:220]))
+  if action=='nodeagents':
+   try:
+    from .node_registry import list_node_agents
+    rows=list_node_agents(cfg.database_path); buttons=[]
+    for row in rows:
+     status='🟢' if row['enabled'] else '🔴'
+     buttons.append([(f"{status} {row['name']} | {row['node_id']} | {','.join(row['protocols'])}",f"admin:nodeagent:{row['node_id']}")])
+    buttons.append([('➕ ثبت / ویرایش نود','admin:nodeagenthelp')]); buttons.append([('⬅️ بازگشت','admin:home')])
+    return await c.message.answer('نودهای مستقل؛ توکن‌ها در تلگرام نمایش داده نمی‌شوند. ثبت اطلاعات محرمانه فقط از وب‌پنل انجام می‌شود:',reply_markup=kb(buttons))
+   except Exception as exc:
+    logging.exception('Node Agent registry listing failed')
+    return await c.message.answer('خواندن فهرست نودها ناموفق بود: '+escape(str(exc)[:180]))
+  if action=='nodeagenthelp':
+   return await c.message.answer('برای ثبت نود به وب‌پنل → «نودهای مستقل VPN» بروید. گواهی PEM باید روی سرور ربات باشد. توکن را در تلگرام ارسال نکنید. این نسخه فقط WireGuard را فعال می‌کند.',reply_markup=kb([[('⬅️ بازگشت','admin:nodeagents')]]))
+  if action.startswith('nodeagent:'):
+   try:
+    from .node_registry import list_node_agents
+    node_id=action.split(':',1)[1]
+    row=next((x for x in list_node_agents(cfg.database_path) if x['node_id']==node_id),None)
+    if row is None: raise ValueError('نود پیدا نشد.')
+    buttons=[[('غیرفعال‌سازی' if row['enabled'] else 'فعال‌سازی',f"admin:nodeagenttoggle:{node_id}:{0 if row['enabled'] else 1}")],[('🧪 آزمایش امن اتصال',f'admin:nodeagenttest:{node_id}')],[('⬅️ بازگشت','admin:nodeagents')]]
+    return await c.message.answer(f"نود: <b>{escape(row['name'])}</b>\\nشناسه: <code>{escape(node_id)}</code>\\nآدرس: {escape(row['base_url'])}\\nپروتکل‌ها: {escape(', '.join(row['protocols']))}\\nوضعیت: {'فعال' if row['enabled'] else 'غیرفعال'}",reply_markup=kb(buttons))
+   except Exception as exc: return await c.message.answer('نمایش نود ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('nodeagenttoggle:'):
+   try:
+    from .node_registry import set_node_agent_enabled
+    _,node_id,enabled=action.split(':',2)
+    if not set_node_agent_enabled(cfg.database_path,node_id,enabled=='1'): raise ValueError('نود پیدا نشد.')
+    return await c.message.answer('وضعیت نود تغییر کرد.',reply_markup=kb([[('بازگشت به نود','admin:nodeagent:'+node_id)],[('همه نودها','admin:nodeagents')]]))
+   except Exception as exc: return await c.message.answer('تغییر وضعیت نود ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('nodeagenttest:'):
+   try:
+    from .node_registry import inspect_node_agent
+    node_id=action.split(':',1)[1]
+    result=await inspect_node_agent(cfg.database_path,cfg.encryption_key,node_id)
+    wg=result['capabilities'].get('wireguard',{})
+    return await c.message.answer('اتصال TLS و توکن تأیید شد.\\nWireGuard: '+('فعال' if wg.get('available') else 'غیرفعال')+'\\nاین بررسی فقط‌خواندنی بود و تغییری روی نود نداد.',reply_markup=kb([[('بازگشت به نود','admin:nodeagent:'+node_id)],[('همه نودها','admin:nodeagents')]]))
+   except Exception as exc: return await c.message.answer('آزمایش Node Agent ناموفق بود: '+escape(str(exc)[:200]))
   if action=='nativepanels':
    try:
     rows=list_native_panel_instances(cfg.database_path); buttons=[]

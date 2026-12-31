@@ -6,6 +6,7 @@ from .order_labels import protocol_display_label, volume_display_label
 from .panel_accounts import list_unresolved_panel_operations
 from .panel_reconciliation import inspect_unresolved_operation
 from .native_panels import list_native_panel_instances, save_native_panel_instance, set_native_panel_instance_enabled, build_native_panel_adapter, resolve_native_plan
+from .node_registry import list_node_agents, save_node_agent, set_node_agent_enabled, inspect_node_agent
 from .plan_catalog import ensure_plan_catalog_schema, manager_plan_catalog_filter
 from .catalog_order import move_catalog_item, set_catalog_item_order, ensure_catalog_order_schema
 from io import BytesIO
@@ -477,7 +478,7 @@ def page(title,body,nav=True):
  '<a href="/welcome">💬 پیام خوش‌آمد</a><a href="/branding">🎨 شخصی‌سازی برند</a>'
  '<a href="/payments">💳 روش‌های پرداخت</a><a href="/reports">📊 گزارش فروش</a>'
  '<a href="/promotions">🏷 تخفیف‌ها و کمپین‌ها</a><a href="/support">🎧 پشتیبانی</a>'
- '<a href="/vpnui-panels">🌐 مدیریت چند پنل VPN-UI</a><a href="/native-panels">🧩 پنل‌های بومی (Marzban / Marzneshin / Remnawave / PasarGuard)</a>'
+ '<a href="/vpnui-panels">🌐 مدیریت چند پنل VPN-UI</a><a href="/native-panels">🧩 پنل‌های بومی (Marzban / Marzneshin / Remnawave / PasarGuard)</a><a href="/node-agents">🛰 نودهای مستقل VPN</a>'
  '<a href="/representatives">♙ مدیریت نمایندگان</a><a href="/representative-applications">📨 درخواست‌های نمایندگی</a><a href="/representative-contract-plans">📑 پلن‌های قرارداد نمایندگی</a><a href="/admins">🛡 مدیران پنل</a>'
  '<a href="/api-keys">🔑 API</a><a href="/backup">💾 دریافت بکاپ کامل</a>'
  '<a href="/restore">♻️ بازیابی بکاپ</a><a href="/logout">↪ خروج</a></nav></aside>')) if nav and (session.get("ok") or session.get("representative_ok")) else ""
@@ -1491,3 +1492,76 @@ def inspect_panel_operation_route(operation_id):
                            operation_id, str(exc)[:300])
         flash("بررسی فقط‌خواندنی انجام نشد: " + str(exc)[:220])
     return redirect("/panel-operations")
+
+
+@app.get("/node-agents")
+@auth
+def node_agents_page():
+    if session.get("role", "admin") != "admin": abort(403)
+    rows = list_node_agents(str(dbpath()))
+    body = ('<section class="glass panel"><h3>ثبت نود مستقل لینوکس</h3>'
+        '<p class="muted">در این نسخه فقط WireGuard عملیاتی است. توکن رمزنگاری می‌شود؛ PEM باید روی سرور ربات باشد و اثر انگشت SHA-256 گواهی واقعی نود در هر پاسخ بررسی می‌شود.</p>'
+        '<form method="post" action="/node-agents"><input type="hidden" name="_csrf" value="' + token() + '">'
+        '<div class="form-grid">'
+        '<label>شناسه یکتا<input class="field" name="node_id" required maxlength="64"></label>'
+        '<label>نام نمایشی<input class="field" name="name" required maxlength="80"></label>'
+        '<label>آدرس HTTPS نود<input class="field" name="base_url" type="url" required placeholder="https://node.example:8787"></label>'
+        '<label>Bearer Token<input class="field" name="token" type="password" required minlength="32" autocomplete="new-password"></label>'
+        '<label>مسیر مطلق PEM روی سرور ربات<input class="field" name="ca_cert_path" required></label>'
+        '<label>اثر انگشت SHA-256 گواهی نود<input class="field" name="certificate_sha256" required minlength="64" maxlength="95"></label>'
+        '</div><button class="btn" type="submit">ذخیره نود</button></form></section><section class="glass panel"><h3>نودهای ثبت‌شده</h3>');
+    if not rows: body += '<div class="empty">هنوز نودی ثبت نشده است.</div>'
+    else:
+        body += '<table><tr><th>شناسه</th><th>نام</th><th>آدرس</th><th>پروتکل</th><th>وضعیت</th><th>عملیات</th></tr>'
+        for row in rows:
+            nid=escape(row["node_id"])
+            body += ('<tr><td>'+nid+'</td><td>'+escape(row["name"])+'</td><td>'+escape(row["base_url"])+'</td><td>'+escape(", ".join(row["protocols"]))+'</td><td>'+("فعال" if row["enabled"] else "غیرفعال")+'</td><td>'
+             '<form method="post" action="/node-agents/'+nid+'/test" style="display:inline"><input type="hidden" name="_csrf" value="'+token()+'"><button class="btn">آزمایش فقط‌خواندنی</button></form> '
+             '<form method="post" action="/node-agents/'+nid+'/toggle" style="display:inline"><input type="hidden" name="_csrf" value="'+token()+'"><input type="hidden" name="enabled" value="'+("0" if row["enabled"] else "1")+'"><button class="btn">'+("غیرفعال‌سازی" if row["enabled"] else "فعال‌سازی")+'</button></form></td></tr>')
+        body += '</table>'
+    body += '</section>'
+    return page("مدیریت نودهای مستقل",body)
+
+
+@app.post("/node-agents")
+@auth
+def node_agents_save():
+    if session.get("role","admin") != "admin": abort(403)
+    check()
+    try:
+        from .config import load_config
+        cfg=load_config()
+        save_node_agent(str(dbpath()),cfg.encryption_key,node_id=request.form.get("node_id",""),
+            name=request.form.get("name",""),base_url=request.form.get("base_url",""),
+            token=request.form.get("token",""),ca_cert_path=request.form.get("ca_cert_path",""),
+            certificate_sha256=request.form.get("certificate_sha256",""),protocols=("wireguard",),enabled=True)
+        flash("نود با توکن رمزنگاری‌شده و Pin گواهی ذخیره شد؛ آزمایش فقط‌خواندنی را اجرا کنید.")
+    except Exception as exc: flash("ثبت نود انجام نشد: "+str(exc)[:220])
+    return redirect("/node-agents")
+
+
+@app.post("/node-agents/<node_id>/toggle")
+@auth
+def node_agents_toggle(node_id):
+    if session.get("role","admin") != "admin": abort(403)
+    check()
+    try:
+        if not set_node_agent_enabled(str(dbpath()),node_id,request.form.get("enabled")=="1"): raise ValueError("نود پیدا نشد.")
+        flash("وضعیت نود تغییر کرد.")
+    except Exception as exc: flash("تغییر وضعیت نود ناموفق بود: "+str(exc)[:200])
+    return redirect("/node-agents")
+
+
+@app.post("/node-agents/<node_id>/test")
+@auth
+def node_agents_test(node_id):
+    if session.get("role","admin") != "admin": abort(403)
+    check()
+    try:
+        from .config import load_config
+        cfg=load_config()
+        result=asyncio.run(inspect_node_agent(str(dbpath()),cfg.encryption_key,node_id))
+        wg=result["capabilities"].get("wireguard",{})
+        flash("اتصال امن برقرار شد؛ WireGuard: "+("فعال" if wg.get("available") else "غیرفعال")+". این آزمایش فقط‌خواندنی است.")
+    except Exception as exc: flash("آزمایش Node Agent ناموفق بود: "+str(exc)[:220])
+    return redirect("/node-agents")
