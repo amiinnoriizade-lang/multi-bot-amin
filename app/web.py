@@ -17,8 +17,41 @@ def dbpath():
  return p if p.is_absolute() else ROOT/p
 def db():
  c=sqlite3.connect(dbpath(),timeout=10); c.row_factory=sqlite3.Row; c.execute("PRAGMA busy_timeout=10000"); return c
-app=Flask(__name__); app.secret_key=os.getenv("WEB_SESSION_SECRET") or secrets.token_urlsafe(48)
+def _load_web_session_secret(secret_path=None):
+ configured=os.getenv("WEB_SESSION_SECRET","").strip()
+ if configured:
+  return configured
+ # A random fallback generated independently in each Gunicorn worker breaks
+ # Flask's signed-cookie sessions and causes intermittent CSRF failures.
+ path=Path(secret_path) if secret_path else ROOT/"data"/"web_session_secret.key"
+ path.parent.mkdir(parents=True,exist_ok=True)
+ import fcntl
+ fd=os.open(str(path),os.O_RDWR|os.O_CREAT,0o600)
+ try:
+  fcntl.flock(fd,fcntl.LOCK_EX)
+  raw=os.read(fd,4096).decode("utf-8").strip()
+  if not raw:
+   raw=secrets.token_urlsafe(48)
+   os.lseek(fd,0,os.SEEK_SET)
+   os.ftruncate(fd,0)
+   os.write(fd,raw.encode("utf-8"))
+   os.fsync(fd)
+  os.fchmod(fd,0o600)
+  return raw
+ finally:
+  fcntl.flock(fd,fcntl.LOCK_UN)
+  os.close(fd)
+
+app=Flask(__name__); app.secret_key=_load_web_session_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Lax",SESSION_COOKIE_SECURE=os.getenv("WEB_COOKIE_SECURE","false")=="true",PERMANENT_SESSION_LIFETIME=__import__("datetime").timedelta(hours=8),MAX_CONTENT_LENGTH=536870912)
+
+@app.after_request
+def _disable_html_cache(response):
+ if response.mimetype=="text/html":
+  response.headers["Cache-Control"]="no-store, no-cache, must-revalidate, max-age=0"
+  response.headers["Pragma"]="no-cache"
+  response.headers["Expires"]="0"
+ return response
 USER=os.getenv("WEB_ADMIN_USER","admin"); PASSWORD=os.getenv("WEB_ADMIN_PASSWORD","")
 if not PASSWORD: raise RuntimeError("WEB_ADMIN_PASSWORD must be configured in .env")
 def token():
