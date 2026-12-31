@@ -1545,7 +1545,7 @@ async def main():
     logging.exception('native panel registry listing failed')
     return await c.message.answer('خواندن اتصال‌های پنل بومی ناموفق بود: '+escape(str(exc)[:180]))
   if action=='nativepanelhelp':
-   return await c.message.answer('برای افزودن یا ویرایش اتصال‌های Marzban و PasarGuard وارد وب‌پنل شوید و بخش «پنل‌های بومی» را باز کنید. در آنجا رمز API به‌صورت رمزنگاری‌شده ذخیره می‌شود. از این منو می‌توانید اتصال‌ها را مشاهده، فعال/غیرفعال و ورود API را آزمایش کنید.',reply_markup=kb([[('⬅️ بازگشت','admin:nativepanels')]]))
+   return await c.message.answer('برای افزودن یا ویرایش اتصال‌های PasarGuard، Marzban، Marzneshin و Remnawave وارد وب‌پنل شوید و بخش «پنل‌های بومی» را باز کنید. در آنجا رمز API به‌صورت رمزنگاری‌شده ذخیره می‌شود. از این منو می‌توانید اتصال‌ها را مشاهده، فعال/غیرفعال و ورود API را آزمایش کنید.',reply_markup=kb([[('⬅️ بازگشت','admin:nativepanels')]]))
   if action.startswith('nativepanel:'):
    try:
     row_id=int(action.split(':',1)[1])
@@ -1609,6 +1609,10 @@ async def main():
      if row['panel_type']=='pasarguard':
       result=await client.verify_compatibility()
       detail=f" و خواندن {result['groups']} گروه و {result['users']} کاربر آزمایش شد"
+     elif row['panel_type']=='remnawave':
+      await client.login()
+      await client.request("GET", "/api/users")
+      detail=' و دسترسی خواندن API کاربران نیز تأیید شد'
      else:
       await client.login()
       detail=''
