@@ -12,7 +12,7 @@ class PanelSpec:
 PANEL_REGISTRY = {
     "vpn_ui": PanelSpec("vpn_ui", "VPN-UI", "stable", "vpn_ui", "Existing production integration retained from the source project."),
     "sanaei": PanelSpec("sanaei", "Sanaei (3x-ui fork)", "compatible", "xui", "Uses the X-UI API family; validate the exact panel build and enabled endpoints before production."),
-    "3x_ui": PanelSpec("3x_ui", "3X-UI", "compatible", "xui", "Uses the X-UI API family; validate the exact panel build and enabled endpoints before production."),
+    "3x_ui": PanelSpec("3x_ui", "3X-UI", "compatible", "xui", "Supports documented Bearer API token or session login; validate the exact panel build and enabled endpoints before production."),
     "alireza_xui": PanelSpec("alireza_xui", "Alireza X-UI", "compatible", "xui", "X-UI-compatible integration; endpoint compatibility must be confirmed against the installed release."),
     "pasarguard": PanelSpec("pasarguard", "PasarGuard", "api_client", "native", "Native API client and sales adapter are implemented; real-panel staging is still pending."),
     "marzban": PanelSpec("marzban", "Marzban", "api_client", "native", "Native API client and sales adapter are implemented; real-panel staging is still pending."),
