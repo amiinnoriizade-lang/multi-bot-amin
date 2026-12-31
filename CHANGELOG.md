@@ -1,3 +1,9 @@
+## [0.13.79] - 2026-12-31
+### Reliability
+- Reuse matching pending/unknown Node Agent delete and enable/disable operations after interrupted requests instead of creating a new idempotency key and leaving the account permanently blocked.
+- Verify unresolved operations match both the intended action and exact node/peer request before retrying.
+- Add regression coverage for matching retry reuse and mismatched-action blocking.
+
 ## [0.13.78] - 2026-12-31
 ### Reliability
 - Make Node Agent top-up target quota derive from the unfinalized local account volume rather than potentially already-updated remote metadata, preventing a retry after partial success from applying the same top-up twice.

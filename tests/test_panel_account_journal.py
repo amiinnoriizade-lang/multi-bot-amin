@@ -54,6 +54,36 @@ class TestPanelAccountJournal(unittest.TestCase):
             os.unlink(path)
         asyncio.run(go())
 
+    def test_matching_unresolved_operation_is_reused_and_mismatch_is_blocked(self):
+        async def go():
+            from app.panel_accounts import find_unresolved_panel_operation
+            path = tempfile.mktemp()
+            await init_db(path, [])
+            async with connect(path) as db:
+                cur = await db.execute("""
+                    INSERT INTO accounts
+                    (telegram_id,username,protocol,inbound_id,panel_identity,
+                     credential_enc,email,volume_gb,expiry_ms)
+                    VALUES(4,'retry_user','wg-c',0,'node-agent','enc',
+                           'retry@example.invalid',5,0)
+                """)
+                account_id = int(cur.lastrowid)
+                await db.commit()
+            request={"panel_type":"node_agent","node_id":"wg-eu",
+                     "peer_id":"peer-1","protocol":"wg-c"}
+            op,created=await begin_panel_operation(
+                path,account_id=account_id,operation_type="disable",
+                idempotency_key="disable-once",request=request)
+            self.assertTrue(created)
+            retry=await find_unresolved_panel_operation(
+                path,account_id=account_id,operation_type="disable",request=request)
+            self.assertEqual(retry["id"],op["id"])
+            with self.assertRaises(RuntimeError):
+                await find_unresolved_panel_operation(
+                    path,account_id=account_id,operation_type="enable",request=request)
+            os.unlink(path)
+        asyncio.run(go())
+
     def test_provider_mapping_is_persistent_and_scoped_to_panel_instance(self):
         async def go():
             path = tempfile.mktemp()

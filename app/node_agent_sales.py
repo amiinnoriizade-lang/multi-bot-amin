@@ -11,7 +11,8 @@ import uuid
 import time
 
 from .node_registry import build_node_agent_client
-from .panel_accounts import begin_panel_operation, finish_panel_operation
+from .panel_accounts import (begin_panel_operation, finish_panel_operation,
+                             find_unresolved_panel_operation)
 from .security import SecretBox
 from .wireguard import (generate_wireguard_keypair, render_wireguard_client_config,
                         wireguard_public_key)
@@ -37,16 +38,18 @@ async def delete_node_agent_account(cfg, account_id: int, account, link) -> str:
         metadata = json.loads(metadata)
     expected_key = str(metadata.get("public_key") or "").strip()
 
-    operation, created = await begin_panel_operation(
-        cfg.database_path,
-        account_id=int(account_id),
-        operation_type="delete",
-        idempotency_key=f"account:{int(account_id)}:node-agent-delete:{uuid.uuid4().hex}",
-        request={"panel_type": "node_agent", "node_id": node_id,
-                 "peer_id": peer_id, "protocol": protocol},
+    request = {"panel_type": "node_agent", "node_id": node_id,
+               "peer_id": peer_id, "protocol": protocol}
+    operation = await find_unresolved_panel_operation(
+        cfg.database_path, account_id=int(account_id), operation_type="delete",
+        request=request,
     )
-    if not created:
-        raise RuntimeError("A prior Node Agent account deletion is already journaled.")
+    if operation is None:
+        operation, _created = await begin_panel_operation(
+            cfg.database_path, account_id=int(account_id), operation_type="delete",
+            idempotency_key=f"account:{int(account_id)}:node-agent-delete:{uuid.uuid4().hex}",
+            request=request,
+        )
     client = None
     try:
         _node, client = build_node_agent_client(
@@ -73,7 +76,7 @@ async def delete_node_agent_account(cfg, account_id: int, account, link) -> str:
                 UPDATE panel_operations
                 SET status='succeeded',result_json=?,error=NULL,
                     updated_at=CURRENT_TIMESTAMP,completed_at=CURRENT_TIMESTAMP
-                WHERE id=? AND account_id=? AND status='pending'
+                WHERE id=? AND account_id=? AND status IN ('pending','unknown')
             """, (json.dumps({"deleted": True, "node_id": node_id,
                               "peer_id": peer_id}, sort_keys=True),
                   int(operation["id"]), int(account_id)))
@@ -116,14 +119,18 @@ async def set_node_agent_account_enabled(cfg, account_id: int, account, link, en
         metadata = json.loads(metadata)
     expected_key = str(metadata.get("public_key") or "").strip()
     action = "enable" if enabled else "disable"
-    operation, created = await begin_panel_operation(
+    request = {"panel_type": "node_agent", "node_id": node_id,
+               "peer_id": peer_id, "protocol": str(account["protocol"])}
+    operation = await find_unresolved_panel_operation(
         cfg.database_path, account_id=int(account_id), operation_type=action,
-        idempotency_key=f"account:{int(account_id)}:node-agent-{action}:{uuid.uuid4().hex}",
-        request={"panel_type": "node_agent", "node_id": node_id,
-                 "peer_id": peer_id, "protocol": str(account["protocol"])},
+        request=request,
     )
-    if not created:
-        raise RuntimeError("A prior Node Agent account state operation is already journaled.")
+    if operation is None:
+        operation, _created = await begin_panel_operation(
+            cfg.database_path, account_id=int(account_id), operation_type=action,
+            idempotency_key=f"account:{int(account_id)}:node-agent-{action}:{uuid.uuid4().hex}",
+            request=request,
+        )
     client = None
     try:
         _node, client = build_node_agent_client(
@@ -153,7 +160,7 @@ async def set_node_agent_account_enabled(cfg, account_id: int, account, link, en
                 UPDATE panel_operations
                 SET status='succeeded',result_json=?,error=NULL,
                     updated_at=CURRENT_TIMESTAMP,completed_at=CURRENT_TIMESTAMP
-                WHERE id=? AND account_id=? AND status='pending'
+                WHERE id=? AND account_id=? AND status IN ('pending','unknown')
             """, (json.dumps({"enabled": bool(enabled), "node_id": node_id,
                               "peer_id": peer_id}, sort_keys=True),
                   int(operation["id"]), int(account_id)))

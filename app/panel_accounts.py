@@ -203,6 +203,31 @@ async def begin_panel_operation(
         return dict(row), True
 
 
+async def find_unresolved_panel_operation(
+    path: str, *, account_id: int, operation_type: str, request: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Find a matching pending/unknown account operation so retries reuse its key."""
+    from .db import connect
+    async with connect(path) as db:
+        row = await (await db.execute("""
+            SELECT * FROM panel_operations
+            WHERE account_id=? AND status IN ('pending','unknown')
+            ORDER BY id DESC LIMIT 1
+        """, (int(account_id),))).fetchone()
+    if row is None:
+        return None
+    value = dict(row)
+    try:
+        stored_request = json.loads(value.get("request_json") or "{}")
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("Unresolved panel operation has invalid request data.") from exc
+    if value.get("operation_type") != str(operation_type).strip().lower() or stored_request != (request or {}):
+        raise RuntimeError(
+            f"Account has unresolved panel operation {value['id']} ({value['operation_type']}); reconcile it before another action."
+        )
+    return value
+
+
 async def finish_panel_operation(
     path: str,
     operation_id: int,
