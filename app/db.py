@@ -5,8 +5,8 @@ import aiosqlite, json
 SCHEMA='''
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS users(telegram_id INTEGER PRIMARY KEY, username TEXT, first_seen TEXT DEFAULT CURRENT_TIMESTAMP, representative_id INTEGER);
-CREATE TABLE IF NOT EXISTS plans(code TEXT PRIMARY KEY, protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL DEFAULT 0, volume_gb INTEGER NOT NULL CHECK(volume_gb>=0), months INTEGER NOT NULL CHECK(months>=1), price INTEGER NOT NULL CHECK(price>=0), enabled INTEGER NOT NULL DEFAULT 1, transport TEXT NOT NULL DEFAULT 'udp', description TEXT NOT NULL DEFAULT '', show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)), catalog_owner_representative_id INTEGER, sort_order INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY AUTOINCREMENT, telegram_id INTEGER NOT NULL, plan_code TEXT NOT NULL, username TEXT NOT NULL, protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL, volume_gb INTEGER NOT NULL, months INTEGER NOT NULL, amount INTEGER NOT NULL, base_amount INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'awaiting_receipt', receipt_file_id TEXT, panel_client_id TEXT, error TEXT, renewal_account_id INTEGER, transport TEXT NOT NULL DEFAULT 'udp', created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, representative_id INTEGER, paid_at TEXT, representative_plan_id INTEGER);
+CREATE TABLE IF NOT EXISTS plans(code TEXT PRIMARY KEY, protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL DEFAULT 0, panel_id INTEGER, native_panel_instance_id TEXT, native_plan_code TEXT, volume_gb INTEGER NOT NULL CHECK(volume_gb>=0), months INTEGER NOT NULL CHECK(months>=1), price INTEGER NOT NULL CHECK(price>=0), enabled INTEGER NOT NULL DEFAULT 1, transport TEXT NOT NULL DEFAULT 'udp', description TEXT NOT NULL DEFAULT '', show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)), catalog_owner_representative_id INTEGER, sort_order INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY AUTOINCREMENT, telegram_id INTEGER NOT NULL, plan_code TEXT NOT NULL, username TEXT NOT NULL, protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL, panel_id INTEGER, native_panel_instance_id TEXT, native_plan_code TEXT, volume_gb INTEGER NOT NULL, months INTEGER NOT NULL, amount INTEGER NOT NULL, base_amount INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'awaiting_receipt', receipt_file_id TEXT, panel_client_id TEXT, error TEXT, renewal_account_id INTEGER, transport TEXT NOT NULL DEFAULT 'udp', created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, representative_id INTEGER, paid_at TEXT, representative_plan_id INTEGER);
 CREATE TABLE IF NOT EXISTS sales_automation_jobs(
  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, telegram_id INTEGER NOT NULL,
  event_key TEXT NOT NULL, due_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending'
@@ -49,9 +49,9 @@ CREATE TABLE IF NOT EXISTS finance_adjustments(
  created_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS idx_finance_adjustments_type ON finance_adjustments(entry_type,created_at);
 
-CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY AUTOINCREMENT, telegram_id INTEGER NOT NULL, username TEXT NOT NULL COLLATE NOCASE UNIQUE, protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL, panel_identity TEXT NOT NULL, credential_enc TEXT NOT NULL, email TEXT NOT NULL UNIQUE, volume_gb INTEGER NOT NULL, expiry_ms INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'active', order_id INTEGER, transport TEXT NOT NULL DEFAULT 'udp', created_at TEXT DEFAULT CURRENT_TIMESTAMP, representative_id INTEGER);
+CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY AUTOINCREMENT, telegram_id INTEGER NOT NULL, username TEXT NOT NULL COLLATE NOCASE UNIQUE, protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL, panel_id INTEGER, panel_identity TEXT NOT NULL, credential_enc TEXT NOT NULL, email TEXT NOT NULL UNIQUE, volume_gb INTEGER NOT NULL, expiry_ms INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'active', order_id INTEGER, transport TEXT NOT NULL DEFAULT 'udp', created_at TEXT DEFAULT CURRENT_TIMESTAMP, representative_id INTEGER);
 CREATE TABLE IF NOT EXISTS test_claims(telegram_id INTEGER PRIMARY KEY, claimed_at TEXT DEFAULT CURRENT_TIMESTAMP, account_id INTEGER);
-CREATE TABLE IF NOT EXISTS dynamic_services(id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL DEFAULT 0, months INTEGER NOT NULL CHECK(months BETWEEN 1 AND 36), rate INTEGER NOT NULL CHECK(rate BETWEEN 1 AND 100000000), min_gb INTEGER NOT NULL DEFAULT 1 CHECK(min_gb BETWEEN 1 AND 10000), max_gb INTEGER NOT NULL DEFAULT 1000 CHECK(max_gb = 0 OR max_gb BETWEEN min_gb AND 10000), enabled INTEGER NOT NULL DEFAULT 1, transport TEXT NOT NULL DEFAULT 'udp', description TEXT NOT NULL DEFAULT '', show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)), discount_from_gb INTEGER NOT NULL DEFAULT 0, discount_rate INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS dynamic_services(id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL DEFAULT 0, panel_id INTEGER, months INTEGER NOT NULL CHECK(months BETWEEN 1 AND 36), rate INTEGER NOT NULL CHECK(rate BETWEEN 1 AND 100000000), min_gb INTEGER NOT NULL DEFAULT 1 CHECK(min_gb BETWEEN 1 AND 10000), max_gb INTEGER NOT NULL DEFAULT 1000 CHECK(max_gb = 0 OR max_gb BETWEEN min_gb AND 10000), enabled INTEGER NOT NULL DEFAULT 1, transport TEXT NOT NULL DEFAULT 'udp', description TEXT NOT NULL DEFAULT '', show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)), discount_from_gb INTEGER NOT NULL DEFAULT 0, discount_rate INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS support_messages(
  id INTEGER PRIMARY KEY AUTOINCREMENT, telegram_id INTEGER NOT NULL, message TEXT NOT NULL,
  created_at TEXT DEFAULT CURRENT_TIMESTAMP, status TEXT NOT NULL DEFAULT 'open',
@@ -100,7 +100,8 @@ CREATE TABLE IF NOT EXISTS representative_telegram_bots(
 CREATE TABLE IF NOT EXISTS representative_plans(
  id INTEGER PRIMARY KEY AUTOINCREMENT, representative_id INTEGER NOT NULL,
  name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
- protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL,
+ protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL, panel_id INTEGER,
+ native_panel_instance_id TEXT, native_plan_code TEXT,
  volume_gb INTEGER NOT NULL CHECK(volume_gb>=0),
  months INTEGER NOT NULL CHECK(months BETWEEN 1 AND 120),
  min_gb INTEGER NOT NULL DEFAULT 1 CHECK(min_gb>=1), max_gb INTEGER NOT NULL DEFAULT 10000 CHECK(max_gb=0 OR max_gb>=min_gb),
@@ -190,6 +191,13 @@ async def init_db(path,plans,inbounds=None):
   await db.executescript(SCHEMA)
   from .panel_accounts import ensure_panel_account_schema
   await ensure_panel_account_schema(db)
+  # Exact Native plan identity is stored separately from the manager's catalog
+  # code so identical provider mapping keys can exist on different instances.
+  for table in ("plans", "orders", "representative_plans"):
+   columns={r["name"] for r in await (await db.execute("PRAGMA table_info("+table+")")).fetchall()}
+   for column in ("native_panel_instance_id","native_plan_code"):
+    if column not in columns:
+     await db.execute("ALTER TABLE "+table+" ADD COLUMN "+column+" TEXT")
   # Add independent manual display order to each sales catalog.
   for table in ('plans','dynamic_services','representative_plans'):
    cols={r['name'] for r in await (await db.execute('PRAGMA table_info('+table+')')).fetchall()}
@@ -236,21 +244,30 @@ async def init_db(path,plans,inbounds=None):
    await db.execute("ALTER TABLE representative_plans RENAME TO representative_plans_legacy")
    await db.execute("""CREATE TABLE representative_plans(
     id INTEGER PRIMARY KEY AUTOINCREMENT,representative_id INTEGER NOT NULL,
-    name TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)),protocol TEXT NOT NULL,inbound_id INTEGER NOT NULL,
+    name TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)),protocol TEXT NOT NULL,inbound_id INTEGER NOT NULL,panel_id INTEGER,
+    native_panel_instance_id TEXT,native_plan_code TEXT,
     volume_gb INTEGER NOT NULL CHECK(volume_gb>=0),months INTEGER NOT NULL CHECK(months BETWEEN 1 AND 120),
     min_gb INTEGER NOT NULL DEFAULT 1 CHECK(min_gb>=1),max_gb INTEGER NOT NULL DEFAULT 10000 CHECK(max_gb=0 OR max_gb>=min_gb),
     pricing_mode TEXT NOT NULL CHECK(pricing_mode IN ('fixed','per_gb')),price INTEGER NOT NULL CHECK(price>0),
     enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,sort_order INTEGER NOT NULL DEFAULT 0,
     UNIQUE(representative_id,name COLLATE NOCASE))""")
-   copy_columns=("id","representative_id","name","description","show_description","protocol","inbound_id","volume_gb","months",
-                 "min_gb","max_gb","pricing_mode","price","enabled","created_at","updated_at")
-   defaults={"description":"''","show_description":"1","min_gb":"1","max_gb":"10000","enabled":"1",
-             "created_at":"CURRENT_TIMESTAMP","updated_at":"CURRENT_TIMESTAMP"}
+   copy_columns=("id","representative_id","name","description","show_description","protocol","inbound_id","panel_id",
+                 "native_panel_instance_id","native_plan_code","volume_gb","months","min_gb","max_gb","pricing_mode",
+                 "price","enabled","created_at","updated_at","sort_order")
+   defaults={"description":"''","show_description":"1","panel_id":"NULL","native_panel_instance_id":"NULL",
+             "native_plan_code":"NULL","min_gb":"1","max_gb":"10000","enabled":"1",
+             "created_at":"CURRENT_TIMESTAMP","updated_at":"CURRENT_TIMESTAMP","sort_order":"0"}
    select_expr=[column if column in rep_plan_cols else defaults[column] for column in copy_columns]
    await db.execute("INSERT INTO representative_plans ("+",".join(copy_columns)+") SELECT "+",".join(select_expr)+" FROM representative_plans_legacy")
    await db.execute("DROP TABLE representative_plans_legacy")
    await db.execute("CREATE INDEX IF NOT EXISTS idx_rep_plans_catalog ON representative_plans(representative_id,enabled,id)")
+  # The legacy representative-plan table may be rebuilt above to widen its
+  # quota CHECK constraint. Re-apply Native identity columns after that rebuild.
+  rep_native_cols={r['name'] for r in await (await db.execute("PRAGMA table_info(representative_plans)")).fetchall()}
+  for column in ("native_panel_instance_id","native_plan_code"):
+   if column not in rep_native_cols:
+    await db.execute("ALTER TABLE representative_plans ADD COLUMN "+column+" TEXT")
   # Recreate the representative ordering column after legacy table rebuilds.
   rep_order_cols={r['name'] for r in await (await db.execute('PRAGMA table_info(representative_plans)')).fetchall()}
   if 'sort_order' not in rep_order_cols:
@@ -504,6 +521,8 @@ async def init_db(path,plans,inbounds=None):
    for p in plans:
     if p.get('protocol') in SUPPORTED_PROTOCOLS and int(p.get('months',0))>0 and int(p.get('volume_gb',-1))>=0:
      await db.execute('INSERT OR IGNORE INTO plans(code,protocol,inbound_id,volume_gb,months,price) VALUES(?,?,?,?,?,?)',(p['code'],p['protocol'],int((inbounds or {}).get(p['protocol'],0)),int(p['volume_gb']),int(p['months']),int(p['price'])))
+  from .panel_routing import ensure_vpnui_routing_schema
+  await ensure_vpnui_routing_schema(db)
   await db.commit()
 async def save_user(path,user,referral_code=None,customer_referral_code=None):
  async with connect(path) as db:
@@ -730,14 +749,23 @@ async def add_order(path,uid,plan,username,inbound,promotion_code=None):
   if p['inbound_id'] and int(p['inbound_id']) != int(inbound): raise ValueError('Inbound پلن تغییر کرده؛ دوباره خرید را شروع کنید')
   inbound=int(p['inbound_id'] or inbound)
   base_amount=int(p['price'])
+  node_agent_route = str(p['native_plan_code'] or '') == '__node_agent_wireguard__'
+  if node_agent_route:
+   node_id=str(p['native_panel_instance_id'] or '').strip()
+   if normalize_protocol(p['protocol']) != 'wg-c' or not node_id:
+    raise ValueError('پلن Node Agent باید WireGuard و دارای شناسه نود دقیق باشد.')
+   node=await (await db.execute("SELECT enabled,protocols_json FROM node_agents WHERE node_id=?",(node_id,))).fetchone()
+   if not node or not node['enabled'] or 'wireguard' not in {str(x).lower() for x in json.loads(node['protocols_json'] or '[]')}:
+    raise ValueError('نود WireGuard انتخاب‌شده ثبت نشده، غیرفعال است یا قابلیت WireGuard ندارد.')
+   inbound=0
   amount=await _representative_price(db,uid,base_amount,plan_code=plan,protocol=p['protocol'],inbound_id=inbound)
   amount,promo=await _promotion_price(db,uid,amount,promotion_code)
-  await _validate_representative_sale(db,uid,p['protocol'],inbound,amount=amount,volume_gb=p['volume_gb'])
+  await _validate_representative_sale(db,uid,p['protocol'],inbound,amount=amount,volume_gb=p['volume_gb'],ignore_protocol_inbound_allowlists=node_agent_route)
   cur=await db.execute('SELECT 1 FROM accounts WHERE username=? COLLATE NOCASE',(username,))
   if await cur.fetchone(): raise ValueError('این نام کاربری قبلاً استفاده شده است.')
   cur=await db.execute("SELECT 1 FROM orders WHERE username=? COLLATE NOCASE AND status IN ('awaiting_receipt','review','processing')",(username,))
   if await cur.fetchone(): raise ValueError('این نام کاربری در یک سفارش دیگر رزرو شده است.')
-  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,amount,base_amount,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,(SELECT representative_id FROM users WHERE telegram_id=?))',(uid,plan,username,p['protocol'],inbound,p['volume_gb'],p['months'],amount,base_amount,p['transport'],uid))
+  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,volume_gb,months,amount,base_amount,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT representative_id FROM users WHERE telegram_id=?))',(uid,plan,username,p['protocol'],inbound,p['panel_id'],p['native_panel_instance_id'],p['native_plan_code'],p['volume_gb'],p['months'],amount,base_amount,p['transport'],uid))
   if promo: await db.execute('INSERT INTO promotion_redemptions(code,telegram_id,order_id,discount_amount) VALUES(?,?,?,?)',(promo[0],uid,cur.lastrowid,promo[1]))
   await _enqueue_payment_reminders(db,cur.lastrowid,uid)
   await db.commit(); plan_data=dict(p); plan_data['price']=amount; plan_data['discount_amount']=promo[1] if promo else 0; return cur.lastrowid,plan_data
@@ -746,9 +774,9 @@ async def representative_catalog(path, uid):
   row=await (await db.execute("""SELECT r.id FROM users u JOIN representatives r
    ON r.id=u.representative_id WHERE u.telegram_id=? AND r.active=1""",(int(uid),))).fetchone()
   if not row: return None
-  rows=await (await db.execute("""SELECT id,name,description,show_description,protocol,inbound_id,volume_gb,min_gb,max_gb,
-   months,pricing_mode,price FROM representative_plans
-   WHERE representative_id=? AND enabled=1 ORDER BY sort_order,id""",(int(row['id']),))).fetchall()
+  rows=await (await db.execute("""SELECT id,name,description,show_description,protocol,inbound_id,panel_id,
+   native_panel_instance_id,native_plan_code,volume_gb,min_gb,max_gb,months,pricing_mode,price
+   FROM representative_plans WHERE representative_id=? AND enabled=1 ORDER BY sort_order,id""",(int(row['id']),))).fetchall()
   return [dict(x) for x in rows]
 
 
@@ -771,6 +799,21 @@ async def add_representative_plan_order(path, uid, plan_id, username, promotion_
   plan=await (await db.execute("""SELECT * FROM representative_plans
    WHERE id=? AND representative_id=? AND enabled=1""",(int(plan_id),rid))).fetchone()
   if not plan: raise ValueError('پلن نماینده دیگر فعال یا در دسترس نیست.')
+  native_instance=str(plan['native_panel_instance_id'] or '').strip()
+  native_code=str(plan['native_plan_code'] or '').strip()
+  if bool(native_instance) != bool(native_code):
+   raise ValueError('هویت Native پلن ناقص است؛ سفارش ایجاد نشد.')
+  if native_instance:
+   native_assignment=await (await db.execute("""SELECT n.plan_map_json,n.enabled
+    FROM representative_native_panel_links l JOIN native_panel_instances n
+     ON n.instance_id=l.panel_instance_id
+    WHERE l.representative_id=? AND l.panel_instance_id=?""",(rid,native_instance))).fetchone()
+   if not native_assignment or not native_assignment['enabled']:
+    raise ValueError('این اتصال Native به نماینده تخصیص داده نشده یا غیرفعال است.')
+   native_map=json.loads(native_assignment['plan_map_json'] or '{}')
+   mapped=native_map.get(native_code)
+   if not isinstance(mapped,dict) or str(mapped.get('protocol','')).lower()!=str(plan['protocol']).lower():
+    raise ValueError('کد پلن Native در نگاشت همین اتصال وجود ندارد یا پروتکل آن متفاوت است.')
   protocol=str(plan['protocol']).lower()
   inbound=int(plan['inbound_id'])
   volume=int(plan['volume_gb'])
@@ -793,10 +836,11 @@ async def add_representative_plan_order(path, uid, plan_id, username, promotion_
   if await (await db.execute("SELECT 1 FROM orders WHERE username=? COLLATE NOCASE AND status IN ('awaiting_receipt','review','processing')",(username,))).fetchone():
    raise ValueError('این نام کاربری در یک سفارش دیگر رزرو شده است.')
   cur=await db.execute("""INSERT INTO orders
-   (telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,amount,
+   (telegram_id,plan_code,username,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,volume_gb,months,amount,
     base_amount,transport,representative_id,representative_plan_id)
-   VALUES(?,?,?,?,?,?,?,?,0,?, ?,?)""",
-   (int(uid),f"rep-{int(plan_id)}",username,protocol,inbound,volume,months,
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)""",
+   (int(uid),f"rep-{int(plan_id)}",username,protocol,inbound,plan['panel_id'],
+    plan['native_panel_instance_id'],plan['native_plan_code'],volume,months,
     amount,'tcp' if protocol=='openvpn' else 'udp',rid,int(plan_id)))
   oid=int(cur.lastrowid)
   if promo:
@@ -864,11 +908,27 @@ async def finish_order(path,oid,identity,account_values,*,provider_link=None,pan
      str(provider_link["provider_username"]).strip(),str(provider_link.get("subscription_url") or "").strip(),
      json.dumps(provider_link.get("group_ids") or [],ensure_ascii=False,sort_keys=True),
      json.dumps(provider_link.get("metadata") or {},ensure_ascii=False,sort_keys=True)))
+   op_row=await (await db.execute(
+    "SELECT request_json FROM panel_operations WHERE id=? AND operation_type='create' AND order_id=?",
+    (int(panel_operation_id),int(oid))
+   )).fetchone()
+   if not op_row:
+    raise ValueError("Native panel create journal was not found; refusing to finalize the order.")
+   try:
+    operation_request=json.loads(op_row['request_json'] or '{}')
+   except (TypeError,ValueError) as exc:
+    raise ValueError("Native panel create journal is invalid; refusing to finalize the order.") from exc
+   if str(provider_link["panel_type"]).strip().lower()=="node_agent":
+    # The account row above already stores its encrypted credential. Remove the
+    # temporary retry copy from the operation journal in this same transaction.
+    operation_request.pop("wg_private_key_enc",None)
+    operation_request.pop("wg_public_key",None)
    op=await db.execute("""
-    UPDATE panel_operations SET status='succeeded',result_json=?,error=NULL,
+    UPDATE panel_operations SET status='succeeded',result_json=?,request_json=?,error=NULL,
      account_id=?,updated_at=CURRENT_TIMESTAMP,completed_at=CURRENT_TIMESTAMP
     WHERE id=? AND operation_type='create' AND order_id=? AND status IN ('pending','unknown')
    """,(json.dumps(provider_link.get("operation_result") or {},ensure_ascii=False,sort_keys=True),
+     json.dumps(operation_request,ensure_ascii=False,sort_keys=True),
      account_id,int(panel_operation_id),int(oid)))
    if op.rowcount!=1:
     raise ValueError("Native panel create journal was not pending; refusing to finalize the order.")
@@ -915,13 +975,21 @@ async def finish_topup(path, order_id, account_id, gigabytes, *, panel_operation
    (int(order_id),int(account_id))
   )).fetchone()
   account=await (await db.execute(
-   "SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status='active'",
+   "SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status IN ('active','expired')",
    (int(account_id),int(order['telegram_id']) if order else 0)
   )).fetchone()
   if not order or not account or int(order['topup_gb'] or 0)!=int(gigabytes):
    raise ValueError('وضعیت سفارش افزایش حجم یا حساب مقصد تغییر کرده است.')
+  if account['status']=='expired':
+   node_link=await (await db.execute(
+    "SELECT panel_type FROM panel_account_links WHERE account_id=?",(int(account_id),)
+   )).fetchone()
+   if not node_link or str(node_link['panel_type']).lower()!='node_agent':
+    raise ValueError('تمدید حجم برای حساب منقضی‌شده فقط از مسیر Node Agent مجاز است.')
+  if int(account['expiry_ms'] or 0) <= int(__import__('time').time()*1000):
+   raise ValueError('افزایش حجم پس از پایان انقضا مجاز نیست؛ ابتدا تمدید کنید.')
   new_volume=int(account['volume_gb'] or 0)+int(gigabytes)
-  await db.execute("UPDATE accounts SET volume_gb=? WHERE id=?",(new_volume,int(account_id)))
+  await db.execute("UPDATE accounts SET volume_gb=?,status='active' WHERE id=?",(new_volume,int(account_id)))
   if panel_operation_id is not None:
    op=await db.execute("""
     UPDATE panel_operations SET status='succeeded',result_json='{"confirmed":true}',
@@ -1068,14 +1136,14 @@ async def dynamic_services(path, enabled_only=True):
  async with connect(path) as db:
   q='SELECT * FROM dynamic_services'+(' WHERE enabled=1' if enabled_only else '')+' ORDER BY sort_order,code'
   return await (await db.execute(q)).fetchall()
-async def add_dynamic_service(path,code,protocol,months,rate,min_gb,max_gb,inbound_id=0,transport='udp',description='',discount_from_gb=0,discount_rate=0):
+async def add_dynamic_service(path,code,protocol,months,rate,min_gb,max_gb,inbound_id=0,transport='udp',description='',discount_from_gb=0,discount_rate=0,panel_id=None):
  description=str(description or '').strip(); discount_from_gb=int(discount_from_gb or 0); discount_rate=int(discount_rate or 0)
  if len(description)>1000: raise ValueError('توضیحات سرویس حداکثر ۱۰۰۰ نویسه است')
  if discount_from_gb<0 or discount_rate<0 or (discount_from_gb==0 and discount_rate!=0) or (discount_from_gb>0 and not 1<=discount_rate<rate): raise ValueError('آستانه تخفیف و نرخ تخفیفی معتبر نیستند')
  async with connect(path) as db:
-  await db.execute('INSERT INTO dynamic_services(code,protocol,inbound_id,months,rate,min_gb,max_gb,transport,description,discount_from_gb,discount_rate) VALUES(?,?,?,?,?,?,?,?,?,?,?)',(code,protocol,inbound_id,months,rate,min_gb,max_gb,transport,description,discount_from_gb,discount_rate)); await db.commit()
+  await db.execute('INSERT INTO dynamic_services(code,protocol,inbound_id,panel_id,months,rate,min_gb,max_gb,transport,description,discount_from_gb,discount_rate) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(code,protocol,inbound_id,panel_id,months,rate,min_gb,max_gb,transport,description,discount_from_gb,discount_rate)); await db.commit()
 async def update_dynamic_service(path,code,field,value):
- if field not in ('protocol','inbound_id','months','rate','min_gb','max_gb','enabled','transport','description','discount_from_gb','discount_rate'): raise ValueError('invalid field')
+ if field not in ('protocol','inbound_id','panel_id','months','rate','min_gb','max_gb','enabled','transport','description','discount_from_gb','discount_rate'): raise ValueError('invalid field')
  if field=='description':
   value=str(value or '').strip()
   if len(value)>1000: raise ValueError('توضیحات سرویس حداکثر ۱۰۰۰ نویسه است')
@@ -1121,26 +1189,45 @@ async def add_custom_order(path,uid,service_code,volume,username,inbound,promoti
    int(owner['representative_id']) if owner and owner['representative_id'] is not None else None)
   # Representative dynamic plans are order snapshots, not manager catalog entries.
   if owner_id is None:
-   await db.execute('INSERT INTO plans(code,protocol,inbound_id,volume_gb,months,price,enabled,transport,description,catalog_owner_representative_id) VALUES(?,?,?,?,?,?,1,?,?,NULL) ON CONFLICT(code) DO UPDATE SET protocol=excluded.protocol,inbound_id=excluded.inbound_id,volume_gb=excluded.volume_gb,months=excluded.months,price=excluded.price,enabled=1,transport=excluded.transport,description=excluded.description,catalog_owner_representative_id=NULL',(plan_code,row['protocol'],inbound,volume,row['months'],base_amount,row['transport'],row['description']))
-  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,amount,base_amount,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',(uid,plan_code,username,row['protocol'],inbound,volume,row['months'],price,base_amount,row['transport'],owner_id))
+   await db.execute('INSERT INTO plans(code,protocol,inbound_id,panel_id,volume_gb,months,price,enabled,transport,description,catalog_owner_representative_id) VALUES(?,?,?,?,?,?,?,1,?,?,NULL) ON CONFLICT(code) DO UPDATE SET protocol=excluded.protocol,inbound_id=excluded.inbound_id,panel_id=excluded.panel_id,volume_gb=excluded.volume_gb,months=excluded.months,price=excluded.price,enabled=1,transport=excluded.transport,description=excluded.description,catalog_owner_representative_id=NULL',(plan_code,row['protocol'],inbound,row['panel_id'],volume,row['months'],base_amount,row['transport'],row['description']))
+  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,panel_id,volume_gb,months,amount,base_amount,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(uid,plan_code,username,row['protocol'],inbound,row['panel_id'],volume,row['months'],price,base_amount,row['transport'],owner_id))
   if promo: await db.execute('INSERT INTO promotion_redemptions(code,telegram_id,order_id,discount_amount) VALUES(?,?,?,?)',(promo[0],uid,cur.lastrowid,promo[1]))
   await _enqueue_payment_reminders(db,cur.lastrowid,uid)
   await db.commit()
   return cur.lastrowid,{'discount_amount':promo[1] if promo else 0,'protocol':row['protocol'],'volume_gb':volume,'months':row['months'],'price':price,'base_price':base_amount,'rate':effective_rate,'base_rate':row['rate'],'discount_from_gb':discount_from,'discount_rate':discount_rate,'transport':row['transport']}
 
 
-async def add_renewal_order(path,uid,account_id,plan_code):
+async def add_renewal_order(path,uid,account_id,plan_code,encryption_key=None):
  async with connect(path) as db:
   await db.execute('BEGIN IMMEDIATE')
-  a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status='active'",(account_id,uid))).fetchone()
+  a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status IN ('active','expired')",(account_id,uid))).fetchone()
   p=await (await db.execute('SELECT * FROM plans WHERE code=? AND enabled=1',(plan_code,))).fetchone()
   if not a or not p: raise ValueError('حساب یا پلن معتبر نیست.')
-  if a['protocol'] != p['protocol']: raise ValueError('پروتکل پلن با حساب یکسان نیست.')
-  if p['inbound_id'] and int(a['inbound_id']) != int(p['inbound_id']): raise ValueError('Inbound پلن با حساب یکسان نیست؛ پلن همان Inbound را انتخاب کنید.')
+  if normalize_protocol(a['protocol']) != normalize_protocol(p['protocol']):
+   raise ValueError('پروتکل پلن با حساب یکسان نیست.')
+  native_link=await (await db.execute(
+   "SELECT panel_type,panel_instance_id FROM panel_account_links WHERE account_id=?",(int(account_id),)
+  )).fetchone()
+  node_agent_route=bool(native_link and str(native_link['panel_type']).lower()=='node_agent')
+  if not node_agent_route and a['status']!='active':
+   raise ValueError('فقط حساب فعال قابل تمدید است.')
+  if node_agent_route:
+   if str(p['native_plan_code'] or '')!='__node_agent_wireguard__' or str(p['native_panel_instance_id'] or '')!=str(native_link['panel_instance_id']):
+    raise ValueError('پلن تمدید باید به همان نود WireGuard حساب متصل باشد.')
+  elif native_link:
+   import os
+   from .native_panels import resolve_catalog_native_plan
+   key=encryption_key or os.getenv("APP_ENCRYPTION_KEY","").strip()
+   if not key: raise ValueError('کلید رمزنگاری برای تمدید حساب Native تنظیم نشده است.')
+   native_plan=resolve_catalog_native_plan(path,key,p)
+   if not native_plan or native_plan['instance_id']!=native_link['panel_instance_id']:
+    raise ValueError('پلن انتخابی متعلق به اتصال Native حساب نیست.')
+  # Non-Native renewals are routed to the original account connection via
+  # account.panel_id and account.inbound_id in the order INSERT below.
   base_amount=int(p['price'])
   amount=await _representative_price(db,uid,base_amount,plan_code=plan_code,protocol=a['protocol'],inbound_id=a['inbound_id'])
-  await _validate_representative_sale(db,uid,a['protocol'],a['inbound_id'],renewal=True,amount=amount,volume_gb=p['volume_gb'])
-  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,amount,base_amount,renewal_account_id,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(uid,plan_code,a['username'],a['protocol'],a['inbound_id'],p['volume_gb'],p['months'],amount,base_amount,account_id,a['transport'],a['representative_id']))
+  await _validate_representative_sale(db,uid,a['protocol'],a['inbound_id'],renewal=True,amount=amount,volume_gb=p['volume_gb'],ignore_protocol_inbound_allowlists=node_agent_route)
+  cur=await db.execute('INSERT INTO orders(telegram_id,plan_code,username,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,volume_gb,months,amount,base_amount,renewal_account_id,transport,representative_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(uid,plan_code,a['username'],a['protocol'],a['inbound_id'],a['panel_id'],p['native_panel_instance_id'],p['native_plan_code'],p['volume_gb'],p['months'],amount,base_amount,account_id,a['transport'],a['representative_id']))
   await _enqueue_payment_reminders(db,cur.lastrowid,uid)
   await db.commit()
   plan_data=dict(p); plan_data['price']=amount; return cur.lastrowid,plan_data
@@ -1182,13 +1269,32 @@ async def add_representative_renewal_order(path,uid,account_id,plan_id,promotion
    db,int(uid),account['protocol'],account['inbound_id'],
    renewal=True,amount=amount,volume_gb=volume,ignore_protocol_inbound_allowlists=True
   )
+  native_link=await (await db.execute(
+   "SELECT panel_type,panel_instance_id FROM panel_account_links WHERE account_id=?",(int(account_id),)
+  )).fetchone()
+  if native_link:
+   if not plan['native_panel_instance_id'] or str(plan['native_panel_instance_id']) != str(native_link['panel_instance_id']):
+    raise ValueError('پلن تمدید باید به همان اتصال Native حساب متصل باشد.')
+   if not plan['native_plan_code']:
+    raise ValueError('کد پلن Native برای تمدید تنظیم نشده است.')
+   assignment=await (await db.execute("""SELECT n.plan_map_json,n.enabled
+    FROM representative_native_panel_links l JOIN native_panel_instances n
+     ON n.instance_id=l.panel_instance_id
+    WHERE l.representative_id=? AND l.panel_instance_id=?""",(rid,str(native_link['panel_instance_id'])))).fetchone()
+   if not assignment or not assignment['enabled']:
+    raise ValueError('اتصال Native حساب به این نماینده تخصیص داده نشده یا غیرفعال است.')
+   mapped=json.loads(assignment['plan_map_json'] or '{}').get(str(plan['native_plan_code']))
+   if not isinstance(mapped,dict) or str(mapped.get('protocol','')).lower()!=normalize_protocol(account['protocol']):
+    raise ValueError('پلن تمدید در نگاشت اتصال Native این نماینده موجود نیست یا پروتکل آن متفاوت است.')
+  elif plan['native_panel_instance_id'] or plan['native_plan_code']:
+   raise ValueError('حساب X-UI را نمی‌توان با پلن Native تمدید کرد.')
   cur=await db.execute("""INSERT INTO orders
-   (telegram_id,plan_code,username,protocol,inbound_id,volume_gb,months,amount,
+   (telegram_id,plan_code,username,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,volume_gb,months,amount,
     base_amount,renewal_account_id,transport,representative_id,representative_plan_id)
-   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
    (int(uid),f"rep-{int(plan_id)}",account['username'],account['protocol'],
-    int(account['inbound_id']),volume,int(plan['months']),amount,base_amount,
-    int(account_id),account['transport'],rid,int(plan_id)))
+    int(account['inbound_id']),account['panel_id'],plan['native_panel_instance_id'],plan['native_plan_code'],
+    volume,int(plan['months']),amount,base_amount,int(account_id),account['transport'],rid,int(plan_id)))
   oid=int(cur.lastrowid)
   if promo:
    await db.execute(

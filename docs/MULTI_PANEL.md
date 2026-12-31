@@ -2,6 +2,12 @@
 
 Multi-Bot is a standalone fork of the AminUI sales-bot foundation. The existing sales, Telegram, web-admin, representative, payment, accounting, backup and database modules are retained. The panel boundary is being separated behind `app.panels`.
 
+## Sanaei API Token authentication (0.13.15)
+
+The primary/default Sanaei connection and additional Sanaei connections in the X-UI connection registry can authenticate with an API Token using `Authorization: Bearer <token>`. The installer prompts for a token for each selected Sanaei connection; the web admin form accepts a token when registering an additional Sanaei connection. Tokens are encrypted with the application's Fernet key before storage (the default token is stored as `PANEL_API_TOKEN_ENC`; registry tokens are stored in the encrypted `api_token_enc` column). Raw tokens are never returned by the registry listing or rendered back into the web UI.
+
+For Sanaei, either a Bearer token or the legacy username/password session login can be used. Other X-UI-compatible panel types continue to require username/password. Representative reseller logins remain separate identities and must use the representative's own credentials; a manager API token is never substituted for a reseller login. Existing registry rows are migrated additively and retain their prior username/password credentials.
+
 ## Drivers enabled in this release
 
 | Panel | Driver status | Notes |
@@ -19,7 +25,7 @@ Multi-Bot is a standalone fork of the AminUI sales-bot foundation. The existing 
 
 PasarGuard, Marzban, Marzneshin and Remnawave now have separate native REST clients and sales adapters behind the encrypted native panel-instance registry. Each configured instance has its own credentials and plan map. Orders resolve to exactly one enabled instance; account links persist the exact instance ID, and the same approval/action workflows are shared by Telegram and web admin. The drivers support native user creation, panel-issued subscription URLs, usage reads, quota top-ups, same-quota renewals, enable/disable and delete.
 
-These native drivers are not selectable in the installer or marked production-ready. No real PasarGuard, Marzban, Marzneshin or Remnawave staging instance has yet verified the end-to-end API contract. Native instances can be registered/edited in the web admin; Telegram admin can list, enable/disable and test authentication. Real staging remains a release gate. Unmapped plans continue through the existing VPN-UI/X-UI route. Representative orders mapped to a manager-owned native instance are rejected. Renewal preserves the existing quota; quota changes must use the separate top-up order. Do not use either driver in production until the exact panel release, credentials, provider-specific group, inbound or service mapping, and interrupted-request recovery have been tested on staging.
+These native drivers are selectable in the installer and can be registered together, including in a native-only installation. The installer stores each panel's credentials encrypted with an initially empty plan map; administrators complete the exact provider-specific map in the web admin before routing any order. No real PasarGuard, Marzban, Marzneshin or Remnawave staging instance has yet verified the end-to-end API contract. Native instances can be registered/edited in the web admin; Telegram admin can list, enable/disable and test authentication. Managers can assign/revoke Native instances for representatives in both the web admin and Telegram; representatives can create plans only from their assigned enabled instances and mapped provider plans. The Telegram admin reconciliation queue lists unresolved operations and allows a manager to mark an unknown operation as not applied only after checking the exact provider instance; actor and note are audited, linked create/renewal/top-up orders return to review, and no provider mutation or automatic retry is triggered. This does not yet provide automatic reconciliation of successful provider mutations. Real staging remains a release gate. Unmapped plans continue through the existing VPN-UI/X-UI route. Representative orders mapped to a manager-owned native instance are rejected. Renewal preserves the existing quota; quota changes must use the separate top-up order. Do not use these drivers in production until the exact panel release, credentials, provider-specific group, inbound or service mapping, and interrupted-request recovery have been tested on staging. Passing 501 or more CI unit tests does not replace provider staging. PasarGuard is available in the multi-panel installer as a staging-only driver; installer availability does not imply production readiness.
 
 Hiddify Manager, S-UI, Rebecca, WGDashboard, MikroTik RouterOS and IBSng remain roadmap-only. Their API/data models differ from X-UI. The installer does not offer them as working integrations, and the factory fails closed if one is selected manually.
 
@@ -29,12 +35,35 @@ Hiddify Manager, S-UI, Rebecca, WGDashboard, MikroTik RouterOS and IBSng remain 
 - A driver must validate the panel's API response before reporting an account as created or renewed.
 - Unsupported operations must raise a clear error; never return a fake success.
 - TLS verification remains enabled by default.
-- Panel credentials stay in the local `.env` file with restrictive permissions.
+- Panel credentials stay in the local `.env` file with restrictive permissions. The primary Sanaei API token is stored Fernet-encrypted as `PANEL_API_TOKEN_ENC`; the encryption key must be backed up separately.
 - A new driver is not considered stable until API contract tests and an end-to-end test against a real panel version pass.
 
 ## Install
 
-Run `bash bootstrap.sh` as root on Ubuntu/Debian. The installer asks for one of the currently enabled drivers, Telegram credentials, panel URL and panel credentials. Additional panel connections and per-node routing are a later milestone; this first release selects one panel driver per installation.
+Run `bash bootstrap.sh` as root on Ubuntu/Debian. The installer accepts a comma-separated selection:
+- Select one or multiple currently implemented drivers: VPN-UI, Sanaei, 3X-UI, Alireza X-UI, PasarGuard, Marzban, Marzneshin and Remnawave.
+- Every selected panel gets its own endpoint/location prompts and credentials; the installer does not assume that panels share a host or authentication.
+- `all` selects every currently implemented driver. The installer configures each selected X-UI-compatible connection independently and also registers every selected Native instance.
+- Or choose only Native drivers; a legacy X-UI URL is not required in Native-only mode.
+- Hiddify, S-UI, Rebecca, WGDashboard, MikroTik and IBSng are not offered until their drivers are implemented.
+
+For every selected panel, the installer separately asks whether the service is already running on the Multi-Bot host or on another server, then collects that panel's own base URL (scheme, port and Base Path). This is endpoint selection only: the third-party panel must already be installed and reachable; Multi-Bot does not silently install, upgrade or overwrite panel software.
+
+Authentication is driver-specific:
+- VPN-UI uses its username/password session login at `/login`.
+- Sanaei uses its API Token in `Authorization: Bearer`; the primary token is encrypted in `.env`, and additional connection tokens are encrypted in the panel registry.
+- 3X-UI supports the documented scoped Bearer API token (Settings → Security → API Token) or username/password session login; the installer verifies Inbound read access in either mode.
+- Alireza X-UI uses its documented username/password session login and X-UI API compatibility checks; do not assume Sanaei/3X-UI Bearer token support.
+- PasarGuard supports a native admin API key in `X-Api-Key` (created in **Admin → API Keys**) or username/password at `/api/admin/token`. API-key permissions must cover the required resource actions (users: read/create/update/delete; groups: read) and the applicable scope must include the target users. PasarGuard documents custom resource permissions and Own/All scopes; choose the narrowest role/scope that still covers the bot's managed users. The installer verifies read access to groups and users; write permissions must be granted in the panel. API keys are encrypted at rest.
+- Marzban uses admin username/password at `/api/admin/token` (OAuth2 password form) and `Authorization: Bearer <access_token>`. The client obtains a new access token after HTTP 401; no static API-key authentication mode is implemented by this driver.
+- Marzneshin uses admin username/password at `/api/admins/token` (OAuth2 password form) and `Authorization: Bearer <access_token>`. The client obtains a new access token after HTTP 401; no static API-key authentication mode is implemented by this driver.
+- Remnawave v3.4.x uses admin username/password at `/api/auth/login` and `response.accessToken` as `Authorization: Bearer <JWT>`. If the installation is protected by the official Caddy Auth gate, Multi-Bot can additionally send that gate's `X-Api-Key`; this key only passes the reverse-proxy gate and does not replace the panel JWT.
+
+The installer performs the relevant authentication request before accepting a connection. X-UI-compatible connections also read the Inbound list; native connections are saved only after their driver's authentication and read-only compatibility checks succeed (PasarGuard checks groups and a one-record users read). For every selected native panel, the installer asks for a unique instance ID, endpoint and that driver's credentials. Credentials are encrypted in the local registry. PasarGuard API keys and optional Remnawave Caddy gate keys are encrypted separately from password credentials. Plan maps start empty and must be completed in **Web Admin → Native Panels** before selling through that panel. The sales catalog now has a separate **Add Native Plan** form that creates a local plan using an exact mapped provider plan code (with no X-UI Inbound ID). The Telegram catalog can display/sell such plans, while creating/editing the native plan map remains a web-admin action. The Telegram admin menu can list, enable/disable and test native connections; adding/editing connection credentials remains a web-admin action.
+
+The web installer asks for a custom admin username and password without an artificial length restriction. Leaving either blank generates a cryptographically random value. At the end it prints the web login URL and credentials. Protect that terminal output and keep the `.env` file private.
+
+**Native-only limitation:** the app can start, back up and restore without an X-UI endpoint and fails closed when an X-UI-only operation is attempted. Full backup archives include the SQLite native-instance registry and encrypted account links; native-only backup/restore skips X-UI Inbound export/import entirely. Some legacy admin workflows (such as browsing X-UI Inbounds and creating legacy plans) still require an X-UI-compatible panel; native plan/catalog workflow parity must be completed before native-only installations can be treated as feature-complete. This installer work does not establish real-panel compatibility.
 
 ## PasarGuard API contract refinement
 
@@ -62,12 +91,12 @@ Replace the example group ID and proxy settings with the exact IDs and structure
 
 When enabled, only plan codes listed in `PASARGUARD_PLAN_MAP_JSON` are sent to this PasarGuard instance; unmapped plans continue through the VPN-UI/X-UI route. Representative sales for manager-mapped PasarGuard plans are deliberately blocked. Existing X-UI accounts continue to use their original panel mapping. Disable the feature by setting `PASARGUARD_ENABLED=false`.
 
-Before production use, test create, subscription URL retrieval, traffic read, top-up, same-quota renewal, enable/disable and delete on the exact PasarGuard version, including interrupted requests and recovery of `unknown` journal entries. The installer intentionally does not offer PasarGuard until this staging gate is passed.
+Before production use, test create, subscription URL retrieval, traffic read, top-up, same-quota renewal, enable/disable and delete on the exact PasarGuard version, including interrupted requests and recovery of `unknown` journal entries. PasarGuard is available in the multi-panel installer as a staging-only driver; this does not waive the real-panel staging gate.
 
 
-### Unresolved operation inspection (0.7.6)
+### Unresolved operation inspection and reconciliation (current)
 
-Administrators can open `/panel-operations` in the web admin panel to inspect pending and unknown provider operations. The page is read-only, bounded to 200 rows, and deliberately omits request/result payloads and idempotency keys. It does not call provider APIs, retry writes, or change journal state. Before resolving an uncertain operation, verify the actual provider-side user/account and order state. Automated reconciliation and safe resolution actions are not implemented yet.
+Administrators can open `/panel-operations` in the web admin panel to inspect pending and unknown provider operations. The page is bounded and deliberately omits request/result payloads and idempotency keys. The Telegram admin queue also exposes unresolved operations. A manager may mark an operation `unknown` as not applied only after checking the exact provider-side account and confirming no remote mutation occurred. The action records the administrator ID and an audit note; for linked create, renewal and top-up operations it atomically returns the order to `review`. Repeating the same confirmed reconciliation is idempotent. Pending operations cannot be reconciled this way. The action never calls the provider and never retries automatically. A separate verified-success recovery flow is not implemented; such cases require manual provider-side review and must not be retried blindly.
 
 
 ### Per-plan PasarGuard routing (0.7.7)
@@ -77,7 +106,7 @@ When the optional PasarGuard integration is enabled, **only plan codes explicitl
 
 ### Native panel instance registry (0.7.8)
 
-A separate encrypted `native_panel_instances` registry is available for independently credentialed native providers. Each record has an immutable instance ID, panel type, HTTPS endpoint, username, Fernet-encrypted password, enabled state and its own plan mapping. The registry accepts only the separately implemented PasarGuard, Marzban and Marzneshin drivers; unimplemented panel types are rejected rather than being treated as compatible. Plan resolution is exact and fails closed if a plan is mapped to multiple enabled instances or the order protocol does not match. Disabling an instance removes it from new-order resolution but does not delete historical records or account ownership. The registry is now wired into order creation, renewals, top-ups, usage reads and enable/disable/delete operations. Historical single-instance PasarGuard accounts retain a narrow compatibility fallback only when their stored instance ID matches the configured legacy ID and no registry record exists.
+A separate encrypted `native_panel_instances` registry is available for independently credentialed native providers. Each record has an immutable instance ID, panel type, HTTPS endpoint, username, Fernet-encrypted password, enabled state and its own plan mapping. The registry accepts only the separately implemented PasarGuard, Marzban, Marzneshin and Remnawave drivers; unimplemented panel types are rejected rather than being treated as compatible. Plan resolution is exact and fails closed if a plan is mapped to multiple enabled instances or the order protocol does not match. Disabling an instance removes it from new-order resolution but does not delete historical records or account ownership. The registry is now wired into order creation, renewals, top-ups, usage reads and enable/disable/delete operations. Historical single-instance PasarGuard accounts retain a narrow compatibility fallback only when their stored instance ID matches the configured legacy ID and no registry record exists.
 
 
 ### Native instance routing integration (0.7.9)
@@ -89,7 +118,7 @@ Mapped new orders now resolve their plan against the encrypted native instance r
 
 The Marzban driver is a separate implementation and does not reuse X-UI or PasarGuard payloads. It uses OAuth2 password authentication at `POST /api/admin/token`, native user routes `POST /api/user`, `GET /api/user/{username}`, `PUT /api/user/{username}` and `DELETE /api/user/{username}`. Usernames are validated and URL-encoded. The plan map must explicitly define the protocol's proxy settings and at least one inbound tag; implicit "all inbounds" and periodic quota-reset strategies are intentionally rejected so top-ups have predictable cumulative-quota semantics.
 
-Quota is stored in bytes. Top-up reads the current user, increases the configured data limit, then verifies that used traffic and expiry did not change. Renewal uses calendar-month expiry and verifies quota and used traffic remain unchanged. The adapter rejects finite top-ups for unlimited-quota users and rejects renewal for unlimited-expiry users rather than guessing a new expiry. Subscription URLs are taken only from Marzban's response/readback.
+Quota is stored in bytes. Top-up reads the current user, increases the configured data limit, then verifies that used traffic and expiry did not change. Renewal uses calendar-month expiry and verifies quota and used traffic remain unchanged. A provider-reported expired user may be reactivated by renewal, but an administrator-disabled user remains disabled; the adapter never unconditionally changes status to active. The adapter rejects finite top-ups for unlimited-quota users and rejects renewal for unlimited-expiry users rather than guessing a new expiry. Subscription URLs are taken only from Marzban's response/readback.
 
 This driver has API-contract unit tests using mocked HTTP responses. **This is not a real-panel staging result**: production readiness still requires testing against the exact deployed Marzban version, including user creation, subscription delivery, traffic read, top-up, renewal, enable/disable, deletion, and uncertain-write recovery.
 

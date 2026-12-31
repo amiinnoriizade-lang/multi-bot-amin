@@ -2,7 +2,7 @@
 from __future__ import annotations
 from .db import connect, get_setting
 
-async def run_quota_alert_cycle(path, panel_factory, sender, thresholds=(80,95,100), max_accounts=500):
+async def run_quota_alert_cycle(path, panel_factory, sender, thresholds=(80,95,100), max_accounts=500, encryption_key=None):
     enabled=await get_setting(path,"quota_alerts_enabled","1")
     if enabled=="0": return {"sent":0,"failed":0,"skipped":0,"disabled":True}
     clean=sorted({int(x) for x in thresholds if 1<=int(x)<=100})
@@ -21,9 +21,26 @@ async def run_quota_alert_cycle(path, panel_factory, sender, thresholds=(80,95,1
     for account in rows:
         client=None
         try:
-            client=panel_factory(account)
-            traffic=await client.get_client_traffic(account["panel_identity"])
-            used=max(0,int(traffic.get("up") or 0))+max(0,int(traffic.get("down") or 0))
+            from .panel_accounts import get_panel_account_link
+            native_link=await get_panel_account_link(path,int(account["id"]))
+            if native_link:
+                from .native_panels import build_native_panel_adapter
+                _,client,adapter=build_native_panel_adapter(
+                    path, str(encryption_key or ""),
+                    str(native_link["panel_instance_id"]),
+                )
+                provider_user=await adapter.get_user(native_link["provider_user_id"])
+                from .panel_status import normalize_native_account_status
+                native_status=normalize_native_account_status(
+                    native_link["panel_type"],provider_user
+                )
+                if native_status.get("used_bytes") is None:
+                    raise ValueError("Native provider did not report usage; quota alert skipped safely.")
+                used=max(0,int(native_status["used_bytes"]))
+            else:
+                client=panel_factory(account)
+                traffic=await client.get_client_traffic(account["panel_identity"])
+                used=max(0,int(traffic.get("up") or 0))+max(0,int(traffic.get("down") or 0))
             quota=int(account["volume_gb"])*1024**3
             pct=min(100,int(used*100//quota)) if quota else 0
             cycle=f'{int(account["expiry_ms"] or 0)}:{int(account["volume_gb"])}'

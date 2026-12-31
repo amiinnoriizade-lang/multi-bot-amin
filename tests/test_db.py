@@ -1,6 +1,50 @@
 import asyncio,tempfile,unittest,os
 from app.db import init_db,add_order,claim_test,add_dynamic_service,delete_dynamic_service,dynamic_services
 class TestDB(unittest.TestCase):
+ def test_legacy_representative_plan_rebuild_preserves_native_identity_columns(self):
+  async def go():
+   import sqlite3
+   from app.db import connect
+   f=tempfile.mktemp()
+   legacy=sqlite3.connect(f)
+   legacy.execute("""CREATE TABLE representative_plans(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, representative_id INTEGER NOT NULL,
+    name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+    show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)),
+    protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL, panel_id INTEGER,
+    volume_gb INTEGER NOT NULL CHECK(volume_gb>=0),
+    months INTEGER NOT NULL CHECK(months BETWEEN 1 AND 120),
+    min_gb INTEGER NOT NULL DEFAULT 1 CHECK(min_gb>=1),
+    max_gb INTEGER NOT NULL DEFAULT 10000 CHECK(max_gb>=min_gb),
+    pricing_mode TEXT NOT NULL CHECK(pricing_mode IN ('fixed','per_gb')),
+    price INTEGER NOT NULL CHECK(price>0), enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(representative_id,name COLLATE NOCASE))""")
+   legacy.execute("""INSERT INTO representative_plans
+    (representative_id,name,protocol,inbound_id,panel_id,volume_gb,months,
+     min_gb,max_gb,pricing_mode,price)
+    VALUES(1,'native-plan','vless',0,NULL,5,1,1,10,'fixed',100)""")
+   legacy.commit(); legacy.close()
+   await init_db(f,[])
+   async with connect(f) as db:
+    cols={row['name'] for row in await (await db.execute(
+     "PRAGMA table_info(representative_plans)")).fetchall()}
+    self.assertTrue({'panel_id','native_panel_instance_id','native_plan_code','sort_order'} <= cols)
+    await db.execute("""UPDATE representative_plans
+     SET native_panel_instance_id='rep-node-a',native_plan_code='service-gold'
+     WHERE id=1""")
+    await db.commit()
+    row=await (await db.execute("""SELECT name,native_panel_instance_id,native_plan_code
+     FROM representative_plans WHERE id=1""")).fetchone()
+    self.assertEqual((row['name'],row['native_panel_instance_id'],row['native_plan_code']),
+     ('native-plan','rep-node-a','service-gold'))
+    panel=(await (await db.execute('SELECT panel_id FROM representative_plans WHERE id=1')).fetchone())['panel_id']
+    self.assertIsNone(panel)
+   os.unlink(f)
+  asyncio.run(go())
+
  def test_unique_trial_and_order_username(self):
   async def go():
    f=tempfile.mktemp(); await init_db(f,[{'code':'x','protocol':'vless','volume_gb':1,'months':1,'price':10}])
@@ -9,6 +53,62 @@ class TestDB(unittest.TestCase):
    with self.assertRaises(ValueError): await add_order(f,2,'x','SAMPLE',2)
    os.unlink(f)
   asyncio.run(go())
+ def test_representative_native_sale_requires_assigned_exact_instance(self):
+  async def go():
+   import asyncio
+   from cryptography.fernet import Fernet
+   from app.db import connect,add_representative_plan_order
+   from app.resellers import create_representative,ensure_schema
+   from app.native_panels import save_native_panel_instance,assign_native_panel_instance_to_representative
+   f=tempfile.mktemp(); await init_db(f,[])
+   with __import__('sqlite3').connect(f) as raw:
+    raw.row_factory=__import__('sqlite3').Row
+    ensure_schema(raw)
+    rid=create_representative(raw,'native-rep','long-representative-password','Native Rep',referral_code='NATIVE-REP')
+    raw.execute("INSERT INTO users(telegram_id,username,representative_id) VALUES(9901,'native-customer',?)",(rid,))
+    raw.execute("""INSERT INTO representative_plans
+     (representative_id,name,protocol,inbound_id,native_panel_instance_id,native_plan_code,
+      volume_gb,months,pricing_mode,price)
+     VALUES(?,?,?,?,?,?,?,?,?,?)""",
+     (rid,'Native Gold','vless',0,'rep-native-node','native-vless',5,1,'fixed',100))
+    raw.commit()
+   key=Fernet.generate_key().decode()
+   save_native_panel_instance(f,key,instance_id='rep-native-node',name='Rep Native Node',
+    panel_type='pasarguard',base_url='https://rep-native-node.example',username='api',
+    password='secret',plan_map={'native-vless':{'protocol':'vless','group_ids':[1],
+     'proxy_settings':{'vless':{}}}})
+   with self.assertRaisesRegex(ValueError,'تخصیص داده نشده'):
+    await add_representative_plan_order(f,9901,1,'native-sale-user')
+   assign_native_panel_instance_to_representative(f,rid,'rep-native-node')
+   oid,_=await add_representative_plan_order(f,9901,1,'native-sale-user')
+   async with connect(f) as db:
+    order=await (await db.execute("SELECT representative_id,native_panel_instance_id,native_plan_code,representative_plan_id FROM orders WHERE id=?",(oid,))).fetchone()
+   self.assertEqual((order['representative_id'],order['native_panel_instance_id'],order['native_plan_code'],order['representative_plan_id']),
+    (rid,'rep-native-node','native-vless',1))
+   catalog=await __import__('app.db',fromlist=['representative_catalog']).representative_catalog(f,9901)
+   self.assertEqual((catalog[0]['native_panel_instance_id'],catalog[0]['native_plan_code']),
+    ('rep-native-node','native-vless'))
+   async with connect(f) as db:
+    await db.execute("""INSERT INTO accounts
+     (telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,volume_gb,
+      expiry_ms,status,transport,representative_id,panel_id)
+     VALUES(9901,'native-sale-user','vless',0,'provider-1','enc','native-sale-user@invalid',
+      5,1900000000000,'active','udp',?,NULL)""",(rid,))
+    await db.execute("""INSERT INTO panel_account_links
+     (account_id,panel_type,panel_instance_id,provider_user_id,provider_username,subscription_url)
+     VALUES(1,'pasarguard','rep-native-node','provider-1','native-sale-user','https://sub.example/provider-1')""")
+    await db.commit()
+   renewal_id,_=await __import__('app.db',fromlist=['add_representative_renewal_order']).add_representative_renewal_order(
+    f,9901,1,1)
+   async with connect(f) as db:
+    renewal=await (await db.execute("""SELECT native_panel_instance_id,native_plan_code,
+     renewal_account_id,representative_id FROM orders WHERE id=?""",(renewal_id,))).fetchone()
+   self.assertEqual((renewal['native_panel_instance_id'],renewal['native_plan_code'],
+    renewal['renewal_account_id'],renewal['representative_id']),
+    ('rep-native-node','native-vless',1,rid))
+   os.unlink(f)
+  asyncio.run(go())
+
  def test_representative_volume_quotas_and_additive_columns(self):
   async def go():
    from app.db import connect

@@ -76,6 +76,24 @@ class TestWebAdmin(unittest.TestCase):
         except FileNotFoundError:
             pass
 
+    def test_web_session_secret_fallback_is_shared_and_persisted(self):
+        import app.web as web
+        with tempfile.TemporaryDirectory() as directory:
+            secret_path = os.path.join(directory, "web_session_secret.key")
+            with patch.dict(os.environ, {"WEB_SESSION_SECRET": ""}):
+                first = web._load_web_session_secret(secret_path)
+                second = web._load_web_session_secret(secret_path)
+            self.assertGreaterEqual(len(first), 40)
+            self.assertEqual(first, second)
+            with open(secret_path, encoding="utf-8") as secret_file:
+                self.assertEqual(secret_file.read(), first)
+            self.assertEqual(os.stat(secret_path).st_mode & 0o777, 0o600)
+
+    def test_login_html_is_not_cached(self):
+        response = self.app.test_client().get("/login")
+        self.assertIn("no-store", response.headers.get("Cache-Control", ""))
+        self.assertEqual(response.headers.get("Pragma"), "no-cache")
+
     def test_native_panel_registry_page_is_admin_only_and_visible(self):
         response = self.client.get("/native-panels")
         self.assertEqual(response.status_code, 200)
@@ -120,15 +138,30 @@ class TestWebAdmin(unittest.TestCase):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'id="theme-toggle"', response.data)
-        self.assertIn(b'amin-sales-theme', response.data)
+        self.assertIn(b'multi-bot-theme', response.data)
         self.assertIn(b':root[data-theme="light"]', response.data)
+        self.assertIn(b'class="multibot-app"', response.data)
+        self.assertIn(b'body.multibot-app .side', response.data)
 
     def test_theme_toggle_is_also_available_on_login_page(self):
         client = self.app.test_client()
         response = client.get("/login")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'id="theme-toggle"', response.data)
-        self.assertIn(b'amin-sales-theme', response.data)
+        self.assertIn(b'multi-bot-theme', response.data)
+
+    def test_multibot_login_has_distinct_rgb_control_plane_identity(self):
+        client = self.app.test_client()
+        response = client.get("/login")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"MULTI-BOT", response.data)
+        self.assertIn(b"ONE BOT.", response.data)
+        self.assertIn(b"ALL PANELS.", response.data)
+        self.assertIn(b"multibot-orbit", response.data)
+        self.assertIn(b"multibot-core", response.data)
+        self.assertIn(b'class="multibot-app multibot-login-body"', response.data)
+        self.assertNotIn(b"AMIN SALES", response.data)
+        self.assertNotIn(b"amin-sales-theme", response.data)
 
     def test_admin_can_delete_single_order_without_deleting_provisioned_account(self):
         response = self.client.post("/orders/7/delete", data={"_csrf": self.csrf})
@@ -169,6 +202,44 @@ class TestWebAdmin(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         action.assert_called_once_with(1, "disable")
 
+    def test_native_mapped_plan_can_be_added_without_xui_inbound(self):
+        from cryptography.fernet import Fernet
+        from app.native_panels import save_native_panel_instance
+        env_keys = ("APP_ENCRYPTION_KEY", "BOT_TOKEN", "ADMIN_IDS")
+        old = {key: os.environ.get(key) for key in env_keys}
+        try:
+            os.environ["APP_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
+            os.environ["BOT_TOKEN"] = "123456:TEST_TOKEN"
+            os.environ["ADMIN_IDS"] = "12345"
+            save_native_panel_instance(
+                self.db_path, os.environ["APP_ENCRYPTION_KEY"],
+                instance_id="marzban-native", name="Marzban Native",
+                panel_type="marzban", base_url="https://marzban.example",
+                username="api-user", password="api-secret",
+                plan_map={"native-vless": {
+                    "protocol": "vless", "proxies": {"vless": {}},
+                    "inbounds": {"vless": ["VLESS TCP REALITY"]},
+                }},
+            )
+            response = self.client.post("/plans/add-native", data={
+                "_csrf": self.csrf, "code": "marzban-store-vless", "native_mapping": "marzban-native|native-vless",
+                "protocol": "vless", "volume_gb": "30", "months": "2", "price": "250000",
+                "description": "Native mapped plan", "show_description": "1",
+            })
+            self.assertEqual(response.status_code, 302)
+            with sqlite3.connect(self.db_path) as db:
+                row = db.execute(
+                    "SELECT protocol,inbound_id,volume_gb,months,price,description,native_panel_instance_id,native_plan_code "
+                    "FROM plans WHERE code='marzban-store-vless'"
+                ).fetchone()
+            self.assertEqual(row, ("vless", 0, 30, 2, 250000, "Native mapped plan", "marzban-native", "native-vless"))
+        finally:
+            for key, value in old.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
     def test_plan_update_is_persisted(self):
         response = self.client.post("/plans/basic", data={
             "_csrf": self.csrf, "price": "250000", "enabled": "0",
@@ -178,6 +249,20 @@ class TestWebAdmin(unittest.TestCase):
         with sqlite3.connect(self.db_path) as db:
             row = db.execute("SELECT price,enabled,volume_gb,months FROM plans WHERE code='basic'").fetchone()
         self.assertEqual(row, (250000, 0, 25, 3))
+
+    @patch("app.web.live_plan_inbounds", return_value=[
+        {"id": 4, "_panel_id": 11, "_panel_name": "East", "protocol": "vless", "port": 443, "enable": True},
+        {"id": 4, "_panel_id": 12, "_panel_name": "West", "protocol": "vless", "port": 443, "enable": True},
+    ])
+    def test_existing_plan_can_be_reassigned_to_exact_panel(self, _inbounds):
+        response = self.client.post("/plans/basic", data={
+            "_csrf": self.csrf, "inbound_id": "12:4", "price": "250000",
+            "enabled": "1", "volume_gb": "20", "months": "1"
+        })
+        self.assertEqual(response.status_code, 302)
+        with sqlite3.connect(self.db_path) as db:
+            row = db.execute("SELECT inbound_id,panel_id FROM plans WHERE code='basic'").fetchone()
+        self.assertEqual(row, (4, 12))
 
     @patch("app.web.live_plan_inbounds", return_value=[
         {"id": 4, "protocol": "vless", "port": 443, "remark": "test inbound", "enable": True}
@@ -195,6 +280,36 @@ class TestWebAdmin(unittest.TestCase):
                 "FROM plans WHERE code='vless-50g-2m'"
             ).fetchone()
         self.assertEqual(row, ("vless", 4, 50, 2, 300000, 1, "udp"))
+
+    @patch("app.web.live_plan_inbounds", return_value=[
+        {"id": 4, "_panel_id": 11, "_panel_name": "East", "protocol": "vless", "port": 443, "remark": "east", "enable": True},
+        {"id": 4, "_panel_id": 12, "_panel_name": "West", "protocol": "vless", "port": 443, "remark": "west", "enable": True},
+    ])
+    def test_plan_creation_binds_duplicate_inbound_to_selected_panel(self, _inbounds):
+        response = self.client.post("/plans/add", data={
+            "_csrf": self.csrf, "code": "vless-west", "protocol": "vless",
+            "inbound_id": "12:4", "volume_gb": "10", "months": "1",
+            "price": "1000", "transport": "udp"
+        })
+        self.assertEqual(response.status_code, 302)
+        with sqlite3.connect(self.db_path) as db:
+            row = db.execute("SELECT inbound_id,panel_id FROM plans WHERE code='vless-west'").fetchone()
+        self.assertEqual(row, (4, 12))
+
+    @patch("app.web.live_plan_inbounds", return_value=[
+        {"id": 4, "_panel_id": 11, "protocol": "vless", "port": 443, "enable": True},
+        {"id": 4, "_panel_id": 12, "protocol": "vless", "port": 443, "enable": True},
+    ])
+    def test_plan_creation_rejects_ambiguous_legacy_inbound_value(self, _inbounds):
+        response = self.client.post("/plans/add", data={
+            "_csrf": self.csrf, "code": "ambiguous-plan", "protocol": "vless",
+            "inbound_id": "4", "volume_gb": "10", "months": "1",
+            "price": "1000", "transport": "udp"
+        })
+        self.assertEqual(response.status_code, 302)
+        with sqlite3.connect(self.db_path) as db:
+            count = db.execute("SELECT count(*) FROM plans WHERE code='ambiguous-plan'").fetchone()[0]
+        self.assertEqual(count, 0)
 
     @patch("app.web.live_plan_inbounds", return_value=[
         {"id": 4, "protocol": "vless", "port": 443, "remark": "test inbound", "enable": True}
@@ -254,7 +369,7 @@ class TestWebAdmin(unittest.TestCase):
         self.assertIn(b"#4", response.data)
         self.assertIn(b"#5", response.data)
         self.assertIn(b"#7", response.data)
-        self.assertIn(b'value="5"', response.data)
+        self.assertIn(b'value="0:5"', response.data)
         self.assertIn(b'data-protocol="wg-c"', response.data)
         self.assertIn('WireGuard'.encode(), response.data)
         self.assertIn("تمام Inboundهای دریافت‌شده".encode(), response.data)
@@ -276,6 +391,20 @@ class TestWebAdmin(unittest.TestCase):
         self.assertIn(b"#5", response.data)
 
     @patch("app.web.live_plan_inbounds", return_value=[
+        {"id": 4, "_panel_id": 12, "_panel_name": "West", "protocol": "vless", "port": 443, "remark": "west", "enable": True}
+    ])
+    def test_dynamic_service_can_be_added_to_exact_panel(self, _inbounds):
+        response = self.client.post("/services/add", data={
+            "_csrf": self.csrf, "code": "volume-west", "inbound_id": "12:4",
+            "rate": "8000", "months": "3", "min_gb": "2", "max_gb": "60",
+            "transport": "udp", "description": "west panel"
+        })
+        self.assertEqual(response.status_code, 302)
+        with sqlite3.connect(self.db_path) as db:
+            row = db.execute("SELECT inbound_id,panel_id FROM dynamic_services WHERE code='volume-west'").fetchone()
+        self.assertEqual(row, (4, 12))
+
+    @patch("app.web.live_plan_inbounds", return_value=[
         {"id": 4, "protocol": "vless", "port": 443, "remark": "test", "enable": True}
     ])
     def test_dynamic_service_update_is_persisted(self, _inbounds):
@@ -290,6 +419,20 @@ class TestWebAdmin(unittest.TestCase):
                 "SELECT inbound_id,rate,months,min_gb,max_gb,enabled,description FROM dynamic_services WHERE code='volume-vless'"
             ).fetchone()
         self.assertEqual(row, (4, 9000, 2, 2, 80, 0, "مناسب آیفون و روتر"))
+
+    @patch("app.web.live_plan_inbounds", return_value=[
+        {"id": 4, "_panel_id": 12, "_panel_name": "West", "protocol": "vless", "port": 443, "enable": True},
+    ])
+    def test_dynamic_service_update_changes_exact_panel_route(self, _inbounds):
+        response = self.client.post("/services/volume-vless", data={
+            "_csrf": self.csrf, "inbound_id": "12:4", "rate": "9000", "months": "2",
+            "min_gb": "2", "max_gb": "80", "enabled": "1", "transport": "udp",
+            "description": "west"
+        })
+        self.assertEqual(response.status_code, 302)
+        with sqlite3.connect(self.db_path) as db:
+            row = db.execute("SELECT inbound_id,panel_id FROM dynamic_services WHERE code='volume-vless'").fetchone()
+        self.assertEqual(row, (4, 12))
 
     @patch("app.web.live_plan_inbounds", return_value=[
         {"id": 4, "protocol": "vless", "port": 443, "remark": "test", "enable": True}
@@ -546,7 +689,17 @@ class TestWebAdmin(unittest.TestCase):
                 return {"up": 1024 ** 3, "down": 0}
             async def close(self):
                 return None
-        with patch("app.web_extra._panel_client", return_value=FakePanel()):
+        from types import SimpleNamespace
+        cfg = SimpleNamespace(
+            database_path=self.db_path, encryption_key="test-key",
+            panel_base_url="https://panel.example", panel_username="user",
+            panel_password="password", verify_tls=True, dry_run=False,
+        )
+        async def no_native_link(*args):
+            return None
+        with patch("app.config.load_config", return_value=cfg), patch(
+            "app.panel_accounts.get_panel_account_link", new=no_native_link
+        ), patch("app.multi_vpnui.panel_client_for_account", return_value=FakePanel()):
             response = self.client.get("/portal/" + raw)
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"1.00 GB", response.data)
@@ -795,6 +948,18 @@ class TestWebAdmin(unittest.TestCase):
                 (__import__("hashlib").sha256(b"locked-user").hexdigest(),)
             ).fetchone()[0]
         self.assertEqual(count, 8)
+
+    def test_login_with_stale_csrf_rotates_session_and_redirects(self):
+        client = self.app.test_client()
+        response = client.post("/login", data={
+            "_csrf": "stale-token", "username": "test", "password": "test-only-password"
+        })
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers.get("Location"), "/login")
+        self.assertIn("no-store", response.headers.get("Cache-Control", ""))
+        fresh = client.get("/login")
+        self.assertEqual(fresh.status_code, 200)
+        self.assertIn(b'name="_csrf" value="', fresh.data)
 
     def test_post_without_csrf_is_rejected(self):
         response = self.client.post("/orders/7/reject", data={})

@@ -32,6 +32,23 @@ from .representative_panel import list_representative_inbounds, representative_r
 from .security import SecretBox
 from .representative_bots import save_bot as save_representative_bot, remove_bot as remove_representative_bot, ensure_schema as ensure_representative_bot_schema, referral_link as representative_referral_link, referral_bot_username
 from .vpnui import VPNUIClient
+from .native_panels import (list_native_panel_instances, list_representative_native_panel_instances,
+    assign_native_panel_instance_to_representative, unassign_native_panel_instance_from_representative)
+
+
+def _live_inbounds_for_representative(rep_id):
+    """Use the representative's selected reseller endpoint when one is linked."""
+    with closing(db()) as conn:
+        ensure_schema(conn)
+        linked = conn.execute(
+            "SELECT 1 FROM representative_vpnui_links WHERE representative_id=?",
+            (int(rep_id),),
+        ).fetchone()
+    if not linked:
+        # Preserve onboarding: managers may configure an initial allow-list before
+        # the representative's reseller login is linked.
+        return fetch_live_inbounds() or []
+    return asyncio.run(list_representative_inbounds(load_config(), int(rep_id)))
 
 
 def rep_auth(fn):
@@ -463,11 +480,20 @@ def representatives_admin():
             int(row["representative_id"]): {
                 "username": row["vpnui_username"],
                 "verified_at": row["verified_at"],
+                "panel_id": int(row["panel_id"] or 0),
             }
             for row in conn.execute(
-                "SELECT representative_id,vpnui_username,verified_at FROM representative_vpnui_links"
+                "SELECT representative_id,vpnui_username,verified_at,panel_id FROM representative_vpnui_links"
             ).fetchall()
         }
+    from .multi_vpnui import list_panels
+    registered_rep_panels = list_panels(dbpath())
+    rep_panel_names = {int(item["id"]): item["name"] for item in registered_rep_panels}
+    registered_native_instances = list_native_panel_instances(dbpath())
+    native_by_rep = {
+        int(item["id"]): list_representative_native_panel_instances(dbpath(), int(item["id"]))
+        for item in rows
+    }
     reseller_balances = {}
     try:
         # The representatives list must remain available even when optional
@@ -586,12 +612,44 @@ def representatives_admin():
             f'<div style="margin-bottom:16px">{status_html}</div>'
             f'<form method="post" action="/representatives/{rid}/vpnui-link" style="display:grid;grid-template-columns:1fr;gap:12px">'
             f'<input type="hidden" name="_csrf" value="{token()}">'
-            '<label style="display:block;color:#aebbd3;font-size:13px;font-weight:700">نام کاربری Reseller در VPN-UI</label>'
+            '<label style="display:block;color:#aebbd3;font-size:13px;font-weight:700">اتصال سرور برای این نماینده</label>'
+            '<select class="field" name="panel_id" required style="width:100%;max-width:none;min-height:50px;padding:13px 15px;font-size:15px">'
+            + f'<option value="0" {"selected" if not linked or int(linked.get("panel_id",0))==0 else ""}>اتصال پیش‌فرض نصب (Legacy)</option>'
+            + "".join(f'<option value="{int(item["id"])}" {"selected" if linked and int(linked.get("panel_id",0))==int(item["id"]) else ""}>{escape(item["name"])} · {escape(item["panel_type"])}</option>' for item in registered_rep_panels if item["enabled"])
+            + '</select>'
+            '<label style="display:block;color:#aebbd3;font-size:13px;font-weight:700">نام کاربری Reseller در پنل انتخاب‌شده</label>'
             f'<input class="field" name="vpnui_username" value="{escape(linked_user, quote=True)}" autocomplete="username" placeholder="نام کاربری پنل نماینده" required style="width:100%;max-width:none;min-height:50px;padding:13px 15px;font-size:15px">'
             '<label style="display:block;color:#aebbd3;font-size:13px;font-weight:700">رمز عبور Reseller</label>'
             '<input class="field" type="password" name="vpnui_password" autocomplete="new-password" placeholder="رمز حساب نماینده در VPN-UI" required style="width:100%;max-width:none;min-height:50px;padding:13px 15px;font-size:15px">'
             '<button class="btn" style="width:100%;min-height:48px;font-size:14px">اتصال و بررسی دسترسی Reseller</button>'
             '</form></article>'
+        )
+    html += '</div></section>'
+    html += '<section class="glass panel" style="margin-top:22px"><h3>اتصال پنل‌های Native به نمایندگان</h3><p class="muted">هر اتصال Native فقط برای نماینده‌های انتخاب‌شده قابل استفاده خواهد بود. رمزها در این صفحه نمایش داده نمی‌شوند. ابتدا اتصال Native را در مدیریت پنل‌ها ثبت و نگاشت پلن آن را تکمیل کنید.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px">'
+    for row in rows:
+        rid = int(row["id"])
+        assigned = native_by_rep.get(rid, [])
+        assigned_html = ''.join(
+            f'<form method="post" action="/representatives/{rid}/native-panel-link" style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin:6px 0">'
+            f'<input type="hidden" name="_csrf" value="{token()}"><input type="hidden" name="instance_id" value="{escape(item["instance_id"], quote=True)}">'
+            f'<span>{escape(item["name"])} · {escape(item["panel_type"])} · {escape(item["instance_id"])}</span>'
+            '<input type="hidden" name="action" value="remove"><button class="btn" style="border-color:#ff6588">لغو تخصیص</button></form>'
+            for item in assigned
+        ) or '<p class="muted">هیچ اتصال Native تخصیص داده نشده است.</p>'
+        options = ''.join(
+            f'<option value="{escape(item["instance_id"], quote=True)}">{escape(item["name"])} · {escape(item["panel_type"])} · {escape(item["instance_id"])}</option>'
+            for item in registered_native_instances if item["enabled"] and
+            item["instance_id"] not in {x["instance_id"] for x in assigned}
+        )
+        html += (
+            '<article class="glass" style="padding:18px;min-width:0">'
+            f'<h3>{escape(row["display_name"])}</h3>{assigned_html}'
+            f'<form method="post" action="/representatives/{rid}/native-panel-link" style="display:grid;gap:10px">'
+            f'<input type="hidden" name="_csrf" value="{token()}"><input type="hidden" name="action" value="assign">'
+            '<label>اتصال Native قابل تخصیص</label>'
+            + ('<select class="field" name="instance_id" required>' + options + '</select><button class="btn">تخصیص اتصال به نماینده</button>'
+               if options else '<p class="muted">اتصال Native فعال و تخصیص‌نیافته‌ای وجود ندارد.</p>')
+            + '</form></article>'
         )
     html += '</div></section>'
     html += '<section class="glass panel" style="margin-top:22px"><h3>اتصال تلگرام نمایندگان</h3><p class="muted">اتصال مستقیم با شناسه عددی یا لینک اختصاصی یک‌بارمصرف. لینک ۳۰ دقیقه اعتبار دارد و فقط یک بار قابل استفاده است.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px">'
@@ -753,19 +811,64 @@ def representative_add():
     return redirect("/representatives")
 
 
+@app.post("/representatives/<int:rep_id>/native-panel-link")
+@auth
+def representative_native_panel_link(rep_id):
+    check()
+    instance_id = request.form.get("instance_id", "").strip()
+    action = request.form.get("action", "assign").strip().lower()
+    try:
+        if action == "assign":
+            assign_native_panel_instance_to_representative(dbpath(), rep_id, instance_id)
+            flash("اتصال Native به نماینده تخصیص داده شد.")
+        elif action == "remove":
+            if not unassign_native_panel_instance_from_representative(dbpath(), rep_id, instance_id):
+                raise ValueError("این اتصال برای نماینده تخصیص داده نشده است.")
+            flash("تخصیص اتصال Native از نماینده برداشته شد.")
+        else:
+            raise ValueError("عملیات تخصیص نامعتبر است.")
+    except Exception as exc:
+        flash(str(exc)[:240])
+    return redirect("/representatives")
+
+
 @app.post("/representatives/<int:rep_id>/vpnui-link")
 @auth
 def representative_vpnui_link(rep_id):
     check()
     username = request.form.get("vpnui_username", "").strip()
     password = request.form.get("vpnui_password", "")
+    try:
+        panel_id = int(request.form.get("panel_id", "0"))
+        if panel_id < 0:
+            raise ValueError("شناسه اتصال پنل نامعتبر است.")
+    except (TypeError, ValueError):
+        flash("اتصال پنل انتخاب‌شده معتبر نیست.")
+        return redirect("/representatives")
     if not username or not password:
-        flash("نام کاربری و رمز VPN-UI را وارد کنید.")
+        flash("نام کاربری و رمز پنل را وارد کنید.")
         return redirect("/representatives")
     panel = None
     try:
         cfg = load_config()
-        panel = VPNUIClient(cfg.panel_base_url, username, password, cfg.verify_tls, True)
+        if panel_id == 0:
+            from .panels.factory import create_vpnui_client
+            panel = create_vpnui_client(
+                getattr(cfg, "panel_type", "vpn_ui"), cfg.panel_base_url,
+                username, password, cfg.verify_tls, True,
+            )
+        else:
+            from .multi_vpnui import list_panels
+            selected = next((item for item in list_panels(dbpath()) if int(item["id"]) == panel_id), None)
+            if not selected:
+                raise ValueError("اتصال پنل انتخاب‌شده پیدا نشد.")
+            if not selected["enabled"]:
+                raise ValueError("اتصال پنل انتخاب‌شده غیرفعال است.")
+            from .panels.factory import create_vpnui_client
+            panel = create_vpnui_client(
+                selected["panel_type"], selected["base_url"], username, password,
+                bool(selected["verify_tls"]), True,
+            )
 
         async def verify_link():
             try:
@@ -783,14 +886,15 @@ def representative_vpnui_link(rep_id):
                 abort(404)
             conn.execute(
                 """INSERT INTO representative_vpnui_links
-                (representative_id,vpnui_username,password_enc,verified_at,updated_at)
-                VALUES(?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                (representative_id,vpnui_username,password_enc,panel_id,verified_at,updated_at)
+                VALUES(?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
                 ON CONFLICT(representative_id) DO UPDATE SET
                   vpnui_username=excluded.vpnui_username,
                   password_enc=excluded.password_enc,
+                  panel_id=excluded.panel_id,
                   verified_at=CURRENT_TIMESTAMP,
                   updated_at=CURRENT_TIMESTAMP""",
-                (rep_id, username, encrypted),
+                (rep_id, username, encrypted, panel_id),
             )
             conn.commit()
         flash("حساب نمایندگی VPN-UI با موفقیت اعتبارسنجی و متصل شد.")
@@ -901,9 +1005,13 @@ def representative_delete(rep_id):
         for table in (
             "representative_vpnui_links", "representative_price_rules",
             "representative_plans", "representative_payment_methods",
-            "representative_crypto_methods",
+            "representative_crypto_methods", "representative_native_panel_links",
         ):
-            conn.execute("DELETE FROM %s WHERE representative_id=?" % table, (rep_id,))
+            exists = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+            ).fetchone()
+            if exists:
+                conn.execute("DELETE FROM %s WHERE representative_id=?" % table, (rep_id,))
         conn.execute("DELETE FROM representatives WHERE id=?", (rep_id,))
         conn.commit()
     if mode == "all":
@@ -1009,9 +1117,30 @@ def representative_plans_page():
         inbound_error = str(exc)[:180]
     else:
         inbound_error = ""
+    native_instances = list_representative_native_panel_instances(dbpath(), _rep_id())
+    native_route_options = []
+    native_protocols = set()
+    for instance in native_instances:
+        if not instance["enabled"]:
+            continue
+        for provider_code, mapping in (instance.get("plan_map") or {}).items():
+            if not isinstance(mapping, dict):
+                continue
+            try:
+                native_protocol = normalize_protocol(mapping.get("protocol"))
+            except Exception:
+                continue
+            if native_protocol not in SUPPORTED_PROTOCOLS:
+                continue
+            native_protocols.add(native_protocol)
+            route_value = str(instance["instance_id"]) + "|" + str(provider_code)
+            native_route_options.append(
+                f'<option value="{escape(route_value, quote=True)}" data-protocol="{escape(native_protocol, quote=True)}">'
+                f'{escape(instance["name"])} · {escape(instance["panel_type"])} · {escape(str(provider_code))} · {escape(protocol_display_label(native_protocol))}</option>'
+            )
     choices = []
     active_choices = 0
-    available_protocols = set()
+    available_protocols = set(native_protocols)
     for item in live:
         try: iid = int(item.get("id"))
         except (TypeError, ValueError): continue
@@ -1035,7 +1164,8 @@ def representative_plans_page():
         f'<input type="hidden" name="_csrf" value="{token()}">'
         '<div><label>نام پلن</label><input class="field" name="name" maxlength="80" placeholder="مثلاً v2ray-50gig" required></div>'
         '<div><label>پروتکل</label><select class="field" name="protocol" id="rep-protocol" required>' + protocol_options + '</select></div>' +
-        '<div class="wide"><label>سرور / Inbound</label><select class="field" name="inbound_id" id="rep-inbound" required>' + inbound_options + '</select><small>فهرست دقیقاً از Inboundهای حساب متصل شما خوانده می‌شود.</small></div>' +
+        '<div class="wide"><label>سرور / Inbound برای فروش X-UI</label><select class="field" name="inbound_id" id="rep-inbound">' + inbound_options + '</select><small>برای پلن Native، اتصال و پلن ارائه‌دهنده را در فهرست بعدی انتخاب کنید؛ Inbound در آن حالت استفاده نمی‌شود.</small></div>' +
+        '<div class="wide"><label>اتصال Native و پلن ارائه‌دهنده (اختیاری)</label><select class="field" name="native_route" id="rep-native-route"><option value="">فروش از Inbound انتخاب‌شدهٔ X-UI</option>' + "".join(native_route_options) + '</select></div>' +
         '<div class="wide"><label>نوع پلن</label><div style="display:flex;gap:12px;flex-wrap:wrap"><label class="glass" style="padding:12px;flex:1"><input type="radio" name="pricing_mode" value="fixed" checked> پلن ثابت</label><label class="glass" style="padding:12px;flex:1"><input type="radio" name="pricing_mode" value="per_gb"> پلن حجمی (انتخاب حجم توسط مشتری)</label></div></div>'
         '<div id="rep-fixed-fields"><label>حجم پلن (GB؛ صفر = نامحدود)</label><input class="field" type="number" name="volume_gb" min="0" max="10000" value="50"></div>'
         '<div id="rep-volume-fields" style="display:none"><label>حداقل حجم (GB)</label><input class="field" type="number" name="min_gb" min="1" max="10000" value="10"></div>'
@@ -1043,8 +1173,8 @@ def representative_plans_page():
         '<div><label>مدت اعتبار (ماه)</label><input class="field" type="number" name="months" min="1" max="120" value="1" required></div>'
         '<div><label id="rep-price-label">قیمت کل پلن (تومان)</label><input class="field" type="number" name="price" min="1" max="1000000000000" placeholder="مثلاً 250000" required></div>'
         '<div class="wide"><label>توضیحات پلن (اختیاری)</label><textarea class="field" name="description" maxlength="500" placeholder="مثلاً مخصوص اندروید و روتر"></textarea><label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" name="show_description" value="1" checked> نمایش توضیحات به مشتری</label></div>'
-        '<div class="wide"><button class="btn" ' + ('disabled' if not active_choices else '') + '>ساخت پلن</button></div></form>'
-        '<script>(function(){const f=document.getElementById("rep-plan-form");if(!f)return;const radios=f.querySelectorAll("input[name=pricing_mode]");const fixed=document.getElementById("rep-fixed-fields"),min=document.getElementById("rep-volume-fields"),max=document.getElementById("rep-volume-max"),label=document.getElementById("rep-price-label");function sync(){const v=f.querySelector("input[name=pricing_mode]:checked").value;const volume=v==="per_gb";fixed.style.display=volume?"none":"block";min.style.display=max.style.display=volume?"block":"none";f.elements.min_gb.required=volume;f.elements.max_gb.required=volume;f.elements.volume_gb.required=!volume;label.textContent=volume?"قیمت هر گیگابایت برای هر ماه (تومان)":"قیمت کل پلن (تومان)";}radios.forEach(x=>x.addEventListener("change",sync));sync();const proto=document.getElementById("rep-protocol"),inbound=document.getElementById("rep-inbound");function filter(){let first=null;Array.from(inbound.options).forEach(o=>{const show=o.dataset.protocol===proto.value;o.hidden=!show;if(show&&!o.disabled&&first===null)first=o;});inbound.value=first?first.value:"";}proto.addEventListener("change",filter);filter();})();</script>'
+        '<div class="wide"><button class="btn" ' + ('disabled' if not (active_choices or native_route_options) else '') + '>ساخت پلن</button></div></form>'
+        '<script>(function(){const f=document.getElementById("rep-plan-form");if(!f)return;const radios=f.querySelectorAll("input[name=pricing_mode]");const fixed=document.getElementById("rep-fixed-fields"),min=document.getElementById("rep-volume-fields"),max=document.getElementById("rep-volume-max"),label=document.getElementById("rep-price-label");function sync(){const v=f.querySelector("input[name=pricing_mode]:checked").value;const volume=v==="per_gb";fixed.style.display=volume?"none":"block";min.style.display=max.style.display=volume?"block":"none";f.elements.min_gb.required=volume;f.elements.max_gb.required=volume;f.elements.volume_gb.required=!volume;label.textContent=volume?"قیمت هر گیگابایت برای هر ماه (تومان)":"قیمت کل پلن (تومان)";}radios.forEach(x=>x.addEventListener("change",sync));sync();const proto=document.getElementById("rep-protocol"),inbound=document.getElementById("rep-inbound");function filter(){let first=null;Array.from(inbound.options).forEach(o=>{const show=!o.dataset.protocol||o.dataset.protocol===proto.value;o.hidden=!show;if(show&&!o.disabled&&first===null&&o.value)first=o;});if(!inbound.value||inbound.selectedOptions[0]?.hidden)inbound.value=first?first.value:"";}proto.addEventListener("change",filter);filter();})();</script>'
         '</section><section class="glass panel"><h3>پلن‌های ساخته‌شده</h3><div style="overflow-x:auto"><table><tr><th>نام</th><th>پروتکل</th><th>حجم</th><th>مدت</th><th>قیمت</th><th>وضعیت</th><th>عملیات</th></tr>'
     )
     for row in rows:
@@ -1084,8 +1214,28 @@ def representative_plan_create():
         name = " ".join(request.form.get("name", "").split())
         description = request.form.get("description", "").strip()
         show_description = 1 if request.form.get("show_description") == "1" else 0
-        protocol = normalize_protocol(request.form.get("protocol", ""))
-        inbound_id = int(request.form.get("inbound_id", "0"))
+        native_route = request.form.get("native_route", "").strip()
+        native_panel_instance_id = None
+        native_plan_code = None
+        panel_id = None
+        if native_route:
+            if "|" not in native_route:
+                raise ValueError("نگاشت Native انتخاب‌شده معتبر نیست.")
+            native_panel_instance_id, native_plan_code = native_route.split("|", 1)
+            assigned = {
+                item["instance_id"]: item
+                for item in list_representative_native_panel_instances(dbpath(), _rep_id())
+                if item["enabled"]
+            }
+            instance = assigned.get(native_panel_instance_id)
+            mapping = (instance.get("plan_map") or {}).get(native_plan_code) if instance else None
+            if not isinstance(mapping, dict):
+                raise ValueError("این اتصال یا پلن Native به نماینده تخصیص داده نشده یا فعال نیست.")
+            protocol = normalize_protocol(mapping.get("protocol", ""))
+            inbound_id = 0
+        else:
+            protocol = normalize_protocol(request.form.get("protocol", ""))
+            inbound_id = int(request.form.get("inbound_id", "0"))
         volume_gb = int(request.form.get("volume_gb", "0"))
         months = int(request.form.get("months", "1"))
         pricing_mode = request.form.get("pricing_mode", "fixed")
@@ -1115,21 +1265,36 @@ def representative_plan_create():
             ).fetchone()
             if not rep or not rep["active"]:
                 abort(403)
-            import asyncio
-            live = asyncio.run(list_representative_inbounds(load_config(), _rep_id())) or []
-            live_by_id = {}
-            for item in live:
-                try:
-                    live_by_id[int(item.get("id"))] = (normalize_protocol(item.get("protocol")), bool(item.get("enable")))
-                except (TypeError, ValueError):
-                    continue
-            if inbound_id <= 0 or live_by_id.get(inbound_id) != (protocol, True):
-                raise ValueError("Inbound انتخاب‌شده وجود ندارد، غیرفعال است یا با پروتکل پلن سازگار نیست.")
+            if native_panel_instance_id:
+                # The exact assignment and provider mapping were checked above;
+                # repeat the ownership lookup inside the write transaction.
+                allowed = conn.execute("""SELECT 1 FROM representative_native_panel_links l
+                    JOIN native_panel_instances n ON n.instance_id=l.panel_instance_id
+                    WHERE l.representative_id=? AND l.panel_instance_id=? AND n.enabled=1""",
+                    (_rep_id(), native_panel_instance_id)).fetchone()
+                if not allowed:
+                    raise ValueError("اتصال Native در زمان ذخیره دیگر به این نماینده تخصیص ندارد.")
+            else:
+                import asyncio
+                live = asyncio.run(list_representative_inbounds(load_config(), _rep_id())) or []
+                live_by_id = {}
+                for item in live:
+                    try:
+                        live_by_id[int(item.get("id"))] = (normalize_protocol(item.get("protocol")), bool(item.get("enable")))
+                    except (TypeError, ValueError):
+                        continue
+                if inbound_id <= 0 or live_by_id.get(inbound_id) != (protocol, True):
+                    raise ValueError("Inbound انتخاب‌شده وجود ندارد، غیرفعال است یا با پروتکل پلن سازگار نیست.")
+                link = conn.execute("SELECT panel_id FROM representative_vpnui_links WHERE representative_id=?",
+                                    (_rep_id(),)).fetchone()
+                panel_id = int(link["panel_id"] or 0) if link else 0
             cur = conn.execute(
                 """INSERT INTO representative_plans
-                (representative_id,name,description,show_description,protocol,inbound_id,volume_gb,min_gb,max_gb,
-                 months,pricing_mode,price) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (_rep_id(), name, description, show_description, protocol, inbound_id, volume_gb,min_gb,max_gb,
+                (representative_id,name,description,show_description,protocol,inbound_id,panel_id,
+                 native_panel_instance_id,native_plan_code,volume_gb,min_gb,max_gb,months,pricing_mode,price)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (_rep_id(), name, description, show_description, protocol, inbound_id, panel_id,
+                 native_panel_instance_id, native_plan_code, volume_gb,min_gb,max_gb,
                  months, pricing_mode, price),
             )
             plan_id = int(cur.lastrowid)
@@ -1205,23 +1370,36 @@ def representative_plan_edit(plan_id):
             raise ValueError("قیمت پلن نامعتبر است.")
         with closing(db()) as conn:
             row = conn.execute(
-                """SELECT p.protocol FROM representative_plans p
-                JOIN representatives r ON r.id=p.representative_id
+                """SELECT p.protocol,p.native_panel_instance_id,p.native_plan_code
+                FROM representative_plans p JOIN representatives r ON r.id=p.representative_id
                 WHERE p.id=? AND p.representative_id=? AND r.active=1""",
                 (plan_id, _rep_id()),
             ).fetchone()
             if not row:
                 abort(404)
-            import asyncio
-            live = asyncio.run(list_representative_inbounds(load_config(), _rep_id())) or []
-            live_by_id = {}
-            for item in live:
-                try:
-                    live_by_id[int(item.get("id"))] = (normalize_protocol(item.get("protocol")), bool(item.get("enable")))
-                except (TypeError, ValueError):
-                    continue
-            if inbound_id <= 0 or live_by_id.get(inbound_id) != (normalize_protocol(row["protocol"]), True):
-                raise ValueError("Inbound انتخاب‌شده معتبر یا فعال نیست.")
+            if row["native_panel_instance_id"]:
+                assigned = {
+                    item["instance_id"]: item
+                    for item in list_representative_native_panel_instances(dbpath(), _rep_id())
+                    if item["enabled"]
+                }
+                instance = assigned.get(str(row["native_panel_instance_id"]))
+                mapping = (instance.get("plan_map") or {}).get(str(row["native_plan_code"])) if instance else None
+                if (not isinstance(mapping, dict) or
+                        normalize_protocol(mapping.get("protocol", "")) != normalize_protocol(row["protocol"])):
+                    raise ValueError("اتصال یا نگاشت Native این پلن دیگر برای نماینده فعال نیست.")
+                inbound_id = 0
+            else:
+                import asyncio
+                live = asyncio.run(list_representative_inbounds(load_config(), _rep_id())) or []
+                live_by_id = {}
+                for item in live:
+                    try:
+                        live_by_id[int(item.get("id"))] = (normalize_protocol(item.get("protocol")), bool(item.get("enable")))
+                    except (TypeError, ValueError):
+                        continue
+                if inbound_id <= 0 or live_by_id.get(inbound_id) != (normalize_protocol(row["protocol"]), True):
+                    raise ValueError("Inbound انتخاب‌شده معتبر یا فعال نیست.")
             conn.execute(
                 """UPDATE representative_plans SET name=?,description=?,show_description=?,inbound_id=?,
                 volume_gb=?,min_gb=?,max_gb=?,months=?,pricing_mode=?,price=?,updated_at=CURRENT_TIMESTAMP
@@ -1993,11 +2171,11 @@ def representative_settings(rep_id):
         selected_inbounds = set()
     inbound_error = None
     try:
-        live_inbounds = fetch_live_inbounds() or []
+        live_inbounds = _live_inbounds_for_representative(rep_id)
     except Exception:
         app.logger.exception("could not load live Inbounds for representative settings")
         live_inbounds = []
-        inbound_error = "دریافت فهرست Inboundها از VPN-UI ناموفق بود؛ اتصال پنل را بررسی کنید."
+        inbound_error = "دریافت فهرست Inboundهای اتصال نماینده ناموفق بود؛ اتصال و دسترسی Reseller را بررسی کنید."
     inbound_choices = []
     seen_inbound_ids = set()
     for inbound in live_inbounds:
@@ -2103,7 +2281,7 @@ def representative_settings_save(rep_id):
         if any(x <= 0 for x in inbounds):
             raise ValueError("شناسه Inbound باید عدد مثبت باشد.")
         if inbounds:
-            live_rows = fetch_live_inbounds() or []
+            live_rows = _live_inbounds_for_representative(rep_id)
             live_ids = set()
             for item in live_rows:
                 try:
@@ -2115,7 +2293,7 @@ def representative_settings_save(rep_id):
             missing_ids = sorted(set(inbounds) - live_ids)
             if missing_ids:
                 raise ValueError(
-                    "این Inboundها دیگر در VPN-UI وجود ندارند؛ تیک آن‌ها را بردارید: "
+                    "این Inboundها در اتصال انتخاب‌شدهٔ نماینده وجود ندارند؛ تیک آن‌ها را بردارید: "
                     + ", ".join(str(x) for x in missing_ids)
                 )
         permissions = {key: request.form.get("perm_" + key) == "1" for key in (
@@ -2447,7 +2625,7 @@ def representative_price_book_save(rep_id):
             else:
                 if not scope_key.isdigit() or int(scope_key) <= 0:
                     raise ValueError("شناسه Inbound باید عدد مثبت باشد.")
-                live = fetch_live_inbounds() or []
+                live = _live_inbounds_for_representative(rep_id)
                 live_ids = {int(x["id"]) for x in live if str(x.get("id", "")).isdigit()}
                 if int(scope_key) not in live_ids:
                     raise ValueError("Inbound انتخاب‌شده در VPN-UI فعلی پیدا نشد.")

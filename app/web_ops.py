@@ -58,11 +58,17 @@ def _adapter_for_native_link(cfg, link):
 
 def _reject_duplicate_legacy_native_mapping(order, cfg, legacy_adapter, native_route):
     """Fail closed if a plan is assigned to both a registry instance and legacy PasarGuard."""
+    keys = set(order.keys()) if hasattr(order, "keys") else set(order)
+    provider_code = (
+        order["native_plan_code"]
+        if "native_plan_code" in keys and order["native_plan_code"]
+        else order["plan_code"]
+    )
     if (native_route is not None and cfg.pasarguard_enabled
             and legacy_adapter is not None
-            and str(order["plan_code"]) in legacy_adapter.plan_map):
+            and str(provider_code) in legacy_adapter.plan_map):
         raise ValueError(
-            f"Plan {order['plan_code']} is mapped to both a native registry instance "
+            f"Plan {provider_code} is mapped to both a native registry instance "
             "and the legacy PasarGuard connection; remove one mapping before approval."
         )
 
@@ -92,11 +98,25 @@ async def _approve_order_async(order_id):
             raise ValueError("سفارش پیدا نشد.")
         native_instance_id = None
         native_panel_type = None
+        node_agent_instance_id = None
+        native_route = None
         if not order["renewal_account_id"]:
-            native_route = resolve_native_plan(
-                cfg.database_path, cfg.encryption_key,
-                str(order["plan_code"]), str(order["protocol"]))
-            _reject_duplicate_legacy_native_mapping(order, cfg, pg_adapter, native_route)
+            if str(order["native_plan_code"] or "") == "__node_agent_wireguard__":
+                node_agent_instance_id = str(order["native_panel_instance_id"] or "").strip()
+                from .node_registry import get_node_agent
+                node = get_node_agent(cfg.database_path, cfg.encryption_key, node_agent_instance_id)
+                if "wireguard" not in {str(x).lower() for x in node.get("protocols", [])}:
+                    raise ValueError("Selected Node Agent is not registered for WireGuard.")
+                if str(order["protocol"]).lower() not in {"wg-c", "wireguard"}:
+                    raise ValueError("Node Agent plan protocol must be WireGuard.")
+                if order["representative_id"] is not None:
+                    raise ValueError("Node Agent sales are not yet assigned to representative-owned nodes.")
+            else:
+                from .native_panels import resolve_catalog_native_plan
+                native_route = resolve_catalog_native_plan(
+                    cfg.database_path, cfg.encryption_key, order)
+            if not node_agent_instance_id:
+                _reject_duplicate_legacy_native_mapping(order, cfg, pg_adapter, native_route)
             if native_route is not None:
                 native_instance_id = native_route["instance_id"]
                 native_panel_type = native_route["panel_type"]
@@ -105,11 +125,18 @@ async def _approve_order_async(order_id):
                 _, pg_client, pg_adapter = build_native_panel_adapter(
                     cfg.database_path, cfg.encryption_key, native_instance_id)
         legacy_pasarguard_route = bool(
-            native_instance_id is None
+            native_instance_id is None and not node_agent_instance_id
             and _uses_legacy_pasarguard_order(order, cfg, pg_adapter)
         )
-        if (native_instance_id or legacy_pasarguard_route) and order["representative_id"] is not None:
-            raise ValueError("فروش PasarGuard برای سفارش نماینده تا زمان اتصال پنل اختصاصی نماینده فعال نیست؛ این سفارش تغییر داده نشد.")
+        if order["representative_id"] is not None:
+            if native_instance_id:
+                from .native_panels import representative_owns_native_panel_instance
+                if not representative_owns_native_panel_instance(
+                    cfg.database_path, int(order["representative_id"]), native_instance_id
+                ):
+                    raise ValueError("اتصال Native سفارش به این نماینده تخصیص داده نشده یا غیرفعال است؛ هیچ تغییری در پنل انجام نشد.")
+            elif legacy_pasarguard_route:
+                raise ValueError("فروش Native نماینده فقط از اتصال Native اختصاص‌یافته و دارای شناسه دقیق مجاز است؛ مسیر قدیمی رد شد.")
         if order["representative_id"] is not None:
             dedicated_bot = representative_bot_for(cfg.database_path, cfg.encryption_key, int(order["representative_id"]))
             if dedicated_bot is not None:
@@ -126,7 +153,7 @@ async def _approve_order_async(order_id):
             if not source_account:
                 raise ValueError("حساب مقصد تمدید پیدا نشد.")
             source_native_link = await get_panel_account_link(cfg.database_path, int(source_account["id"]))
-            if source_native_link:
+            if source_native_link and str(source_native_link.get("panel_type","")).lower() != "node_agent":
                 if pg_client is not None:
                     await pg_client.close()
                 _, pg_client, pg_adapter = _adapter_for_native_link(
@@ -134,28 +161,43 @@ async def _approve_order_async(order_id):
             elif source_account["representative_id"] is None:
                 from .multi_vpnui import panel_client
                 await panel.close()
-                panel = panel_client(cfg, panel_id=source_account["panel_id"])
-            order_panel_id = source_account["panel_id"]
+                if source_account["panel_id"] is None:
+                    from .panel_routing import resolve_vpnui_panel_id
+                    resolved_panel_id = resolve_vpnui_panel_id(
+                        cfg.database_path, int(source_account["inbound_id"]))
+                    panel = panel_client(cfg, panel_id=resolved_panel_id)
+                    async with connect(cfg.database_path) as db:
+                        await db.execute(
+                            "UPDATE accounts SET panel_id=? WHERE id=? AND panel_id IS NULL",
+                            (resolved_panel_id, int(source_account["id"])))
+                        await db.commit()
+                else:
+                    panel = panel_client(cfg, panel_id=int(source_account["panel_id"]))
+            order_panel_id = (resolved_panel_id if not source_native_link and
+                              source_account["representative_id"] is None and
+                              source_account["panel_id"] is None else source_account["panel_id"])
         else:
-            if native_instance_id or legacy_pasarguard_route:
+            if native_instance_id or node_agent_instance_id or legacy_pasarguard_route or order["representative_id"] is not None:
                 order_panel_id = None
             else:
                 from .multi_vpnui import panel_client
                 await panel.close()
-                panel = panel_client(cfg, inbound_id=int(order["inbound_id"]))
-                order_panel_id = None
-            # Record X-UI panel ownership before any remote write; native PasarGuard
-            # accounts use panel_account_links and never receive a fabricated inbound.
-            if not native_instance_id and not legacy_pasarguard_route:
+                if order["panel_id"] is None:
+                    from .panel_routing import resolve_vpnui_panel_id
+                    order_panel_id = resolve_vpnui_panel_id(
+                        cfg.database_path, int(order["inbound_id"]))
+                    panel = panel_client(cfg, panel_id=order_panel_id)
+                else:
+                    order_panel_id = int(order["panel_id"])
+                    panel = panel_client(cfg, panel_id=order_panel_id)
+            # Persist the exact source identity, including 0 for the legacy default.
+            # This prevents future registry changes from silently rerouting old accounts.
+            if (not native_instance_id and not node_agent_instance_id and not legacy_pasarguard_route
+                    and order["representative_id"] is None and order["panel_id"] is None):
                 async with connect(cfg.database_path) as db:
-                    for candidate in await (await db.execute(
-                        "SELECT id,inbound_ids_json FROM vpnui_panels WHERE enabled=1"
-                    )).fetchall():
-                        import json
-                        if int(order["inbound_id"]) in set(json.loads(candidate["inbound_ids_json"] or "[]")):
-                            order_panel_id = int(candidate["id"])
-                            break
-                    await db.execute("UPDATE orders SET panel_id=? WHERE id=?", (order_panel_id, int(order_id)))
+                    await db.execute(
+                        "UPDATE orders SET panel_id=? WHERE id=? AND panel_id IS NULL",
+                        (order_panel_id, int(order_id)))
                     await db.commit()
         if order["representative_id"] is not None and not native_instance_id and not legacy_pasarguard_route:
             await panel.close()
@@ -190,9 +232,80 @@ async def _approve_order_async(order_id):
                     )).fetchone()
                 if not existing:
                     raise ValueError("حساب مقصد تمدید پیدا نشد.")
-                if source_native_link:
+                if source_native_link and str(source_native_link.get("panel_type","")).lower() == "node_agent":
+                    from .node_agent_sales import update_node_agent_account_limits
+                    from .service import add_months_ms, gb_bytes
+                    from .wireguard import render_wireguard_client_config
+                    metadata = source_native_link.get("metadata") or {}
+                    if isinstance(metadata, str):
+                        import json
+                        metadata = json.loads(metadata)
+                    if order["order_type"] == "topup":
+                        if int(existing["expiry_ms"] or 0) <= int(__import__("time").time()*1000):
+                            raise ValueError("افزایش حجم پس از پایان انقضا مجاز نیست؛ ابتدا تمدید کنید.")
+                        old_quota = int(metadata.get("quota_bytes") or 0)
+                        if old_quota <= 0:
+                            raise ValueError("افزایش حجم برای اشتراک نامحدود مجاز نیست.")
+                        # Derive the target from the still-unfinalized local account row.
+                        # The remote mapping may already contain the target after a prior
+                        # attempt reached the node but failed before finish_topup committed.
+                        new_quota = gb_bytes(int(existing["volume_gb"] or 0) + int(order["topup_gb"]))
+                        expiry = int(existing["expiry_ms"])
+                        write_started = True
+                        operation_id, verified, config_peer = await update_node_agent_account_limits(
+                            cfg, int(existing["id"]), existing, source_native_link,
+                            order_id=int(order_id), operation_type="topup",
+                            quota_bytes=new_quota, expires_at_ms=expiry, reset_usage=False)
+                        native_operation_id = operation_id
+                        await finish_topup(
+                            cfg.database_path, order_id, existing["id"], order["topup_gb"],
+                            panel_operation_id=operation_id)
+                        new_volume = int(existing["volume_gb"] or 0) + int(order["topup_gb"])
+                        delivery_note = f"\nحجم جدید: {new_volume} GB"
+                    else:
+                        expiry_base = max(int(existing["expiry_ms"] or 0), int(__import__("time").time()*1000))
+                        expiry = add_months_ms(int(order["months"]), from_ms=expiry_base)
+                        new_quota = gb_bytes(int(order["volume_gb"])) if int(order["volume_gb"]) else 0
+                        write_started = True
+                        operation_id, verified, config_peer = await update_node_agent_account_limits(
+                            cfg, int(existing["id"]), existing, source_native_link,
+                            order_id=int(order_id), operation_type="renewal",
+                            quota_bytes=new_quota, expires_at_ms=expiry, reset_usage=True)
+                        native_operation_id = operation_id
+                        await finish_renewal(
+                            cfg.database_path, order_id, existing["id"], expiry,
+                            int(order["volume_gb"]), panel_operation_id=operation_id)
+                        delivery_note = ""
+                    private_key = box.dec(existing["credential_enc"])
+                    config_text = render_wireguard_client_config(private_key, config_peer)
+                    connection = ""
+                    filename = f"{existing['username']}.conf"
+                    file_content = config_text.encode("utf-8")
+                    credential = private_key
+                    transport = "udp"
+                    username = existing["username"]
+                    profile = None
+                elif source_native_link:
                     if order["representative_id"] is not None or existing["representative_id"] is not None:
-                        raise ValueError("عملیات حساب PasarGuard متعلق به نماینده هنوز فعال نشده است.")
+                        if (order["representative_id"] is None or existing["representative_id"] is None
+                                or int(order["representative_id"]) != int(existing["representative_id"])
+                                or str(order.get("native_panel_instance_id") or "") != str(source_native_link["panel_instance_id"])):
+                            raise ValueError("مالکیت نماینده یا شناسه اتصال Native حساب تمدید با سفارش یکسان نیست؛ عملیات متوقف شد.")
+                        from .native_panels import representative_owns_native_panel_instance
+                        if not representative_owns_native_panel_instance(
+                            cfg.database_path, int(order["representative_id"]),
+                            str(source_native_link["panel_instance_id"])
+                        ):
+                            raise ValueError("اتصال Native حساب به این نماینده تخصیص داده نشده یا غیرفعال است.")
+                        if order["order_type"] != "topup":
+                            from .native_panels import resolve_native_plan
+                            provider_code = str(order.get("native_plan_code") or "").strip()
+                            if not provider_code or not resolve_native_plan(
+                                cfg.database_path, cfg.encryption_key, provider_code,
+                                str(existing["protocol"]),
+                                instance_id=str(source_native_link["panel_instance_id"]),
+                            ):
+                                raise ValueError("کد پلن تمدید در نگاشت همین اتصال Native معتبر نیست؛ هیچ عملیات پنلی انجام نشد.")
                     if order["order_type"] == "topup":
                         op, created = await begin_panel_operation(
                             cfg.database_path, account_id=int(existing["id"]), order_id=int(order_id),
@@ -283,14 +396,40 @@ async def _approve_order_async(order_id):
                     transport = existing["transport"]
                     username = existing["username"]
             else:
-                if native_instance_id or legacy_pasarguard_route:
-                    if pg_adapter is None:
-                        raise RuntimeError("PasarGuard adapter is not configured.")
-                    pg_adapter.plan_for_order(order)
+                if node_agent_instance_id:
                     op, created = await begin_panel_operation(
                         cfg.database_path, order_id=int(order_id), operation_type="create",
                         idempotency_key=f"order:{order_id}:create",
-                        request={"plan_code": str(order["plan_code"]), "username": str(order["username"]),
+                        request={"panel_type":"node_agent","panel_instance_id":node_agent_instance_id,
+                                 "protocol":"wg-c","username":str(order["username"]),
+                                 "volume_gb":int(order["volume_gb"]),"months":int(order["months"])})
+                    if not created and op["status"] not in {"pending", "unknown"}:
+                        raise RuntimeError("عملیات ساخت این سفارش قبلاً نهایی شده است؛ وضعیت سفارش را بررسی کنید.")
+                    native_operation_id = int(op["id"])
+                    write_started = True
+                    from .node_agent_sales import provision_node_agent_order
+                    made = await provision_node_agent_order(cfg, order, native_operation_id)
+                    connection = ""
+                    delivery_note = f"\nحجم: {int(order['volume_gb'])} GB · مدت: {int(order['months'])} ماه"
+                    credential = made["credential"]
+                    transport = "udp"
+                    username = order["username"]
+                    inbound = None
+                    filename = made["filename"]
+                    file_content = made["file_content"]
+                elif native_instance_id or legacy_pasarguard_route:
+                    if pg_adapter is None:
+                        raise RuntimeError("PasarGuard adapter is not configured.")
+                    # Local representative plan IDs differ from provider mapping keys.
+                    provider_order = dict(order)
+                    provider_order["plan_code"] = str(order.get("native_plan_code") or order["plan_code"])
+                    pg_adapter.plan_for_order(provider_order)
+                    op, created = await begin_panel_operation(
+                        cfg.database_path, order_id=int(order_id), operation_type="create",
+                        idempotency_key=f"order:{order_id}:create",
+                        request={"plan_code": str(order["plan_code"]),
+                                 "provider_plan_code": str(order.get("native_plan_code") or order["plan_code"]),
+                                 "username": str(order["username"]),
                                  "protocol": str(order["protocol"]), "volume_gb": int(order["volume_gb"]),
                                  "months": int(order["months"]),
                                  "panel_type": native_panel_type or "pasarguard",
@@ -299,7 +438,7 @@ async def _approve_order_async(order_id):
                         raise RuntimeError("برای این سفارش عملیات ساخت قبلی وجود دارد؛ ساخت مجدد مجاز نیست و باید ابتدا در PasarGuard تطبیق شود.")
                     native_operation_id = int(op["id"])
                     write_started = True
-                    made = await pg_adapter.create_from_order(order)
+                    made = await pg_adapter.create_from_order(provider_order)
                     from datetime import datetime
                     from .native_expiry import native_user_expiry_ms
                     expiry_ms = native_user_expiry_ms(made["user"])
@@ -455,6 +594,19 @@ async def _account_action_async(account_id, action):
         if not account:
             raise ValueError("حساب پیدا نشد.")
         native_link = await get_panel_account_link(cfg.database_path, int(account_id))
+        if native_link and str(native_link.get("panel_type", "")).lower() == "node_agent":
+            from .node_agent_sales import (
+                delete_node_agent_account, set_node_agent_account_enabled,
+            )
+            if action == "delete":
+                return await delete_node_agent_account(cfg, int(account_id), account, native_link)
+            if action in ("enable", "disable"):
+                return await set_node_agent_account_enabled(
+                    cfg, int(account_id), account, native_link, action == "enable"
+                )
+            raise ValueError(
+                "برای Node Agent فقط فعال‌سازی، غیرفعال‌سازی و حذف از این بخش مجاز است؛ تمدید و افزایش حجم از مسیر سفارش پرداخت‌شده انجام می‌شود."
+            )
         if native_link:
             if account["status"] == "deleted":
                 raise ValueError("این حساب قبلاً حذف شده است.")
@@ -506,9 +658,9 @@ async def _account_action_async(account_id, action):
         if account["status"] == "deleted":
             raise ValueError("این حساب قبلاً حذف شده است.")
         if account["representative_id"] is None:
-            from .multi_vpnui import panel_client
+            from .multi_vpnui import panel_client_for_account
             await panel.close()
-            panel = panel_client(cfg, panel_id=account["panel_id"])
+            panel = panel_client_for_account(cfg, account)
         if account["representative_id"] is not None:
             await panel.close()
             panel = panel_for_representative(cfg, int(account["representative_id"]))

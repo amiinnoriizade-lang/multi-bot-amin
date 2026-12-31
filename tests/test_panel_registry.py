@@ -19,6 +19,12 @@ class TestPanelRegistry(unittest.TestCase):
         cfg = SimpleNamespace(panel_type="vpn_ui", panel_base_url="https://panel.example", panel_username="u", panel_password="p", verify_tls=True, dry_run=False)
         self.assertIsInstance(create_panel_client(cfg), VPNUIClient)
 
+    def test_installed_native_adapters_are_marked_implemented(self):
+        for key in ("pasarguard", "marzban", "marzneshin", "remnawave"):
+            spec = get_panel_spec(key)
+            self.assertEqual(spec.status, "api_client", key)
+            self.assertEqual(spec.driver, "native", key)
+
     def test_planned_panel_fails_closed(self):
         cfg = SimpleNamespace(panel_type="pasarguard", panel_base_url="https://panel.example", panel_username="u", panel_password="p", verify_tls=True, dry_run=False)
         with self.assertRaises(VPNUIError):

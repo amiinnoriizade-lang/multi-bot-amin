@@ -24,6 +24,19 @@ class BackupError(ValueError):
     pass
 
 
+def environment_is_native_only(data: bytes) -> bool:
+    """Return whether a saved .env explicitly selects native-only mode."""
+    try:
+        from dotenv import dotenv_values
+        import io
+        values = dotenv_values(stream=io.StringIO(data.decode("utf-8")))
+    except (UnicodeDecodeError, ValueError, TypeError) as exc:
+        raise BackupError("فایل .env داخل بکاپ معتبر نیست.") from exc
+    return str(values.get("PANEL_NATIVE_ONLY", "false") or "false").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+
+
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -242,6 +255,11 @@ def prepare_environment(data: bytes, current_environment: dict[str, str], temp_p
         "VPNUI_BASE_URL": current_environment.get("VPNUI_BASE_URL", ""),
         "VPNUI_USERNAME": current_environment.get("VPNUI_USERNAME", ""),
         "VPNUI_PASSWORD": current_environment.get("VPNUI_PASSWORD", ""),
+        "PANEL_TYPE": current_environment.get("PANEL_TYPE", saved.get("PANEL_TYPE", "vpn_ui")),
+        "PANEL_BASE_URL": current_environment.get("PANEL_BASE_URL", saved.get("PANEL_BASE_URL", "")),
+        "PANEL_USERNAME": current_environment.get("PANEL_USERNAME", saved.get("PANEL_USERNAME", "")),
+        "PANEL_PASSWORD": current_environment.get("PANEL_PASSWORD", saved.get("PANEL_PASSWORD", "")),
+        "PANEL_API_TOKEN_ENC": current_environment.get("PANEL_API_TOKEN_ENC", saved.get("PANEL_API_TOKEN_ENC", "")),
         "VPNUI_VERIFY_TLS": current_environment.get("VPNUI_VERIFY_TLS", "true"),
         "VPN_PUBLIC_HOST": current_environment.get("VPN_PUBLIC_HOST", ""),
         "DATABASE_PATH": current_environment.get("DATABASE_PATH", "./data/bot.sqlite3"),

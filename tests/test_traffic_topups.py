@@ -61,6 +61,38 @@ class TestTrafficTopups(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(quote["amount"], 7500)
         self.assertEqual(quote["price_per_gb"], 2500)
 
+    async def test_representative_native_topup_is_pinned_to_assigned_account_instance(self):
+        from cryptography.fernet import Fernet
+        from app.native_panels import (
+            save_native_panel_instance, assign_native_panel_instance_to_representative,
+        )
+        await self.seed_account(representative_id=1)
+        key = Fernet.generate_key().decode()
+        save_native_panel_instance(
+            self.path, key, instance_id="rep-topup-node", name="Rep Topup Node",
+            panel_type="pasarguard", base_url="https://rep-topup-node.example",
+            username="api", password="secret",
+            plan_map={"native-vless": {"protocol":"vless","group_ids":[1],
+                                      "proxy_settings":{"vless":{}}}},
+        )
+        async with connect(self.path) as db:
+            await db.execute("""INSERT INTO panel_account_links
+                (account_id,panel_type,panel_instance_id,provider_user_id,provider_username,
+                 subscription_url) VALUES(1,'pasarguard','rep-topup-node','provider-1',
+                 'buyer-vpn','https://sub.example/provider-1')""")
+            await db.commit()
+        with self.assertRaisesRegex(ValueError, "تخصیص داده نشده"):
+            await create_topup_order(self.path, 100, 1, 2)
+        assign_native_panel_instance_to_representative(self.path, 1, "rep-topup-node")
+        order_id, _ = await create_topup_order(self.path, 100, 1, 2)
+        async with connect(self.path) as db:
+            row = await (await db.execute(
+                "SELECT native_panel_instance_id,order_type,topup_gb FROM orders WHERE id=?",
+                (order_id,),
+            )).fetchone()
+        self.assertEqual((row["native_panel_instance_id"],row["order_type"],row["topup_gb"]),
+                         ("rep-topup-node","topup",2))
+
     async def test_invalid_quantity_and_truly_unlimited_account_are_rejected(self):
         await self.seed_account()
         for value in ("0", "-2", "1.5", "abc"):

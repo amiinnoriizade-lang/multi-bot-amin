@@ -57,6 +57,30 @@ class TestPasarGuardClient(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([call.method for call in self.calls], ["POST", "GET", "GET"])
         self.assertTrue(all(call.method != "POST" or call.url.path == "/api/admin/token" for call in self.calls))
 
+    async def test_native_api_key_auth_uses_x_api_key_without_password_login(self):
+        calls = []
+        def handler(request):
+            calls.append(request)
+            if request.url.path == "/api/groups":
+                return httpx.Response(200, json={"groups": [{"id": 7, "name": "default"}]})
+            if request.url.path == "/api/users":
+                return httpx.Response(200, json={"users": [], "total": 0})
+            return httpx.Response(404, json={"detail": "not found"})
+        client = PasarGuardClient(
+            "https://pasar.example", api_key="pg_key_test",
+            transport=httpx.MockTransport(handler),
+        )
+        try:
+            result = await client.verify_compatibility()
+            self.assertTrue(result["ok"])
+            self.assertEqual([(r.method, r.url.path) for r in calls], [
+                ("GET", "/api/groups"), ("GET", "/api/users")
+            ])
+            self.assertTrue(all(r.headers.get("X-Api-Key") == "pg_key_test" for r in calls))
+            self.assertTrue(all("Authorization" not in r.headers for r in calls))
+        finally:
+            await client.close()
+
     async def test_native_user_lifecycle_uses_id_based_mutations(self):
         created = await self.client.create_user(
             username="customer",

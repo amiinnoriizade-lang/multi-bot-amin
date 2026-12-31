@@ -149,9 +149,13 @@ class MarzbanSalesAdapter:
             raise ValueError("Unlimited-expiry Marzban users cannot be renewed.")
         new_expire = _calendar_expiry(count, max(old_expire, int(time.time())))
         old_limit, old_used = int(current.get("data_limit") or 0), int(current.get("used_traffic") or 0)
-        updated = await self.client.modify_user(
-            str(provider_user_id), {"expire": new_expire, "status": "active"}
-        )
+        # Renewing an expired user may reactivate it, but a deliberately
+        # disabled user must remain disabled. Never overwrite provider status
+        # unconditionally as that would bypass an administrator's suspension.
+        changes = {"expire": new_expire}
+        if str(current.get("status") or "").strip().lower() == "expired":
+            changes["status"] = "active"
+        updated = await self.client.modify_user(str(provider_user_id), changes)
         if (int(updated.get("expire") or 0) != new_expire
                 or int(updated.get("data_limit") or 0) != old_limit
                 or int(updated.get("used_traffic") or 0) != old_used):

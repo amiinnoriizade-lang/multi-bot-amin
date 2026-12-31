@@ -1,4 +1,4 @@
-import asyncio,logging,os,shutil
+import asyncio,logging,os,shutil,json
 from aiogram import Bot,Dispatcher,F
 from aiogram.filters import CommandStart,Command
 from aiogram.types import Message,CallbackQuery,InlineKeyboardMarkup,InlineKeyboardButton,BufferedInputFile
@@ -8,16 +8,21 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from html import escape
 from .config import load_config
-from .panel_accounts import get_panel_account_link
-from .native_panels import build_native_panel_adapter, list_native_panel_instances, set_native_panel_instance_enabled
+from .panel_accounts import (get_panel_account_link, list_unresolved_panel_operations,
+    reconcile_panel_operation_not_applied)
+from .native_panels import (build_native_panel_adapter, list_native_panel_instances, set_native_panel_instance_enabled,
+    list_representative_native_panel_instances, list_representative_native_plan_choices,
+    assign_native_panel_instance_to_representative, unassign_native_panel_instance_from_representative)
 from .db import *
 from .traffic_topups import create_topup_order, topup_price_per_gb
 from .vpnui import VPNUIError
 from .panels import create_panel_client
+from .panels.factory import is_native_only
 from .security import SecretBox,valid_username
 from .service import create_panel_account,render_connection,add_months_ms,gb_bytes,renew_panel_account,validate_openvpn_transport,get_connection_details
 from .protocols import SUPPORTED_PROTOCOLS, normalize_protocol
 from .representative_panel import list_representative_inbounds
+from .native_panels import list_representative_native_panel_instances
 from .sales_automation import run_sales_reminder_cycle
 from .renewals import run_renewal_reminder_cycle
 from .quota_alerts import run_quota_alert_cycle
@@ -37,8 +42,54 @@ from .representative_bots import load_bots, representative_for_bot, representati
 from .tenant_gateways import save_tenant_gateway_config, get_tenant_gateway_config, list_tenant_gateway_configs, create_tenant_checkout_link, initialize_tenant_gateway_storage
 from .catalog_order import set_catalog_item_order
 logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s')
-class Flow(StatesGroup): rep_contract_plan_form=State(); rep_application=State(); rep_application_quantity=State(); rep_volume=State(); username=State(); coupon=State(); payment_choice=State(); crypto_txid=State(); receipt=State(); support=State(); support_reply=State(); price=State(); broadcast=State(); card_number=State(); cardholder=State(); payment_text=State(); plan_price=State(); static_plan_volume=State(); static_plan_months=State(); static_plan_price=State(); static_plan_description=State(); plan_description=State(); static_plan_transport=State(); volume=State(); svc_months=State(); svc_rate=State(); svc_min=State(); svc_max=State(); svc_description=State(); welcome_text=State(); svc_edit_months=State(); svc_edit_rate=State(); svc_edit_min=State(); svc_edit_max=State(); svc_edit_discount_from=State(); svc_edit_discount_rate=State(); svc_edit_description=State(); svc_transport=State(); rep_settlement_amount=State(); rep_price_markup=State(); rep_price_rule=State(); rep_link_telegram=State(); rep_plan_name=State(); rep_plan_fixed_volume=State(); rep_plan_min=State(); rep_plan_max=State(); rep_plan_months=State(); rep_plan_price=State(); rep_plan_description=State(); crm_search=State(); crm_note=State(); crm_tags=State(); promotion_create=State(); referral_reward=State(); support_reply_admin=State(); finance_expense=State(); finance_adjustment=State(); renewal_days=State(); automation_hours=State(); automation_template=State(); staff_link_telegram=State(); brand_name=State(); brand_tagline=State(); brand_primary=State(); brand_secondary=State(); brand_public_url=State(); brand_logo=State(); rep_brand_name=State(); topup_gb=State(); topup_price=State(); catalog_order=State()
+class Flow(StatesGroup): rep_contract_plan_form=State(); rep_application=State(); rep_application_quantity=State(); rep_volume=State(); username=State(); coupon=State(); payment_choice=State(); crypto_txid=State(); receipt=State(); support=State(); support_reply=State(); price=State(); broadcast=State(); card_number=State(); cardholder=State(); payment_text=State(); plan_price=State(); static_plan_volume=State(); static_plan_months=State(); static_plan_price=State(); static_plan_description=State(); plan_description=State(); static_plan_transport=State(); volume=State(); svc_months=State(); svc_rate=State(); svc_min=State(); svc_max=State(); svc_description=State(); welcome_text=State(); svc_edit_months=State(); svc_edit_rate=State(); svc_edit_min=State(); svc_edit_max=State(); svc_edit_discount_from=State(); svc_edit_discount_rate=State(); svc_edit_description=State(); svc_transport=State(); rep_settlement_amount=State(); rep_price_markup=State(); rep_price_rule=State(); rep_link_telegram=State(); rep_plan_name=State(); rep_plan_fixed_volume=State(); rep_plan_min=State(); rep_plan_max=State(); rep_plan_months=State(); rep_plan_price=State(); rep_plan_description=State(); crm_search=State(); crm_note=State(); crm_tags=State(); promotion_create=State(); referral_reward=State(); support_reply_admin=State(); finance_expense=State(); finance_adjustment=State(); renewal_days=State(); automation_hours=State(); automation_template=State(); staff_link_telegram=State(); brand_name=State(); brand_tagline=State(); brand_primary=State(); brand_secondary=State(); brand_public_url=State(); brand_logo=State(); rep_brand_name=State(); topup_gb=State(); topup_price=State(); catalog_order=State(); native_panel_map=State(); native_catalog_plan=State()
 def kb(rows): return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t,callback_data=d) for t,d in r] for r in rows])
+
+
+async def _verify_topup_target(cfg, account):
+ """Verify the existing account is reachable on its exact panel before checkout."""
+ native_link=await get_panel_account_link(cfg.database_path,int(account['id']))
+ if native_link and str(native_link.get('panel_type','')).lower()=='node_agent':
+  from .node_registry import build_node_agent_client
+  from .node_agent_sales import node_agent_peer_usage
+  _node,node_client=build_node_agent_client(
+   cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
+  try:
+   peer=await node_agent_peer_usage(node_client,native_link['provider_user_id'])
+   if int(peer.get('expires_at_ms') or 0)<=int(__import__('time').time()*1000):
+    raise ValueError('مهلت اکانت WireGuard تمام شده است؛ ابتدا تمدید کنید.')
+   if int(peer.get('quota_bytes') or 0)<=0:
+    raise ValueError('افزایش حجم برای اشتراک نامحدود مجاز نیست.')
+  finally:
+   await node_client.close()
+  return
+ if native_link:
+  _,account_panel,native_adapter=build_native_panel_adapter(
+   cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
+  try:
+   provider_user=await native_adapter.get_user(native_link['provider_user_id'])
+   from .panel_status import normalize_native_account_status
+   used_value=normalize_native_account_status(native_link['panel_type'],provider_user)['used_bytes']
+   if used_value is None:
+    raise ValueError('پنل Native مصرف را گزارش نکرد؛ افزایش حجم برای جلوگیری از محاسبه اشتباه متوقف شد.')
+  finally:
+   await account_panel.close()
+  return
+ if account['representative_id'] is not None:
+  from .representative_panel import panel_for_representative
+  account_panel=panel_for_representative(cfg,int(account['representative_id']))
+ else:
+  from .multi_vpnui import panel_client_for_account
+  account_panel=panel_client_for_account(cfg,account)
+ try:
+  if callable(getattr(account_panel,'get_client_record_by_identity',None)):
+   await account_panel.get_client_record_by_identity(
+    int(account['inbound_id']),account['panel_identity'])
+  else:
+   await account_panel.get_client_traffic(account['panel_identity'])
+ finally:
+  await account_panel.close()
+
 
 async def main():
  cfg=load_config(); await init_db(cfg.database_path,cfg.default_plans,{'vless':cfg.vless_inbound,'l2tp':cfg.l2tp_inbound}); await asyncio.to_thread(initialize_tenant_gateway_storage,cfg.database_path); box=SecretBox(cfg.encryption_key)
@@ -59,8 +110,12 @@ async def main():
   if protocol == 'l2tp': return cfg.l2tp_inbound
   if protocol == 'openvpn': return 0
   raise ValueError('پروتکل پشتیبانی نمی‌شود.')
+ native_only_mode=is_native_only()
  async def main_menu_rows(uid:int):
-  rows=[[('🛍 خرید سرویس','catalog')],[('🧪 اکانت تست یک‌روزه','trial')],[('👤 سرویس‌های من','account')],[('🌐 پنل مشتری من','customerportal')],[('🎁 دعوت دوستان و پاداش','referral')],[('🧾 سفارش‌های من','myorders')],[('☎️ پشتیبانی','support')]]
+  rows=[[('🛍 خرید سرویس','catalog')]]
+  if not native_only_mode:
+   rows.append([('🧪 اکانت تست یک‌روزه','trial')])
+  rows.extend([[('👤 سرویس‌های من','account')],[('🌐 پنل مشتری من','customerportal')],[('🎁 دعوت دوستان و پاداش','referral')],[('🧾 سفارش‌های من','myorders')],[('☎️ پشتیبانی','support')]])
   if not await asyncio.to_thread(representative_for_telegram,cfg.database_path,uid): rows.append([('🏢 درخواست نمایندگی','repapp:request')])
   rep=await asyncio.to_thread(representative_for_telegram,cfg.database_path,uid)
   if rep: rows.append([('🏢 پنل نماینده','repbot:home')])
@@ -72,25 +127,25 @@ async def main():
  @dp.message(F.text.startswith('/importaccount'))
  async def import_existing_account_command(m:Message):
   parts=(m.text or '').strip().split()
-  if len(parts)!=4 or not parts[1].isdigit() or not parts[3].isdigit():
-   return await m.answer('قالب دستور:\n/importaccount INBOUND_ID EMAIL TELEGRAM_ID\nابتدا مشتری باید ربات را Start کرده باشد.')
+  if len(parts)!=4 or not parts[1] or not parts[3].isdigit():
+   return await m.answer('قالب دستور مدیر:\n/importaccount PANEL_ID:INBOUND_ID EMAIL TELEGRAM_ID\nبرای اتصال پیش‌فرض از 0:INBOUND_ID استفاده کنید. در صورت حذف PANEL_ID فقط نگاشت یکتا پذیرفته می‌شود.\nابتدا مشتری باید ربات را Start کرده باشد.')
   actor=int(m.from_user.id)
   rep=await asyncio.to_thread(representative_for_telegram,cfg.database_path,actor)
   rep_id=None
   client=None
   try:
    from .account_linking import import_existing_panel_account
-   from .multi_vpnui import panel_client, list_panels
+   from .multi_vpnui import panel_client
    if admin(actor):
-    iid=int(parts[1])
-    panel_id=None
-    for item in list_panels(cfg.database_path):
-     try:
-      if iid in {int(x) for x in __import__('json').loads(item.get('inbound_ids_json') or '[]')}:
-       panel_id=int(item['id']); break
-     except (TypeError,ValueError):
-      continue
-    client=panel_client(cfg,inbound_id=iid)
+    raw_route=parts[1].strip()
+    if ':' in raw_route:
+     raw_panel_id,raw_iid=raw_route.split(':',1)
+     panel_id=int(raw_panel_id); iid=int(raw_iid)
+    else:
+     iid=int(raw_route)
+     from .panel_routing import resolve_vpnui_panel_id
+     panel_id=resolve_vpnui_panel_id(cfg.database_path,iid)
+    client=panel_client(cfg,panel_id=panel_id)
    else:
     if not rep or not permission_enabled(rep,'accounts.manage'):
      return await m.answer('دسترسی واردکردن حساب ندارید.')
@@ -98,7 +153,7 @@ async def main():
     rep_id=int(rep['id']); panel_id=None
     client=panel_for_representative(cfg,rep_id)
    result=await import_existing_panel_account(
-    cfg.database_path,client,box,int(parts[1]),parts[2],int(parts[3]),
+    cfg.database_path,client,box,iid,parts[2],int(parts[3]),
     representative_id=rep_id,panel_id=panel_id)
    await m.answer(result)
   except Exception as exc:
@@ -508,11 +563,11 @@ async def main():
      quota_accounts=await (await db.execute("SELECT panel_id,panel_identity FROM accounts WHERE representative_id=? AND status='active'",(int(rep_context['id']),))).fetchall()
     actual_limit=quota_row['max_actual_usage_gb'] if quota_row else None
     if actual_limit is not None and int(actual_limit or 0)>0:
-     from .multi_vpnui import panel_client
+     from .representative_panel import panel_for_representative
      semaphore=asyncio.Semaphore(5)
      async def read_rep_usage(account):
       async with semaphore:
-       client=panel_client(cfg,panel_id=account['panel_id'])
+       client=panel_for_representative(cfg,int(rep_context['id']))
        try:
         traffic=await client.get_client_traffic(account['panel_identity'])
         return max(0,int(traffic.get('up') or 0))+max(0,int(traffic.get('down') or 0))
@@ -529,23 +584,69 @@ async def main():
     rep_plans=await representative_catalog(cfg.database_path,m.from_user.id)
     selected=next((x for x in (rep_plans or []) if int(x['id'])==int(data['representative_plan_id'])),None)
     if not selected: raise ValueError('پلن نماینده دیگر در دسترس نیست.')
-    remote=await panel.existing_usernames([int(selected['inbound_id'])])
-    if name.casefold() in remote:
-     return await m.answer('این نام در پنل استفاده شده؛ نام دیگری انتخاب کنید.')
+    if selected.get('native_panel_instance_id'):
+     from .native_panels import native_user_exists
+     if await native_user_exists(
+      cfg.database_path,cfg.encryption_key,selected['native_panel_instance_id'],name):
+      return await m.answer('این نام کاربری از قبل در همین پنل Native وجود دارد؛ نام دیگری انتخاب کنید.')
+    else:
+     from .multi_vpnui import existing_usernames_for_route
+     remote=await existing_usernames_for_route(
+      cfg,int(selected['inbound_id']),representative_id=int(rep_context['id']))
+     if name.casefold() in remote:
+      return await m.answer('این نام در پنل استفاده شده؛ نام دیگری انتخاب کنید.')
     oid,plan=await add_representative_plan_order(cfg.database_path,m.from_user.id,
      int(data['representative_plan_id']),name,code or None,
      int(data['rep_volume_gb']) if data.get('rep_volume_gb') is not None else None)
    elif data.get('service_code'):
     svc=next((x for x in await dynamic_services(cfg.database_path) if x['code']==data['service_code']),None)
     if not svc: raise ValueError('سرویس پیدا نشد')
-    iid=int(svc['inbound_id'] or inbound(svc['protocol'])); remote=await panel.existing_usernames([iid])
+    iid=int(svc['inbound_id'] or inbound(svc['protocol']))
+    from .multi_vpnui import existing_usernames_for_route
+    sale_rep_id=(int(rep_context['id']) if rep_context else representative_for_bot(cfg.database_path,m.bot.id))
+    remote=await existing_usernames_for_route(
+     cfg,iid,panel_id=svc.get('panel_id'),representative_id=sale_rep_id)
     if name.casefold() in remote: return await m.answer('این نام در پنل استفاده شده؛ نام دیگری انتخاب کنید.')
     oid,plan=await add_custom_order(cfg.database_path,m.from_user.id,data['service_code'],int(data['volume_gb']),name,iid,code or None,representative_id=representative_for_bot(cfg.database_path,m.bot.id))
    else:
     ps=await plans(cfg.database_path); p=next((x for x in ps if x['code']==data.get('plan')),None)
     if not p: await state.clear(); return await m.answer('پلن منقضی شده؛ دوباره از فروشگاه انتخاب کنید.')
-    iid=int(p['inbound_id'] or inbound(p['protocol'])); remote=await panel.existing_usernames([iid])
-    if name.casefold() in remote: return await m.answer('این نام در پنل استفاده شده؛ نام دیگری انتخاب کنید.')
+    sale_rep_id=(int(rep_context['id']) if rep_context else representative_for_bot(cfg.database_path,m.bot.id))
+    node_agent_route=str(p['native_plan_code'] or '')=='__node_agent_wireguard__'
+    if node_agent_route:
+     if sale_rep_id is not None:
+      raise ValueError('فروش Node Agent از مسیر نمایندگی تا زمان تخصیص نود به نماینده فعال نیست.')
+     from .node_registry import build_node_agent_client, get_node_agent
+     node_id=str(p['native_panel_instance_id'] or '').strip()
+     node=get_node_agent(cfg.database_path,cfg.encryption_key,node_id)
+     if 'wireguard' not in {str(x).lower() for x in node.get('protocols',[])}:
+      raise ValueError('نود انتخاب‌شده قابلیت WireGuard ندارد.')
+     _,node_client=build_node_agent_client(cfg.database_path,cfg.encryption_key,node_id)
+     try:
+      node_peers=await node_client.list_wireguard_peers()
+      if any(str(x.get('name','')).casefold()==name.casefold() for x in node_peers):
+       return await m.answer('این نام کاربری از قبل روی نود WireGuard استفاده شده؛ نام دیگری انتخاب کنید.')
+     finally:
+      await node_client.close()
+     iid=0
+    else:
+     from .native_panels import resolve_catalog_native_plan
+     native_route=resolve_catalog_native_plan(
+      cfg.database_path,cfg.encryption_key,p)
+     if native_route:
+      from .native_panels import native_user_exists
+      if await native_user_exists(
+       cfg.database_path,cfg.encryption_key,native_route['instance_id'],name):
+       return await m.answer('این نام کاربری از قبل در همین پنل Native وجود دارد؛ نام دیگری انتخاب کنید.')
+      if sale_rep_id is not None:
+       raise ValueError('فروش پلن Native مدیر از مسیر نمایندگی مجاز نیست؛ نماینده باید پلن اختصاصی خود را از اتصال Native تخصیص‌یافته بسازد.')
+      iid=0
+     else:
+      iid=int(p['inbound_id'] or inbound(p['protocol']))
+      from .multi_vpnui import existing_usernames_for_route
+      remote=await existing_usernames_for_route(
+       cfg,iid,panel_id=p['panel_id'],representative_id=sale_rep_id)
+      if name.casefold() in remote: return await m.answer('این نام در پنل استفاده شده؛ نام دیگری انتخاب کنید.')
     oid,plan=await add_order(cfg.database_path,m.from_user.id,p['code'],name,iid,code or None)
   except Exception as e:
    return await m.answer('ثبت سفارش انجام نشد: '+escape(str(e)[:250])+'\nاگر کد تخفیف اشتباه است، کد صحیح یا «بدون کد» را وارد کنید.')
@@ -837,35 +938,51 @@ async def main():
  @dp.callback_query(F.data=='trial')
  async def trial(c:CallbackQuery):
   await c.answer()
-  iid=int(await get_setting(cfg.database_path,'trial_vless_inbound',str(cfg.vless_inbound)) or 0)
+  trial_client=None
   try:
-   if iid <= 0:
-    candidates=[x for x in await panel.list_inbounds() if str(x.get('protocol') or '').lower()=='vless' and x.get('enable')]
-    if len(candidates)==1: iid=int(candidates[0]['id'])
-    else: raise VPNUIError('مدیر باید Inbound اکانت تست را از منوی مدیریت ربات انتخاب کند.')
-   inbound_obj=await panel.get_inbound(iid)
+   from .multi_vpnui import list_all_inbounds,panel_client
+   from .panel_routing import resolve_vpnui_panel_id
+   iid=int(await get_setting(cfg.database_path,'trial_vless_inbound',str(cfg.vless_inbound)) or 0)
+   configured_panel=(await get_setting(cfg.database_path,'trial_vless_panel_id','')).strip()
+   if iid<=0:
+    candidates=[x for x in await list_all_inbounds(cfg) if str(x.get('protocol') or '').lower()=='vless' and x.get('enable')]
+    if len(candidates)!=1:
+     raise VPNUIError('مدیر باید اتصال و Inbound اکانت تست را از منوی مدیریت ربات انتخاب کند.')
+    iid=int(candidates[0]['id'])
+    panel_id=int(candidates[0].get('_panel_id') or 0)
+   else:
+    panel_id=(int(configured_panel) if configured_panel else
+              resolve_vpnui_panel_id(cfg.database_path,iid))
+   trial_client=panel_client(cfg,panel_id=panel_id)
+   inbound_obj=await trial_client.get_inbound(iid)
    if not inbound_obj.get('enable') or str(inbound_obj.get('protocol','')).lower()!='vless':
     raise VPNUIError('Inbound تست فعال یا از نوع VLESS نیست.')
    name=f'test{c.from_user.id}'
    render_connection(cfg,'vless',inbound_obj,name,'PREFLIGHT')
-   remote=await panel.existing_usernames([iid])
+   remote=await trial_client.existing_usernames([iid])
    if name.casefold() in remote: raise ValueError('شناسه تست از قبل در پنل وجود دارد.')
   except Exception as e:
+   if trial_client:
+    try: await trial_client.close()
+    except Exception: pass
    return await c.message.answer('آماده‌سازی اکانت تست ناموفق بود: '+escape(str(e)[:300]))
   if not await claim_test(cfg.database_path,c.from_user.id):
+   await trial_client.close()
    return await c.message.answer('شما قبلاً یک بار حساب تست دریافت کرده‌اید؛ تست مجدد امکان‌پذیر نیست.')
   try:
-   made=await create_panel_account(panel,cfg,'vless',iid,name,c.from_user.id,1,0,True,inbound_obj=inbound_obj)
+   made=await create_panel_account(trial_client,cfg,'vless',iid,name,c.from_user.id,1,0,True,inbound_obj=inbound_obj)
    conn=render_connection(cfg,'vless',inbound_obj,name,made['credential'])
-   vals=(c.from_user.id,name,'vless',iid,made['identity'],box.enc(made['credential']),made['email'],1,made['expiry_ms'],'active',None)
+   vals=(c.from_user.id,name,'vless',iid,made['identity'],box.enc(made['credential']),made['email'],1,made['expiry_ms'],'active',None,panel_id)
    async with connect(cfg.database_path) as db:
-    cur=await db.execute('INSERT INTO accounts(telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,volume_gb,expiry_ms,status,order_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',vals)
+    cur=await db.execute('INSERT INTO accounts(telegram_id,username,protocol,inbound_id,panel_identity,credential_enc,email,volume_gb,expiry_ms,status,order_id,panel_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',vals)
     await db.commit(); aid=cur.lastrowid
    await set_test_account(cfg.database_path,c.from_user.id,aid)
-   await c.message.answer('اکانت تست ۱ گیگابایت / ۲۴ ساعت:\n'+escape(conn))
+   await c.message.answer('اکانت تست ۱ گیگابایت / ۲۴ ساعت:\\n'+escape(conn))
   except Exception as e:
    logging.exception('trial provisioning failed for telegram user %s',c.from_user.id)
    await c.message.answer('سهمیه تست رزرو شد اما ساخت یا ثبت حساب کامل نشد. مدیر باید پنل و وضعیت حساب را بررسی کند: '+escape(str(e)[:250]))
+  finally:
+   await trial_client.close()
  @dp.callback_query(F.data=='referral')
  async def referral_center(c:CallbackQuery):
   await c.answer()
@@ -917,9 +1034,35 @@ async def main():
    exp='بدون انقضا' if not a['expiry_ms'] else __import__('datetime').datetime.fromtimestamp(a['expiry_ms']/1000).strftime('%Y-%m-%d %H:%M')
    usage='\\nمصرف: نامشخص'
    provider_state=''
-   topup_eligible=False
+   topup_eligible=(a['status']=='active' and int(a['volume_gb'] or 0)>0 and int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000))
    native_link=await get_panel_account_link(cfg.database_path,int(a['id']))
-   if native_link:
+   if native_link and str(native_link.get('panel_type','')).lower()=='node_agent':
+    node_client=None
+    topup_eligible=False
+    try:
+     from .node_registry import build_node_agent_client
+     from .node_agent_sales import node_agent_peer_usage
+     _node,node_client=build_node_agent_client(cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
+     peer=await node_agent_peer_usage(node_client,native_link['provider_user_id'])
+     used=int(peer.get('rx_bytes_total') or 0)+int(peer.get('tx_bytes_total') or 0)
+     quota=int(peer.get('quota_bytes') or 0)
+     usage=f"\nمصرف: {used/1024**3:.2f} GB"
+     if quota:
+      usage+=f" از {quota/1024**3:.2f} GB | باقی‌مانده: {max(0,quota-used)/1024**3:.2f} GB"
+     provider_state='\nوضعیت واقعی نود: '+('منقضی/غیرفعال' if peer.get('expired') else ('فعال' if peer.get('enabled') else 'غیرفعال'))
+     topup_eligible = bool(int(peer.get('quota_bytes') or 0)>0 and int(peer.get('expires_at_ms') or 0)>int(__import__('time').time()*1000))
+     if peer.get('expired'):
+      async with connect(cfg.database_path) as db:
+       await db.execute("UPDATE accounts SET status='expired' WHERE id=? AND status='active'",(int(a['id']),))
+       await db.commit()
+      a=dict(a); a['status']='expired'
+    except Exception as e:
+     provider_state='\nوضعیت واقعی نود: نامشخص'
+     logging.warning('Node Agent usage lookup failed for account %s: %s',a['id'],e)
+    finally:
+     if node_client is not None:
+      await node_client.close()
+   elif native_link:
     pg_client=None
     try:
      _,pg_client,pg_adapter=build_native_panel_adapter(cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
@@ -934,7 +1077,6 @@ async def main():
       if quota not in (None,0):
        left=max(0,quota-used)
        usage+=f" از {quota/1024**3:.2f} GB | باقی‌مانده: {left/1024**3:.2f} GB"
-       topup_eligible=(int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000) and used>=quota)
     except Exception as e:
      provider_state='\nوضعیت واقعی پنل: نامشخص'
      logging.warning('Native panel traffic lookup failed for account %s: %s',a['id'],e)
@@ -948,13 +1090,12 @@ async def main():
       from .representative_panel import panel_for_representative
       account_panel=panel_for_representative(cfg,int(a['representative_id']))
      else:
-      from .multi_vpnui import panel_client
-      account_panel=panel_client(cfg,panel_id=a['panel_id'])
+      from .multi_vpnui import panel_client_for_account
+      account_panel=panel_client_for_account(cfg,a)
      tr=await account_panel.get_client_traffic(a['panel_identity'])
      up=int(tr.get('up') or 0); down=int(tr.get('down') or 0)
      used=up+down
      usage=f"\nمصرف: {used/1024**3:.2f} GB"
-     topup_eligible=(int(a['volume_gb'] or 0)>0 and int(a['expiry_ms'] or 0)>int(__import__('time').time()*1000) and used>=int(a['volume_gb'])*1024**3)
      if a['volume_gb']:
       left=max(0,int(a['volume_gb'])*1024**3-used)
       usage+=f" از {volume_display_label(a['volume_gb'])} | باقی‌مانده: {left/1024**3:.2f} GB"
@@ -963,8 +1104,10 @@ async def main():
     finally:
      if account_panel: await account_panel.close()
    buttons=[]
-   if a['status']=='active':
-    buttons.append([('📥 دریافت تنظیمات اتصال',f'getconfig:{a["id"]}')])
+   is_node_agent=bool(native_link and str(native_link.get('panel_type','')).lower()=='node_agent')
+   if a['status']=='active' or (is_node_agent and a['status']=='expired'):
+    if a['status']=='active':
+     buttons.append([('📥 دریافت تنظیمات اتصال',f'getconfig:{a["id"]}')])
     buttons.append([('🔄 تمدید سرویس',f'renew:{a["id"]}')])
     if topup_eligible:
      buttons.append([('➕ افزایش حجم',f'topup:{a["id"]}')])
@@ -979,9 +1122,41 @@ async def main():
   try: aid=int(c.data.split(':',1)[1])
   except Exception: return await c.message.answer('شناسه حساب نامعتبر است.')
   async with connect(cfg.database_path) as db:
-   a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status='active'",(aid,c.from_user.id))).fetchone()
-  if not a: return await c.message.answer('حساب فعال پیدا نشد.')
+   a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status IN ('active','expired')",(aid,c.from_user.id))).fetchone()
+  if not a: return await c.message.answer('حساب پیدا نشد.')
   native_link=await get_panel_account_link(cfg.database_path,int(a['id']))
+  if native_link and str(native_link.get('panel_type','')).lower()=='node_agent':
+   node_client=None
+   try:
+    from .node_registry import build_node_agent_client
+    from .wireguard import render_wireguard_client_config
+    _node,node_client=build_node_agent_client(cfg.database_path,cfg.encryption_key,str(native_link['panel_instance_id']))
+    metadata=native_link.get('metadata') or {}
+    private_key=box.dec(a['credential_enc'])
+    peers=await node_client.list_wireguard_peers()
+    peer_id=str(native_link.get('provider_user_id') or '')
+    expected_key=str(metadata.get('public_key') or '')
+    peer=next((item for item in peers if str(item.get('peer_id') or '')==peer_id),None)
+    if peer is None:
+     return await c.message.answer('همتای این اشتراک در نود پیدا نشد؛ برای بررسی با پشتیبانی تماس بگیرید.')
+    if str(peer.get('public_key') or '')!=expected_key:
+     raise RuntimeError('Remote WireGuard peer public key does not match the stored account.')
+    if (not bool(peer.get('enabled')) or bool(peer.get('expired'))
+        or int(peer.get('expires_at_ms') or 0)<=int(__import__('time').time()*1000)):
+     return await c.message.answer('این اشتراک غیرفعال یا منقضی شده است؛ برای تمدید با پشتیبانی تماس بگیرید.')
+    quota=int(peer.get('quota_bytes') or 0)
+    used=int(peer.get('rx_bytes_total') or 0)+int(peer.get('tx_bytes_total') or 0)
+    if quota>0 and used>=quota:
+     return await c.message.answer('حجم این اشتراک به پایان رسیده است؛ برای افزایش حجم اقدام کنید.')
+    config=render_wireguard_client_config(private_key,peer)
+    await bot.send_document(c.from_user.id,BufferedInputFile(config.encode('utf-8'),filename=f"{a['username']}.conf"),caption=f"WireGuard | {escape(a['username'])}")
+    return
+   except Exception as e:
+    logging.exception('Node Agent config retrieval failed for account %s',aid)
+    return await c.message.answer('دریافت کانفیگ WireGuard از نود ناموفق بود: '+escape(str(e)[:220]))
+   finally:
+    if node_client is not None:
+     await node_client.close()
   if native_link:
    if not native_link.get('subscription_url'):
     return await c.message.answer('لینک اشتراک از پنل دریافت نشده است؛ با پشتیبانی تماس بگیرید.')
@@ -992,8 +1167,8 @@ async def main():
     from .representative_panel import panel_for_representative
     account_panel=panel_for_representative(cfg,int(a['representative_id']))
    else:
-    from .multi_vpnui import panel_client
-    account_panel=panel_client(cfg,panel_id=a['panel_id'])
+    from .multi_vpnui import panel_client_for_account
+    account_panel=panel_client_for_account(cfg,a)
    inbound_obj=await account_panel.get_inbound(a['inbound_id'])
    conn,filename,content=await get_connection_details(
     account_panel,cfg,a['protocol'],inbound_obj,a['username'],box.dec(a['credential_enc']),
@@ -1022,8 +1197,8 @@ async def main():
     from .representative_panel import panel_for_representative
     account_panel=panel_for_representative(cfg,int(a['representative_id']))
    else:
-    from .multi_vpnui import panel_client
-    account_panel=panel_client(cfg,panel_id=a['panel_id'])
+    from .multi_vpnui import panel_client_for_account
+    account_panel=panel_client_for_account(cfg,a)
    profile=await account_panel.download_openvpn_profile(a['inbound_id'],a['transport'])
    await bot.send_document(c.from_user.id,BufferedInputFile(profile,filename=f"{a['username']}-{a['transport']}.ovpn"),caption=f"OpenVPN {a['transport'].upper()}\nنام کاربری: <code>{escape(a['username'])}</code>\nرمز عبور: <code>{escape(box.dec(a['credential_enc']))}</code>")
   except Exception as e:
@@ -1039,28 +1214,16 @@ async def main():
    aid=int(c.data.split(':',1)[1])
    async with connect(cfg.database_path) as db:
     account=await (await db.execute(
-     "SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status='active'",
+     "SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status IN ('active','expired')",
      (aid,int(c.from_user.id)))).fetchone()
-   if not account: return await c.message.answer('اکانت فعال متعلق به شما پیدا نشد.')
+   if not account: return await c.message.answer('اکانت متعلق به شما پیدا نشد.')
    if int(account['volume_gb'] or 0)<=0:
     return await c.message.answer('افزایش حجم فقط برای اکانت‌های حجمی امکان‌پذیر است.')
    if int(account['expiry_ms'] or 0)<=int(__import__('time').time()*1000):
     return await c.message.answer('مهلت زمانی این اکانت به پایان رسیده است؛ برای استفاده مجدد باید تمدید انجام دهید.')
-   if account['representative_id'] is not None:
-    from .representative_panel import panel_for_representative
-    account_panel=panel_for_representative(cfg,int(account['representative_id']))
-   else:
-    from .multi_vpnui import panel_client
-    account_panel=panel_client(cfg,panel_id=account['panel_id'])
-   try:
-    traffic=await account_panel.get_client_traffic(account['panel_identity'])
-    used=int(traffic.get('up') or 0)+int(traffic.get('down') or 0)
-   finally:
-    await account_panel.close()
-   quota=int(account['volume_gb'])*1024**3
-   if used<quota:
-    remaining=(quota-used)/1024**3
-    return await c.message.answer(f'حجم این اکانت هنوز تمام نشده است؛ حدود {remaining:.2f} گیگابایت باقی مانده. افزایش حجم فقط پس از اتمام حجم و در زمان باقی‌مانده اعتبار ممکن است.')
+   # Confirm the existing account and its exact provider connection are reachable.
+   # Remaining traffic does not prevent purchasing an additional quota.
+   await _verify_topup_target(cfg,account)
    price=await topup_price_per_gb(cfg.database_path,account['representative_id'])
    await state.update_data(topup_account_id=aid)
    await state.set_state(Flow.topup_gb)
@@ -1085,27 +1248,24 @@ async def main():
    if not pre: raise ValueError('اکانت فعال متعلق به شما پیدا نشد.')
    if int(pre['volume_gb'] or 0)<=0: raise ValueError('افزایش حجم فقط برای اکانت‌های حجمی امکان‌پذیر است.')
    if int(pre['expiry_ms'] or 0)<=int(__import__('time').time()*1000): raise ValueError('مهلت اکانت به پایان رسیده است؛ ابتدا باید تمدید شود.')
-   if pre['representative_id'] is not None:
-    from .representative_panel import panel_for_representative
-    account_panel=panel_for_representative(cfg,int(pre['representative_id']))
-   else:
-    from .multi_vpnui import panel_client
-    account_panel=panel_client(cfg,panel_id=pre['panel_id'])
-   try:
-    traffic=await account_panel.get_client_traffic(pre['panel_identity'])
-    used=int(traffic.get('up') or 0)+int(traffic.get('down') or 0)
-   finally:
-    await account_panel.close()
-   if used<int(pre['volume_gb'])*1024**3: raise ValueError('حجم اکانت هنوز تمام نشده است؛ فقط پس از اتمام حجم می‌توانید حجم اضافه بخرید.')
+   # Recheck the account's exact panel and provider identity before creating
+   # the payment order; do not require quota exhaustion.
+   await _verify_topup_target(cfg,pre)
    if pre['representative_id'] is None:
     card_check=await get_setting(cfg.database_path,'card_number',cfg.card_number)
     holder_check=await get_setting(cfg.database_path,'cardholder_name',cfg.cardholder_name)
-    if len(''.join(x for x in str(card_check) if x.isdigit()))!=16 or not str(holder_check).strip(): raise ValueError('پرداخت آماده نیست؛ مدیر باید اطلاعات کارت را تنظیم کند.')
+    card_ready=(len(''.join(x for x in str(card_check) if x.isdigit()))==16 and bool(str(holder_check).strip()))
+    async with connect(cfg.database_path) as db:
+     gateway_check=await (await db.execute("SELECT COUNT(*) n FROM tenant_gateway_configs WHERE owner_type='manager' AND owner_id=0 AND enabled=1")).fetchone()
+    if not card_ready and not int(gateway_check['n'] or 0):
+     raise ValueError('پرداخت آماده نیست؛ مدیر باید کارت یا حداقل یک درگاه آنلاین فعال کند.')
    else:
     pay_check=await representative_payment_method(cfg.database_path,m.from_user.id)
     async with connect(cfg.database_path) as db:
      crypto_check=await (await db.execute("SELECT COUNT(*) n FROM representative_crypto_methods WHERE representative_id=? AND active=1",(int(pre['representative_id']),))).fetchone()
-    if not pay_check and not int(crypto_check['n'] or 0): raise ValueError('نماینده هنوز روش پرداخت فعالی ثبت نکرده است.')
+     gateway_check=await (await db.execute("SELECT COUNT(*) n FROM tenant_gateway_configs WHERE owner_type='representative' AND owner_id=? AND enabled=1",(int(pre['representative_id']),))).fetchone()
+    if not pay_check and not int(crypto_check['n'] or 0) and not int(gateway_check['n'] or 0):
+     raise ValueError('نماینده هنوز روش پرداخت فعالی ثبت نکرده است.')
    oid,info=await create_topup_order(cfg.database_path,m.from_user.id,aid,raw)
    await state.clear()
    rep_id=info['representative_id']
@@ -1119,6 +1279,13 @@ async def main():
     if payment: choices.append([('💳 کارت‌به‌کارت',f'reppay:card:{oid}')])
     for method in crypto_methods:
      choices.append([(f'₿ {method["asset"]} · {method["network"]}',f'reppay:crypto:{oid}:{method["id"]}')])
+    async with connect(cfg.database_path) as db:
+     gateway_providers=[str(x['provider']) for x in await (await db.execute(
+      "SELECT provider FROM tenant_gateway_configs WHERE owner_type='representative' AND owner_id=? AND enabled=1 ORDER BY provider",
+      (int(rep_id),))).fetchall()]
+    gateway_labels={'idpay':'آیدی‌پی','payping':'پی‌پینگ','nextpay':'نکست‌پی','vandar':'وند‌ار'}
+    for provider in gateway_providers:
+     choices.append([(f'🏦 پرداخت آنلاین · {gateway_labels.get(provider,provider)}',f'reppay:gateway:{oid}:{provider}')])
     if not choices: raise ValueError('نماینده هنوز روش پرداخت فعالی ثبت نکرده است.')
     await m.answer(
      f'سفارش افزایش حجم #{oid} ثبت شد.\n'
@@ -1129,17 +1296,21 @@ async def main():
    else:
     card=await get_setting(cfg.database_path,'card_number',cfg.card_number)
     holder=await get_setting(cfg.database_path,'cardholder_name',cfg.cardholder_name)
-    instructions=await get_setting(cfg.database_path,'payment_instructions',cfg.payment_instructions)
-    if len(''.join(x for x in str(card) if x.isdigit()))!=16 or not str(holder).strip():
-     raise ValueError('پرداخت آماده نیست؛ مدیر باید اطلاعات کارت را تنظیم کند.')
-    await state.update_data(order_id=oid)
-    await state.set_state(Flow.receipt)
+    card_ready=(len(''.join(x for x in str(card) if x.isdigit()))==16 and bool(str(holder).strip()))
+    async with connect(cfg.database_path) as db:
+     gateway_providers=[str(x['provider']) for x in await (await db.execute(
+      "SELECT provider FROM tenant_gateway_configs WHERE owner_type='manager' AND owner_id=0 AND enabled=1 ORDER BY provider")).fetchall()]
+    choices=[]
+    if card_ready: choices.append([('💳 کارت‌به‌کارت',f'paymethod:card:{oid}')])
+    gateway_labels={'idpay':'آیدی‌پی','payping':'پی‌پینگ','nextpay':'نکست‌پی','vandar':'وند‌ار'}
+    for provider in gateway_providers:
+     choices.append([(f'🏦 پرداخت آنلاین · {gateway_labels.get(provider,provider)}',f'paygateway:{oid}:{provider}')])
+    if not choices: raise ValueError('روش پرداخت فعالی برای مدیر تنظیم نشده است.')
     await m.answer(
      f'سفارش افزایش حجم #{oid}\nحجم اضافه: <b>{info["gigabytes"]} GB</b>\n'
      f'قیمت هر گیگ: {info["price_per_gb"]:,} تومان\n'
      f'مبلغ قابل پرداخت: <b>{info["amount"]:,} تومان</b>\n'
-     f'شماره کارت: <code>{escape(str(card))}</code>\nبه نام: <b>{escape(str(holder))}</b>\n'
-     f'{escape(str(instructions))}\nپس از واریز تصویر رسید را ارسال کنید.')
+     'روش پرداخت را انتخاب کنید:',reply_markup=kb(choices))
   except Exception as exc:
    await state.clear()
    await m.answer('ثبت سفارش افزایش حجم ناموفق بود: '+escape(str(exc)[:250]))
@@ -1189,9 +1360,51 @@ async def main():
   try: aid=int(c.data.split(':',1)[1])
   except Exception: return await c.message.answer('شناسه حساب نامعتبر است.')
   async with connect(cfg.database_path) as db:
-   a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status='active'",(aid,c.from_user.id))).fetchone()
+   a=await (await db.execute("SELECT * FROM accounts WHERE id=? AND telegram_id=? AND status IN ('active','expired')",(aid,c.from_user.id))).fetchone()
   if not a: return await c.message.answer('حساب فعال پیدا نشد.')
-  if a['representative_id'] is not None:
+  async with connect(cfg.database_path) as db:
+   native_link=await (await db.execute(
+    "SELECT panel_type,panel_instance_id FROM panel_account_links WHERE account_id=?",(aid,)
+   )).fetchone()
+  if native_link and a['representative_id'] is not None:
+   ps=[p for p in await representative_catalog(cfg.database_path,c.from_user.id) or []
+       if normalize_protocol(p['protocol'])==normalize_protocol(a['protocol'])
+       and str(p.get('native_panel_instance_id') or '')==str(native_link['panel_instance_id'])]
+   if not ps: return await c.message.answer('نماینده برای همین اتصال Native و پروتکل، پلن تمدید فعالی ندارد.')
+   buttons=[]
+   for p in ps:
+    vol=(f"حجم فعلی حساب · {a['volume_gb']}GB" if p['pricing_mode']=='per_gb'
+         else ('نامحدود' if int(p['volume_gb'])==0 else volume_display_label(p['volume_gb'])))
+    price=(f"هر گیگ/ماه {int(p['price']):,} تومان" if p['pricing_mode']=='per_gb'
+           else f"{int(p['price']):,} تومان")
+    buttons.append([(f"{p['name'][:24]} | {vol} | {p['months']} ماه | {price}",f"renewrepplan:{aid}:{p['id']}")])
+  elif native_link and str(native_link['panel_type']).lower()=='node_agent':
+   ps=[p for p in await plans(cfg.database_path)
+       if str(p['native_plan_code'] or '')=='__node_agent_wireguard__'
+       and str(p['native_panel_instance_id'] or '')==str(native_link['panel_instance_id'])
+       and normalize_protocol(p['protocol'])==normalize_protocol(a['protocol'])]
+   if not ps: return await c.message.answer('پلن تمدید برای همین نود WireGuard پیدا نشد.')
+   buttons=[]
+   for p in ps:
+    vol='نامحدود' if int(p['volume_gb'])==0 else volume_display_label(p['volume_gb'])
+    buttons.append([(f"{vol} | {persian_number(p['months'])} ماه | {p['price']:,} تومان",f"renewplan:{aid}:{p['code']}")])
+  elif native_link:
+   from .native_panels import resolve_catalog_native_plan
+   ps=[]
+   for candidate in await plans(cfg.database_path):
+    if candidate['protocol']!=a['protocol']: continue
+    try:
+     route=resolve_catalog_native_plan(cfg.database_path,cfg.encryption_key,candidate)
+    except Exception:
+     continue
+    if route and route['instance_id']==native_link['panel_instance_id']:
+     ps.append(candidate)
+   if not ps: return await c.message.answer('پلن تمدید Native برای همین اتصال و پروتکل پیدا نشد.')
+   buttons=[]
+   for p in ps:
+    vol='نامحدود' if p['volume_gb']==0 else volume_display_label(p['volume_gb'])
+    buttons.append([(f"{vol} | {persian_number(p['months'])} ماه | {p['price']:,} تومان",f"renewplan:{aid}:{p['code']}")])
+  elif a['representative_id'] is not None:
    ps=[p for p in await representative_catalog(cfg.database_path,c.from_user.id) or []
        if normalize_protocol(p['protocol'])==normalize_protocol(a['protocol'])
        and int(p['inbound_id'])==int(a['inbound_id'])]
@@ -1204,8 +1417,12 @@ async def main():
            else f"{int(p['price']):,} تومان")
     buttons.append([(f"{p['name'][:24]} | {vol} | {p['months']} ماه | {price}",f"renewrepplan:{aid}:{p['id']}")])
   else:
-   ps=[p for p in await plans(cfg.database_path) if p['protocol']==a['protocol'] and (not p['inbound_id'] or int(p['inbound_id'])==int(a['inbound_id']))]
-   if not ps: return await c.message.answer('پلن تمدید برای این پروتکل تعریف نشده است.')
+   # A fixed plan is a commercial catalog item, not a binding to the server
+   # where a customer happened to buy it. Renewal always targets the account's
+   # stored panel_id/inbound_id; only protocol compatibility is required here.
+   ps=[p for p in await plans(cfg.database_path)
+       if normalize_protocol(p['protocol'])==normalize_protocol(a['protocol'])]
+   if not ps: return await c.message.answer('هیچ پلن فعال سازگار با پروتکل این اکانت برای تمدید وجود ندارد.')
    buttons=[]
    for p in ps:
     vol='نامحدود' if p['volume_gb']==0 else volume_display_label(p['volume_gb'])
@@ -1227,7 +1444,10 @@ async def main():
      "SELECT * FROM representative_crypto_methods WHERE representative_id=? AND active=1 ORDER BY id DESC",
      (int(rep_context['id']),)
     )).fetchall()]
-   if not rep_payment and not crypto_methods:
+    gateway_providers=[str(x['provider']) for x in await (await db.execute(
+     "SELECT provider FROM tenant_gateway_configs WHERE owner_type='representative' AND owner_id=? AND enabled=1 ORDER BY provider",
+     (int(rep_context['id']),))).fetchall()]
+   if not rep_payment and not crypto_methods and not gateway_providers:
     return await c.message.answer('نماینده هنوز روش پرداخت فعالی ثبت نکرده است؛ سفارش تمدید ساخته نشد.')
    oid,plan=await add_representative_renewal_order(
     cfg.database_path,c.from_user.id,aid,plan_id
@@ -1237,6 +1457,9 @@ async def main():
     choices.append([('💳 کارت‌به‌کارت',f'reppay:card:{oid}')])
    for method in crypto_methods:
     choices.append([(f'₿ {method["asset"]} · {method["network"]}',f'reppay:crypto:{oid}:{method["id"]}')])
+   gateway_labels={'idpay':'آیدی‌پی','payping':'پی‌پینگ','nextpay':'نکست‌پی','vandar':'وند‌ار'}
+   for provider in gateway_providers:
+    choices.append([(f'🏦 پرداخت آنلاین · {gateway_labels.get(provider,provider)}',f'reppay:gateway:{oid}:{provider}')])
    await state.update_data(order_id=oid)
    await state.set_state(Flow.payment_choice)
    await c.message.answer(
@@ -1253,17 +1476,24 @@ async def main():
  async def renew_plan(c:CallbackQuery,state):
   await c.answer()
   try:
-   _,aid,code=c.data.split(':',2); oid,plan=await add_renewal_order(cfg.database_path,c.from_user.id,int(aid),code)
+   _,aid,code=c.data.split(':',2); oid,plan=await add_renewal_order(cfg.database_path,c.from_user.id,int(aid),code,cfg.encryption_key)
   except Exception as e: return await c.message.answer('ثبت سفارش تمدید ناموفق بود: '+escape(str(e)[:250]))
   card_number=await get_setting(cfg.database_path,'card_number',cfg.card_number)
   cardholder=await get_setting(cfg.database_path,'cardholder_name',cfg.cardholder_name)
-  paytext=await get_setting(cfg.database_path,'payment_instructions',cfg.payment_instructions)
-  digits=''.join(ch for ch in str(card_number) if ch.isdigit())
-  if len(digits)!=16 or not str(cardholder).strip():
-   return await c.message.answer('پرداخت فعلاً آماده نیست؛ مدیر باید شماره کارت و نام صاحب کارت را در تنظیمات پرداخت ثبت کند.')
+  card_ready=(len(''.join(ch for ch in str(card_number) if ch.isdigit()))==16 and bool(str(cardholder).strip()))
+  async with connect(cfg.database_path) as db:
+   gateway_providers=[str(x['provider']) for x in await (await db.execute(
+    "SELECT provider FROM tenant_gateway_configs WHERE owner_type='manager' AND owner_id=0 AND enabled=1 ORDER BY provider")).fetchall()]
+  choices=[]
+  if card_ready: choices.append([('💳 کارت‌به‌کارت',f'paymethod:card:{oid}')])
+  gateway_labels={'idpay':'آیدی‌پی','payping':'پی‌پینگ','nextpay':'نکست‌پی','vandar':'وند‌ار'}
+  for provider in gateway_providers:
+   choices.append([(f'🏦 پرداخت آنلاین · {gateway_labels.get(provider,provider)}',f'paygateway:{oid}:{provider}')])
+  if not choices:
+   return await c.message.answer('پرداخت فعلاً آماده نیست؛ مدیر باید کارت یا حداقل یک درگاه آنلاین فعال کند.')
   await state.update_data(order_id=oid)
-  await state.set_state(Flow.receipt)
-  await c.message.answer(f'سفارش تمدید #{oid} ثبت شد.\nحجم پلن: {volume_display_label(plan["volume_gb"])} | مدت: {plan["months"]} ماه\nمبلغ قابل پرداخت: <b>{plan["price"]:,} تومان</b>\nشماره کارت: <code>{escape(str(card_number))}</code>\nبه نام: <b>{escape(str(cardholder))}</b>\n{escape(str(paytext))}\n\nپس از واریز، تصویر رسید را همین‌جا ارسال کنید.')
+  await state.set_state(Flow.payment_choice)
+  await c.message.answer(f'سفارش تمدید #{oid} ثبت شد.\nحجم پلن: {volume_display_label(plan["volume_gb"])} | مدت: {plan["months"]} ماه\nمبلغ قابل پرداخت: <b>{plan["price"]:,} تومان</b>\n\nروش پرداخت را انتخاب کنید:',reply_markup=kb(choices))
  @dp.callback_query(F.data.startswith('remindorder:'))
  async def resume_payment_receipt(c:CallbackQuery,state):
   await c.answer()
@@ -1353,12 +1583,123 @@ async def main():
 
  # Graphical admin panel
  def admin_home_kb():
-  return kb([[('🧩 مدیریت سرویس‌ها','admin:services'),('📦 مدیریت پلن‌های ثابت','admin:plans')],
-  [('🌐 مشاهده Inboundهای پنل','admin:inbounds'),('🧪 Inbound اکانت تست','admin:trialinbound')],[('💬 متن خوش‌آمدگویی','admin:welcome')],[('➕ قیمت افزایش حجم','admin:topupprice')],[('🎨 شخصی‌سازی برند','admin:branding')],[('💳 تنظیمات پرداخت','admin:payment')],[('📋 سفارش‌های در انتظار','admin:orders'),('👥 کاربران','admin:users')],[('🧾 مدیریت حساب‌های VPN','admin:accounts')],[('📊 گزارش فروش','admin:stats'),('💾 پشتیبان دیتابیس','admin:backup')],[('📢 پیام همگانی','admin:broadcast')],[('🏢 مدیریت نمایندگان','admin:representatives')],[('📑 پلن‌های قرارداد نمایندگی','admin:repcontracts')],[('💸 درخواست‌های تسویه','admin:settlements')],[('👨‍💻 اپراتورها','admin:staff')],[('👤 CRM مشتریان','tgadmin:crm'),('🎟 تخفیف‌ها','tgadmin:promotions')],[('🎧 تیکت‌های پشتیبانی','tgadmin:support:open')],[('📊 گزارش‌های مالی','tgfinance:reports'),('💰 حسابداری','tgfinance:home')],[('🖥 وضعیت سیستم','tgops:health')],[('🔁 تمدید هوشمند','tgops:renewals'),('🤖 اتوماسیون فروش','tgops:automation')]])
+  rows=[[('📦 مدیریت پلن‌های ثابت','admin:plans')]]
+  if not native_only_mode:
+   rows.extend([[('🧩 مدیریت سرویس‌ها','admin:services')],
+    [('🌐 مشاهده Inboundهای پنل','admin:inbounds'),('🧪 Inbound اکانت تست','admin:trialinbound')],
+    [('🔗 مدیریت چند اتصال VPN-UI','admin:vpnui_panels')]])
+  rows.extend([[('🧩 مدیریت اتصال‌های پنل بومی','admin:nativepanels')],
+   [('🛰 مدیریت نودهای مستقل','admin:nodeagents')],
+   [('💬 متن خوش‌آمدگویی','admin:welcome')],[('➕ قیمت افزایش حجم','admin:topupprice')],
+   [('🎨 شخصی‌سازی برند','admin:branding')],[('💳 تنظیمات پرداخت','admin:payment')],
+   [('📋 سفارش‌های در انتظار','admin:orders'),('👥 کاربران','admin:users')],
+   [('🧾 مدیریت حساب‌های VPN','admin:accounts')],
+   [('⚠️ عملیات Native نیازمند تطبیق','admin:panelops')],
+   [('📊 گزارش فروش','admin:stats'),('💾 پشتیبان دیتابیس','admin:backup')],
+   [('📢 پیام همگانی','admin:broadcast')],[('🏢 مدیریت نمایندگان','admin:representatives')],
+   [('📑 پلن‌های قرارداد نمایندگی','admin:repcontracts')],[('💸 درخواست‌های تسویه','admin:settlements')],
+   [('👨‍💻 اپراتورها','admin:staff')],[('👤 CRM مشتریان','tgadmin:crm'),('🎟 تخفیف‌ها','tgadmin:promotions')],
+   [('🎧 تیکت‌های پشتیبانی','tgadmin:support:open')],
+   [('📊 گزارش‌های مالی','tgfinance:reports'),('💰 حسابداری','tgfinance:home')],
+   [('🖥 وضعیت سیستم','tgops:health')],
+   [('🔁 تمدید هوشمند','tgops:renewals'),('🤖 اتوماسیون فروش','tgops:automation')]])
+  return kb(rows)
  @dp.callback_query(F.data.startswith('admin:'))
  async def admin_menu(c:CallbackQuery,state):
   if not admin(c.from_user.id): return await c.answer('دسترسی ندارید.',show_alert=True)
   await c.answer(); action=c.data.split(':',1)[1]
+  if action=='vpnui_panels':
+   try:
+    from .multi_vpnui import list_panels
+    rows=list_panels(cfg.database_path); buttons=[]
+    for row in rows:
+     status='🟢' if row['enabled'] else '🔴'
+     buttons.append([(f"{status} {row['name']} | {row['panel_type']} | Inbound: {row['inbound_ids_json']}",f"admin:vpnui_panel:{row['id']}")])
+    buttons.append([('➕ افزودن / ویرایش اتصال در وب‌پنل','admin:vpnui_panelhelp')])
+    buttons.append([('⬅️ بازگشت','admin:home')])
+    return await c.message.answer('اتصال‌های VPN-UI؛ رمزها نمایش داده نمی‌شوند. مدیریت وضعیت و تست اتصال از اینجا، و ثبت/ویرایش امن مشخصات از وب‌پنل:',reply_markup=kb(buttons))
+   except Exception as exc:
+    logging.exception('VPN-UI panel registry listing failed')
+    return await c.message.answer('خواندن اتصال‌های VPN-UI ناموفق بود: '+escape(str(exc)[:180]))
+  if action=='vpnui_panelhelp':
+   base=(await get_setting(cfg.database_path,'brand_public_url','')).strip().rstrip('/')
+   if not base: base=os.getenv('WEB_PUBLIC_URL','').strip().rstrip('/')
+   link=(base+'/vpnui-panels' if base.startswith('https://') else 'بخش «مدیریت چند پنل VPN-UI» در وب‌پنل')
+   return await c.message.answer('برای افزودن یا ویرایش آدرس، نوع پنل، نام کاربری، رمز و Inboundها از فرم امن وب‌پنل استفاده کنید؛ رمز را در گفت‌وگوی تلگرام ارسال نکنید.\\n'+escape(link),reply_markup=kb([[('⬅️ بازگشت','admin:vpnui_panels')]]),disable_web_page_preview=True)
+  if action.startswith('vpnui_panel:'):
+   try:
+    from .multi_vpnui import list_panels
+    row_id=int(action.split(':',1)[1])
+    row=next((x for x in list_panels(cfg.database_path) if int(x['id'])==row_id),None)
+    if row is None: raise ValueError('اتصال VPN-UI پیدا نشد.')
+    status='فعال' if row['enabled'] else 'غیرفعال'
+    buttons=[[('غیرفعال‌سازی' if row['enabled'] else 'فعال‌سازی',f"admin:vpnui_paneltoggle:{row_id}:{0 if row['enabled'] else 1}")],
+             [('🧪 آزمایش API و فهرست Inboundها',f'admin:vpnui_paneltest:{row_id}')],
+             [('⬅️ بازگشت','admin:vpnui_panels')]]
+    return await c.message.answer(
+     f"نام: {escape(row['name'])}\\nنوع: {escape(row['panel_type'])}\\nآدرس: {escape(row['base_url'])}\\nنام کاربری: {escape(row['username'])}\\nInboundهای مجاز: <code>{escape(row['inbound_ids_json'])}</code>\\nوضعیت: {status}\\nرمز: <i>ذخیره‌شده به‌صورت رمزنگاری‌شده</i>",
+     reply_markup=kb(buttons))
+   except Exception as exc:
+    return await c.message.answer('نمایش اتصال ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('vpnui_paneltoggle:'):
+   try:
+    from .multi_vpnui import list_panels,set_panel_enabled
+    _,row_id,enabled=action.split(':',2); row_id=int(row_id)
+    row=next((x for x in list_panels(cfg.database_path) if int(x['id'])==row_id),None)
+    if row is None: raise ValueError('اتصال VPN-UI پیدا نشد.')
+    if not set_panel_enabled(cfg.database_path,row_id,enabled=='1'):
+     raise ValueError('تغییر وضعیت ذخیره نشد.')
+    return await c.message.answer('وضعیت اتصال تغییر کرد؛ مسیر حساب‌های قبلی دست‌نخورده باقی ماند.',reply_markup=kb([[('بازگشت به اتصال','admin:vpnui_panel:'+str(row_id))],[('همه اتصال‌ها','admin:vpnui_panels')]]))
+   except Exception as exc:
+    return await c.message.answer('تغییر وضعیت ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('vpnui_paneltest:'):
+   try:
+    from .multi_vpnui import test_panel
+    row_id=int(action.split(':',1)[1])
+    rows=await test_panel(cfg,row_id)
+    lines=[f"#{x['id']} · {escape(x['protocol'])} · Port {x['port']} · {'فعال' if x['enabled'] else 'غیرفعال'}" for x in rows[:30]]
+    summary='\\n'.join(lines) if lines else 'Inboundی دریافت نشد.'
+    return await c.message.answer(f'اتصال API موفق بود؛ {len(rows)} Inbound دریافت شد.\\n'+summary,reply_markup=kb([[('بازگشت به اتصال','admin:vpnui_panel:'+str(row_id))]]))
+   except Exception as exc:
+    return await c.message.answer('آزمایش اتصال ناموفق بود: '+escape(str(exc)[:220]))
+  if action=='nodeagents':
+   try:
+    from .node_registry import list_node_agents
+    rows=list_node_agents(cfg.database_path); buttons=[]
+    for row in rows:
+     status='🟢' if row['enabled'] else '🔴'
+     buttons.append([(f"{status} {row['name']} | {row['node_id']} | {','.join(row['protocols'])}",f"admin:nodeagent:{row['node_id']}")])
+    buttons.append([('➕ ثبت / ویرایش نود','admin:nodeagenthelp')]); buttons.append([('⬅️ بازگشت','admin:home')])
+    return await c.message.answer('نودهای مستقل؛ توکن‌ها در تلگرام نمایش داده نمی‌شوند. ثبت اطلاعات محرمانه فقط از وب‌پنل انجام می‌شود:',reply_markup=kb(buttons))
+   except Exception as exc:
+    logging.exception('Node Agent registry listing failed')
+    return await c.message.answer('خواندن فهرست نودها ناموفق بود: '+escape(str(exc)[:180]))
+  if action=='nodeagenthelp':
+   return await c.message.answer('برای ثبت نود به وب‌پنل → «نودهای مستقل VPN» بروید. گواهی PEM باید روی سرور ربات باشد. توکن را در تلگرام ارسال نکنید. این نسخه فقط WireGuard را فعال می‌کند.',reply_markup=kb([[('⬅️ بازگشت','admin:nodeagents')]]))
+  if action.startswith('nodeagent:'):
+   try:
+    from .node_registry import list_node_agents
+    node_id=action.split(':',1)[1]
+    row=next((x for x in list_node_agents(cfg.database_path) if x['node_id']==node_id),None)
+    if row is None: raise ValueError('نود پیدا نشد.')
+    buttons=[[('غیرفعال‌سازی' if row['enabled'] else 'فعال‌سازی',f"admin:nodeagenttoggle:{node_id}:{0 if row['enabled'] else 1}")],[('🧪 آزمایش امن اتصال',f'admin:nodeagenttest:{node_id}')],[('⬅️ بازگشت','admin:nodeagents')]]
+    return await c.message.answer(f"نود: <b>{escape(row['name'])}</b>\\nشناسه: <code>{escape(node_id)}</code>\\nآدرس: {escape(row['base_url'])}\\nپروتکل‌ها: {escape(', '.join(row['protocols']))}\\nوضعیت: {'فعال' if row['enabled'] else 'غیرفعال'}",reply_markup=kb(buttons))
+   except Exception as exc: return await c.message.answer('نمایش نود ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('nodeagenttoggle:'):
+   try:
+    from .node_registry import set_node_agent_enabled
+    _,node_id,enabled=action.split(':',2)
+    if not set_node_agent_enabled(cfg.database_path,node_id,enabled=='1'): raise ValueError('نود پیدا نشد.')
+    return await c.message.answer('وضعیت نود تغییر کرد.',reply_markup=kb([[('بازگشت به نود','admin:nodeagent:'+node_id)],[('همه نودها','admin:nodeagents')]]))
+   except Exception as exc: return await c.message.answer('تغییر وضعیت نود ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('nodeagenttest:'):
+   try:
+    from .node_registry import inspect_node_agent
+    node_id=action.split(':',1)[1]
+    result=await inspect_node_agent(cfg.database_path,cfg.encryption_key,node_id)
+    wg=result['capabilities'].get('wireguard',{})
+    return await c.message.answer('اتصال TLS و توکن تأیید شد.\\nWireGuard: '+('فعال' if wg.get('available') else 'غیرفعال')+'\\nاین بررسی فقط‌خواندنی بود و تغییری روی نود نداد.',reply_markup=kb([[('بازگشت به نود','admin:nodeagent:'+node_id)],[('همه نودها','admin:nodeagents')]]))
+   except Exception as exc: return await c.message.answer('آزمایش Node Agent ناموفق بود: '+escape(str(exc)[:200]))
   if action=='nativepanels':
    try:
     rows=list_native_panel_instances(cfg.database_path); buttons=[]
@@ -1372,7 +1713,7 @@ async def main():
     logging.exception('native panel registry listing failed')
     return await c.message.answer('خواندن اتصال‌های پنل بومی ناموفق بود: '+escape(str(exc)[:180]))
   if action=='nativepanelhelp':
-   return await c.message.answer('برای افزودن یا ویرایش اتصال‌های Marzban و PasarGuard وارد وب‌پنل شوید و بخش «پنل‌های بومی» را باز کنید. در آنجا رمز API به‌صورت رمزنگاری‌شده ذخیره می‌شود. از این منو می‌توانید اتصال‌ها را مشاهده، فعال/غیرفعال و ورود API را آزمایش کنید.',reply_markup=kb([[('⬅️ بازگشت','admin:nativepanels')]]))
+   return await c.message.answer('برای افزودن یا ویرایش اتصال‌های PasarGuard، Marzban، Marzneshin و Remnawave وارد وب‌پنل شوید و بخش «پنل‌های بومی» را باز کنید. در آنجا رمز API به‌صورت رمزنگاری‌شده ذخیره می‌شود. از این منو می‌توانید اتصال‌ها را مشاهده، فعال/غیرفعال و ورود API را آزمایش کنید.',reply_markup=kb([[('⬅️ بازگشت','admin:nativepanels')]]))
   if action.startswith('nativepanel:'):
    try:
     row_id=int(action.split(':',1)[1])
@@ -1381,6 +1722,8 @@ async def main():
     state_label='فعال' if row['enabled'] else 'غیرفعال'
     buttons=[[('غیرفعال‌سازی' if row['enabled'] else 'فعال‌سازی',f"admin:nativepaneltoggle:{row_id}:{0 if row['enabled'] else 1}")],
              [('🧪 آزمایش ورود API',f'admin:nativepaneltest:{row_id}')],
+             [('🗂 ویرایش نگاشت پلن‌ها',f'admin:nativepanelmap:{row_id}')],
+             [('＋ افزودن پلن Native به فروشگاه',f"admin:nativecatalog:{row['instance_id']}")],
              [('⬅️ بازگشت','admin:nativepanels')]]
     return await c.message.answer(
      f"پنل: {escape(row['name'])}\\nنوع: {escape(row['panel_type'])}\\nشناسه: <code>{escape(row['instance_id'])}</code>\\nآدرس: {escape(row['base_url'])}\\nوضعیت: {state_label}\\nتعداد پلن‌های متصل: {len(row['plan_map'])}",
@@ -1397,6 +1740,32 @@ async def main():
     return await c.message.answer('وضعیت اتصال پنل تغییر کرد.',reply_markup=kb([[('بازگشت به اتصال','admin:nativepanel:'+str(row_id))],[('همه اتصال‌ها','admin:nativepanels')]]))
    except Exception as exc:
     return await c.message.answer('تغییر وضعیت ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('nativecatalog:'):
+   try:
+    instance_id=action.split(':',1)[1]
+    row=next((x for x in list_native_panel_instances(cfg.database_path) if x['instance_id']==instance_id),None)
+    if row is None or not row['enabled']: raise ValueError('اتصال Native فعال پیدا نشد.')
+    await state.clear()
+    await state.update_data(native_catalog_instance_id=instance_id)
+    await state.set_state(Flow.native_catalog_plan)
+    return await c.message.answer(
+     'مشخصات پلن فروشگاه را به‌صورت JSON بفرستید. catalog_code کد یکتای فروشگاه و native_plan_code کلید واقعی نگاشت همین اتصال است؛ اگر فقط code بفرستید، برای سازگاری هر دو مقدار یکسان می‌شوند. نمونه:\\n<pre>{"catalog_code":"pg-east-vless-10g","native_plan_code":"vless-10g","protocol":"vless","volume_gb":10,"months":1,"price":100000,"description":"پلن تست","show_description":true}</pre>\\nبرای لغو /cancel')
+   except Exception as exc:
+    return await c.message.answer('ساخت پلن Native آغاز نشد: '+escape(str(exc)[:180]))
+  if action.startswith('nativepanelmap:'):
+   try:
+    import json
+    row_id=int(action.split(':',1)[1])
+    row=next((x for x in list_native_panel_instances(cfg.database_path) if int(x['id'])==row_id),None)
+    if row is None: raise ValueError('اتصال پنل پیدا نشد.')
+    await state.clear()
+    await state.update_data(native_panel_map_instance_id=row['instance_id'])
+    await state.set_state(Flow.native_panel_map)
+    current=json.dumps(row['plan_map'],ensure_ascii=False,indent=2)
+    return await c.message.answer(
+     'نگاشت پلن‌های این اتصال را به‌صورت JSON ارسال کنید. فقط تنظیمات پلن تغییر می‌کند و رمز API دست‌نخورده می‌ماند. برای لغو /cancel بفرستید.\\n\\nنگاشت فعلی:\\n<pre>'+escape(current)+'</pre>')
+   except Exception as exc:
+    return await c.message.answer('ویرایش نگاشت پلن آغاز نشد: '+escape(str(exc)[:180]))
   if action.startswith('nativepaneltest:'):
    client=None
    try:
@@ -1404,10 +1773,20 @@ async def main():
     row=next((x for x in list_native_panel_instances(cfg.database_path) if int(x['id'])==row_id),None)
     if row is None: raise ValueError('اتصال پنل پیدا نشد.')
     _,client,_=build_native_panel_adapter(cfg.database_path,cfg.encryption_key,row['instance_id'])
-    try: await client.login()
+    try:
+     if row['panel_type']=='pasarguard':
+      result=await client.verify_compatibility()
+      detail=f" و خواندن {result['groups']} گروه و {result['users']} کاربر آزمایش شد"
+     elif row['panel_type']=='remnawave':
+      await client.login()
+      await client.request("GET", "/api/users")
+      detail=' و دسترسی خواندن API کاربران نیز تأیید شد'
+     else:
+      await client.login()
+      detail=''
     finally: await client.close()
     client=None
-    return await c.message.answer('ورود API موفق بود؛ این آزمایش فقط احراز هویت را تأیید می‌کند.',reply_markup=kb([[('بازگشت به اتصال','admin:nativepanel:'+str(row_id))]]))
+    return await c.message.answer('اتصال API موفق بود'+detail+'؛ عملیات تغییردهنده اجرا نشد.',reply_markup=kb([[('بازگشت به اتصال','admin:nativepanel:'+str(row_id))]]))
    except Exception as exc:
     if client is not None:
      try: await client.close()
@@ -1418,6 +1797,57 @@ async def main():
    await state.update_data(topup_price_owner='admin')
    await state.set_state(Flow.topup_price)
    return await c.message.answer('قیمت هر گیگ افزایش حجم مشتریان مدیر را به تومان وارد کنید. قیمت فعلی: '+(f'{int(current):,}' if str(current).isdigit() else 'تنظیم نشده')+'\nبرای لغو /cancel بزنید.')
+  if action=='panelops':
+   try:
+    items=await list_unresolved_panel_operations(cfg.database_path,limit=100)
+    buttons=[]
+    for item in items:
+     username=item.get('account_username') or item.get('order_username') or 'بدون نام'
+     route=item.get('panel_instance_id') or item.get('panel_type') or 'پنل نامشخص'
+     buttons.append([(f"#{item['id']} · {item['operation_type']} · {username} · {route}"[:64],
+       f"admin:panelop:{item['id']}")])
+    buttons.append([('⬅️ بازگشت','admin:home')])
+    return await c.message.answer(
+     '⚠️ <b>عملیات پنل نیازمند تطبیق</b>\\n'
+     'این عملیات‌ها پس از timeout یا قطع ارتباط، نتیجه قطعی ندارند و تا بررسی دستی قفل می‌مانند. '
+     'هیچ‌کدام را بدون بررسی مستقیم پنل، ناموفق اعلام نکنید.\\n\\n'
+     +(f'تعداد موارد: {len(items)}' if items else 'عملیات حل‌نشده‌ای وجود ندارد.'),
+     reply_markup=kb(buttons))
+   except Exception as exc:
+    logging.exception('unresolved native operation listing failed')
+    return await c.message.answer('خواندن عملیات‌های نیازمند تطبیق ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('panelop:'):
+   try:
+    op_id=int(action.split(':',1)[1])
+    items=await list_unresolved_panel_operations(cfg.database_path,limit=500)
+    item=next((x for x in items if int(x['id'])==op_id),None)
+    if item is None: raise ValueError('عملیات پیدا نشد یا قبلاً تعیین تکلیف شده است.')
+    username=item.get('account_username') or item.get('order_username') or 'نامشخص'
+    details=(f"شناسه عملیات: #{op_id}\\nنوع: {escape(str(item['operation_type']))}\\n"
+      f"وضعیت: {escape(str(item['status']))}\\nنام کاربر: {escape(str(username))}\\n"
+      f"پنل: {escape(str(item.get('panel_type') or 'نامشخص'))}\\n"
+      f"شناسه اتصال: {escape(str(item.get('panel_instance_id') or 'نامشخص'))}\\n"
+      f"آخرین خطا: {escape(str(item.get('error') or 'ثبت نشده')[:500])}")
+    return await c.message.answer(
+     '⚠️ <b>بررسی دستی عملیات</b>\\n'+details+'\\n\\n'
+     'فقط اگر در پنل مقصد، نبودن حساب/تغییر را شخصاً تأیید کرده‌اید، گزینه زیر را بزنید. '
+     'اگر نتیجه مبهم است، این عملیات را باز بگذارید.',
+     reply_markup=kb([[('تأیید کردم در پنل هیچ تغییری انجام نشده',f'admin:panelopnotapplied:{op_id}')],
+                      [('⬅️ فهرست عملیات‌ها','admin:panelops')]]))
+   except Exception as exc:
+    return await c.message.answer('نمایش عملیات ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('panelopnotapplied:'):
+   try:
+    op_id=int(action.split(':',1)[1])
+    changed=await reconcile_panel_operation_not_applied(
+     cfg.database_path,op_id,actor=str(c.from_user.id),
+     note='Admin verified directly in the provider panel that this operation was not applied.')
+    if not changed: raise ValueError('عملیات تغییر نکرد؛ احتمالاً قبلاً تعیین تکلیف شده است.')
+    return await c.message.answer(
+     'تطبیق ثبت شد. عملیات در ژورنال ناموفق علامت خورد؛ سفارش مرتبط به وضعیت بررسی برگشت. فقط پس از کنترل مجدد پنل مقصد می‌توان سفارش را دوباره پردازش کرد.',
+     reply_markup=kb([[('⚠️ سایر عملیات‌های نیازمند تطبیق','admin:panelops')],[('⚙️ مدیریت ربات','admin:home')]]))
+   except Exception as exc:
+    return await c.message.answer('ثبت تطبیق انجام نشد: '+escape(str(exc)[:220]))
   if action=='accounts':
    rows=await all_accounts(cfg.database_path); buttons=[]
    for a in rows:
@@ -1514,9 +1944,50 @@ async def main():
   if action=='representatives':
    reps=await asyncio.to_thread(representative_list,cfg.database_path); buttons=[]
    for r in reps:
-    buttons.append([(f"{'🟢' if r['active'] else '🔴'} {r['display_name']} | {r['telegram_id'] or 'بدون اتصال'}",f"admin:replink:{r['id']}"),("💾 اعتبار VPN-UI",f"admin:repbalance:{r['id']}"),("🎨 برند",f"admin:repbrand:{r['id']}")])
+    buttons.append([(f"{'🟢' if r['active'] else '🔴'} {r['display_name']} | {r['telegram_id'] or 'بدون اتصال'}",f"admin:replink:{r['id']}"),("🧩 پنل‌های Native",f"admin:repnative:{r['id']}"),("💾 اعتبار VPN-UI",f"admin:repbalance:{r['id']}"),("🎨 برند",f"admin:repbrand:{r['id']}")])
    buttons.append([('⬅️ بازگشت','admin:home')])
    return await c.message.answer('برای مشاهده مصرف و مانده اعتبار، دکمه «اعتبار VPN-UI» مقابل نماینده را بزنید؛ برای اتصال تلگرام، نام نماینده را انتخاب کنید:',reply_markup=kb(buttons))
+  if action.startswith('repnative:'):
+   try:
+    rid=int(action.split(':',1)[1])
+    async with connect(cfg.database_path) as db:
+     rep_row=await (await db.execute("SELECT display_name,active FROM representatives WHERE id=?",(rid,))).fetchone()
+    if not rep_row: raise ValueError('نماینده پیدا نشد.')
+    assigned=list_representative_native_panel_instances(cfg.database_path,rid)
+    assigned_ids={x['instance_id'] for x in assigned}
+    all_instances=list_native_panel_instances(cfg.database_path)
+    buttons=[]
+    for item in all_instances:
+     linked=item['instance_id'] in assigned_ids
+     if not item['enabled'] and not linked: continue
+     status=('✅ لغو تخصیص' if item['enabled'] else '⚠️ لغو تخصیص پنل غیرفعال') if linked else '➕ تخصیص'
+     buttons.append([(f"{status} · {item['name']} · {item['panel_type']}"[:60],
+       f"admin:repnative{'del' if linked else 'add'}:{rid}:{item['id']}")])
+    buttons.append([('⬅️ بازگشت به نمایندگان','admin:representatives')])
+    summary='، '.join(escape(x['name']) for x in assigned if x['enabled']) or 'هیچ اتصال فعالی تخصیص ندارد'
+    return await c.message.answer(
+     f"🧩 <b>پنل‌های Native نماینده {escape(rep_row['display_name'])}</b>\\n"
+     f"وضعیت نماینده: {'فعال' if rep_row['active'] else 'غیرفعال'}\\n"
+     f"تخصیص‌های فعلی: {summary}\\n\\n"
+     "برای اعطای دسترسی، اتصال فعال را انتخاب کنید؛ برای لغو دسترسی، روی اتصال تخصیص‌یافته بزنید.",
+     reply_markup=kb(buttons))
+   except Exception as exc:
+    return await c.message.answer('خواندن تخصیص‌های Native ناموفق بود: '+escape(str(exc)[:180]))
+  if action.startswith('repnativeadd:') or action.startswith('repnativedel:'):
+   try:
+    operation,rid_raw,row_raw=action.split(':',2)
+    rid=int(rid_raw); row_id=int(row_raw)
+    instance=next((x for x in list_native_panel_instances(cfg.database_path) if int(x['id'])==row_id),None)
+    if instance is None: raise ValueError('اتصال Native پیدا نشد.')
+    if operation=='repnativeadd':
+     changed=assign_native_panel_instance_to_representative(cfg.database_path,rid,instance['instance_id'])
+     message='اتصال Native با موفقیت به نماینده تخصیص داده شد.' if changed else 'این اتصال از قبل به نماینده تخصیص دارد.'
+    else:
+     changed=unassign_native_panel_instance_from_representative(cfg.database_path,rid,instance['instance_id'])
+     message='دسترسی اتصال Native از نماینده لغو شد.' if changed else 'این تخصیص از قبل وجود نداشت.'
+    return await c.message.answer(message,reply_markup=kb([[('🧩 بازگشت به تخصیص‌های نماینده',f'admin:repnative:{rid}')],[('👥 فهرست نمایندگان','admin:representatives')]]))
+   except Exception as exc:
+    return await c.message.answer('تغییر تخصیص Native انجام نشد: '+escape(str(exc)[:200]))
   if action.startswith('repbalance:'):
    if not admin(c.from_user.id): return await c.answer('فقط مدیر کل دسترسی دارد.',show_alert=True)
    try: rid=int(action.split(':',1)[1])
@@ -1574,13 +2045,15 @@ async def main():
   if action=='home': return await c.message.answer('⚙️ پنل مدیریت ربات',reply_markup=admin_home_kb())
   if action=='inbounds':
    try:
-    entries=await panel.list_inbounds()
+    from .multi_vpnui import list_all_inbounds
+    entries=await list_all_inbounds(cfg)
     if not entries: return await c.message.answer('در پنل هیچ Inboundای پیدا نشد.')
     lines=[]
     for x in entries:
      proto=str(x.get('protocol') or 'نامشخص').lower(); iid=x.get('id'); port=x.get('port','-'); name=x.get('remark') or x.get('tag') or 'بدون نام'; enabled='فعال' if x.get('enable') else 'غیرفعال'
      support='قابل فروش خودکار' if proto in SUPPORTED_PROTOCOLS else 'فقط نمایش؛ ساخت حساب هنوز پیاده‌سازی نشده'
-     lines.append(f"#{iid} | {escape(str(name))} | {proto.upper()} | پورت {port} | {enabled}\n{support}")
+     panel_label=str(x.get('_panel_name') or 'پیش‌فرض')
+     lines.append(f"{panel_label} · #{iid} | {escape(str(name))} | {proto.upper()} | پورت {port} | {enabled}\n{support}")
     chunks=[]; current='Inboundهای موجود در پنل:\n\n'
     for line in lines:
      addition=line+'\n\n'
@@ -1593,21 +2066,31 @@ async def main():
     return await c.message.answer(chunks[-1],reply_markup=kb([[('➕ ساخت سرویس برای Inbound','admin:svcadd')],[('⬅️ بازگشت','admin:home')]]))
    except Exception as e: return await c.message.answer('دریافت Inboundها ناموفق بود: '+escape(str(e)[:300]))
   if action=='trialinbound':
-   try: entries=await panel.list_inbounds()
+   try:
+    from .multi_vpnui import list_all_inbounds
+    entries=await list_all_inbounds(cfg)
    except Exception as e: return await c.message.answer('دریافت Inboundها ناموفق بود: '+escape(str(e)[:250]))
    buttons=[]
    for entry in entries:
     if str(entry.get('protocol') or '').lower()=='vless' and entry.get('enable'):
-     buttons.append([(f"#{entry.get('id')} VLESS:{entry.get('port','-')}",f"admin:trialinboundset:{entry.get('id')}")])
+     pid=int(entry.get('_panel_id') or 0); pname=str(entry.get('_panel_name') or 'پیش‌فرض')
+     buttons.append([(f"{pname} · #{entry.get('id')} VLESS:{entry.get('port','-')}",f"admin:trialinboundset:{pid}:{entry.get('id')}")])
    buttons.append([('⬅️ بازگشت','admin:home')])
    if len(buttons)==1: return await c.message.answer('Inbound فعال VLESS پیدا نشد.',reply_markup=kb(buttons))
-   return await c.message.answer('Inbound مخصوص اکانت تست را انتخاب کنید:',reply_markup=kb(buttons))
+   return await c.message.answer('اتصال و Inbound مخصوص اکانت تست را انتخاب کنید:',reply_markup=kb(buttons))
   if action.startswith('trialinboundset:'):
    try:
-    iid=int(action.split(':',1)[1]); obj=await panel.get_inbound(iid)
+    parts=action.split(':')
+    if len(parts)!=3: raise ValueError('درخواست انتخاب Inbound نامعتبر است.')
+    panel_id=int(parts[1]); iid=int(parts[2])
+    from .multi_vpnui import panel_client
+    client=panel_client(cfg,panel_id=panel_id)
+    try: obj=await client.get_inbound(iid)
+    finally: await client.close()
     if not obj.get('enable') or str(obj.get('protocol','')).lower()!='vless': raise ValueError('Inbound انتخابی فعال یا VLESS نیست.')
     await set_setting(cfg.database_path,'trial_vless_inbound',str(iid))
-    return await c.message.answer(f'Inbound تست روی #{iid} ذخیره شد.',reply_markup=kb([[('⚙️ منوی مدیریت','admin:home')]]))
+    await set_setting(cfg.database_path,'trial_vless_panel_id',str(panel_id))
+    return await c.message.answer(f'Inbound تست روی اتصال {panel_id} و Inbound #{iid} ذخیره شد.',reply_markup=kb([[('⚙️ منوی مدیریت','admin:home')]]))
    except Exception as e: return await c.message.answer('ذخیره Inbound تست ناموفق بود: '+escape(str(e)[:250]))
   if action=='welcome':
    current=await get_setting(cfg.database_path,'welcome_message','سلام به فروشگاه ما خوش آمدید 🌹\n\nلطفاً پلن و حجم مورد نظر خود را انتخاب کنید.\n\nحداکثر ۱۰ دقیقه بعد از ارسال رسید، اکانت شما تحویل داده می‌شود. ✅')
@@ -1629,25 +2112,32 @@ async def main():
    buttons.append([('➕ افزودن سرویس','admin:svcadd'),('⬅️ بازگشت','admin:home')])
    return await c.message.answer('مدیریت سرویس‌های قیمت‌گذاری حجمی:',reply_markup=kb(buttons))
   if action=='svcadd':
-   try: entries=await panel.list_inbounds()
+   try:
+    from .multi_vpnui import list_all_inbounds
+    entries=await list_all_inbounds(cfg)
    except Exception as e: return await c.message.answer('دریافت Inboundها ناموفق بود: '+escape(str(e)[:250]))
    buttons=[]
    for x in entries:
     proto=str(x.get('protocol') or '').lower()
     if proto in SUPPORTED_PROTOCOLS and x.get('enable'):
-     label=f"#{x.get('id')} {str(x.get('remark') or proto).strip()[:18]} | {proto.upper()}:{x.get('port','-')}"
-     buttons.append([(label,f"admin:svcproto:{x.get('id')}:{proto}")])
+     pid=int(x.get('_panel_id') or 0)
+     panel_name=str(x.get('_panel_name') or 'پیش‌فرض')
+     label=f"{panel_name} · #{x.get('id')} {str(x.get('remark') or proto).strip()[:14]} | {proto.upper()}:{x.get('port','-')}"
+     buttons.append([(label,f"admin:svcproto:{pid}:{x.get('id')}:{proto}")])
    buttons.append([('لغو','admin:services')])
-   return await c.message.answer('Inbound فعال موردنظر را انتخاب کنید. برای OpenVPN مدیر نوع TCP یا UDP را در مرحله بعد تعیین می‌کند.',reply_markup=kb(buttons))
+   return await c.message.answer('اتصال و Inbound فعال موردنظر را انتخاب کنید. برای OpenVPN مدیر نوع TCP یا UDP را در مرحله بعد تعیین می‌کند.',reply_markup=kb(buttons))
   if action.startswith('svcproto:'):
-   parts=action.split(':');
-   if len(parts)!=3: return await c.message.answer('Inbound انتخابی نامعتبر است.')
-   iid=int(parts[1]); proto=parts[2]
+   parts=action.split(':')
+   if len(parts)!=4: return await c.message.answer('Inbound انتخابی نامعتبر است.')
+   panel_id=int(parts[1]); iid=int(parts[2]); proto=parts[3]
    try:
-    obj=await panel.get_inbound(iid)
+    from .multi_vpnui import panel_client
+    client=panel_client(cfg,panel_id=panel_id)
+    try: obj=await client.get_inbound(iid)
+    finally: await client.close()
     if str(obj.get('protocol','')).lower()!=proto or not obj.get('enable'): raise ValueError('Inbound غیرفعال است یا پروتکل آن تغییر کرده است.')
    except Exception as e: return await c.message.answer('Inbound معتبر نیست: '+escape(str(e)[:250]))
-   newsvc={'protocol':proto,'inbound_id':iid,'transport':'udp'}
+   newsvc={'protocol':proto,'inbound_id':iid,'panel_id':panel_id,'transport':'udp'}
    if proto=='openvpn':
     await state.update_data(newsvc=newsvc)
     return await c.message.answer('نوع اتصال این پلن را مدیر انتخاب می‌کند:',reply_markup=kb([[('OpenVPN UDP','admin:svctransport:udp'),('OpenVPN TCP','admin:svctransport:tcp')],[('لغو','admin:services')]]))
@@ -1673,15 +2163,19 @@ async def main():
    x=next((z for z in rows if z['code']==code),None)
    if not x: return await c.message.answer('سرویس پیدا نشد.')
    if field=='inbound':
-    try: entries=await panel.list_inbounds()
+    try:
+     from .multi_vpnui import list_all_inbounds
+     entries=await list_all_inbounds(cfg)
     except Exception as e: return await c.message.answer('دریافت Inboundها ناموفق بود: '+escape(str(e)[:250]))
     buttons=[]
     for entry in entries:
      proto=str(entry.get('protocol') or '').lower()
      if proto in SUPPORTED_PROTOCOLS and entry.get('enable'):
-      buttons.append([(f"#{entry.get('id')} {proto.upper()}:{entry.get('port','-')}",f"admin:svcsetinbound:{code}:{entry.get('id')}:{proto}")])
+      pid=int(entry.get('_panel_id') or 0)
+      pname=str(entry.get('_panel_name') or 'پیش‌فرض')
+      buttons.append([(f"{pname} · #{entry.get('id')} {proto.upper()}:{entry.get('port','-')}",f"admin:svcsetinbound:{code}:{pid}:{entry.get('id')}:{proto}")])
     buttons.append([('لغو','admin:svc:'+code)])
-    return await c.message.answer('Inbound جدید را انتخاب کنید:',reply_markup=kb(buttons))
+    return await c.message.answer('اتصال و Inbound جدید را انتخاب کنید:',reply_markup=kb(buttons))
    if field=='transport':
     if x['protocol']!='openvpn': return await c.message.answer('این گزینه فقط برای سرویس OpenVPN است.')
     return await c.message.answer('نوع اتصال جدید را انتخاب کنید:',reply_markup=kb([[('UDP','admin:svcsettransport:'+code+':udp'),('TCP','admin:svcsettransport:'+code+':tcp')],[('لغو','admin:svc:'+code)]]))
@@ -1694,14 +2188,19 @@ async def main():
    return await c.message.answer(prompts[field])
   if action.startswith('svcsetinbound:'):
    parts=action.split(':')
-   if len(parts)!=4: return await c.message.answer('درخواست تغییر Inbound نامعتبر است.')
-   code,iid_raw,proto=parts[1],parts[2],parts[3]
+   if len(parts)!=5: return await c.message.answer('درخواست تغییر Inbound نامعتبر است.')
+   code,pid_raw,iid_raw,proto=parts[1],parts[2],parts[3],parts[4]
    try:
-    iid=int(iid_raw); obj=await panel.get_inbound(iid)
+    from .multi_vpnui import panel_client
+    panel_id=int(pid_raw); iid=int(iid_raw)
+    client=panel_client(cfg,panel_id=panel_id)
+    try: obj=await client.get_inbound(iid)
+    finally: await client.close()
     if not obj.get('enable') or str(obj.get('protocol','')).lower()!=proto: raise ValueError('Inbound انتخابی فعال نیست یا نوع آن تغییر کرده است.')
     await update_dynamic_service(cfg.database_path,code,'protocol',proto)
     await update_dynamic_service(cfg.database_path,code,'inbound_id',iid)
-    return await c.message.answer(f'Inbound سرویس به #{iid} تغییر کرد.',reply_markup=kb([[('بازگشت به سرویس','admin:svc:'+code)],[('مدیریت سرویس‌ها','admin:services')]]))
+    await update_dynamic_service(cfg.database_path,code,'panel_id',panel_id)
+    return await c.message.answer(f'اتصال و Inbound سرویس به {panel_id}:{iid} تغییر کرد.',reply_markup=kb([[('بازگشت به سرویس','admin:svc:'+code)],[('مدیریت سرویس‌ها','admin:services')]]))
    except Exception as e: return await c.message.answer('تغییر Inbound انجام نشد: '+escape(str(e)[:250]))
   if action.startswith('svcsettransport:'):
    parts=action.split(':')
@@ -1732,25 +2231,32 @@ async def main():
    return await c.message.answer('مدیریت پلن‌ها (برای ویرایش هر پلن انتخاب کنید):',reply_markup=kb(buttons))
   if action=='staticadd':
    await state.clear()
-   try: entries=await panel.list_inbounds()
+   try:
+    from .multi_vpnui import list_all_inbounds
+    entries=await list_all_inbounds(cfg)
    except Exception as e: return await c.message.answer('دریافت Inboundها ناموفق بود: '+escape(str(e)[:250]))
    buttons=[]
    for entry in entries:
     proto=str(entry.get('protocol') or '').lower()
     if proto in SUPPORTED_PROTOCOLS and entry.get('enable'):
-     buttons.append([(f"#{entry.get('id')} {proto.upper()}:{entry.get('port','-')}",f"admin:staticproto:{entry.get('id')}:{proto}")])
+     pid=int(entry.get('_panel_id') or 0)
+     pname=str(entry.get('_panel_name') or 'پیش‌فرض')
+     buttons.append([(f"{pname} · #{entry.get('id')} {proto.upper()}:{entry.get('port','-')}",f"admin:staticproto:{pid}:{entry.get('id')}:{proto}")])
    buttons.append([('لغو','admin:plans')])
-   return await c.message.answer('Inbound پلن ثابت را انتخاب کنید:',reply_markup=kb(buttons))
+   return await c.message.answer('اتصال و Inbound پلن ثابت را انتخاب کنید:',reply_markup=kb(buttons))
   if action.startswith('staticproto:'):
    parts=action.split(':')
-   if len(parts)!=3: return await c.message.answer('Inbound پلن نامعتبر است.')
-   iid=int(parts[1]); proto=parts[2]
+   if len(parts)!=4: return await c.message.answer('Inbound پلن نامعتبر است.')
+   panel_id=int(parts[1]); iid=int(parts[2]); proto=parts[3]
    try:
-    obj=await panel.get_inbound(iid)
+    from .multi_vpnui import panel_client
+    client=panel_client(cfg,panel_id=panel_id)
+    try: obj=await client.get_inbound(iid)
+    finally: await client.close()
     if not obj.get('enable') or str(obj.get('protocol','')).lower()!=proto: raise ValueError('Inbound غیرفعال یا نامعتبر است.')
    except Exception as e: return await c.message.answer('Inbound پلن معتبر نیست: '+escape(str(e)[:250]))
    await state.clear()
-   static_plan={'protocol':proto,'inbound_id':iid,'transport':'udp'}
+   static_plan={'protocol':proto,'inbound_id':iid,'panel_id':panel_id,'transport':'udp'}
    await state.update_data(static_plan=static_plan)
    if proto=='openvpn':
     return await c.message.answer('نوع اتصال این پلن را مدیر انتخاب می‌کند:',reply_markup=kb([[('OpenVPN UDP','admin:statictransport:udp'),('OpenVPN TCP','admin:statictransport:tcp')],[('لغو','admin:plans')]]))
@@ -1765,26 +2271,34 @@ async def main():
    return await c.message.answer(f'OpenVPN {transport.upper()} انتخاب شد. حجم پلن را به گیگابایت وارد کنید؛ برای نامحدود عدد ۰ را بفرستید:')
   if action.startswith('planinbound:'):
    code=action.split(':',1)[1]
-   try: entries=await panel.list_inbounds()
+   try:
+    from .multi_vpnui import list_all_inbounds
+    entries=await list_all_inbounds(cfg)
    except Exception as e: return await c.message.answer('دریافت Inboundها ناموفق بود: '+escape(str(e)[:250]))
    buttons=[]
    for entry in entries:
     proto=str(entry.get('protocol') or '').lower()
     if proto in SUPPORTED_PROTOCOLS and entry.get('enable'):
-     buttons.append([(f"#{entry.get('id')} {proto.upper()}:{entry.get('port','-')}",f"admin:plansetinbound:{code}:{entry.get('id')}:{proto}")])
+     pid=int(entry.get('_panel_id') or 0)
+     pname=str(entry.get('_panel_name') or 'پیش‌فرض')
+     buttons.append([(f"{pname} · #{entry.get('id')} {proto.upper()}:{entry.get('port','-')}",f"admin:plansetinbound:{code}:{pid}:{entry.get('id')}:{proto}")])
    buttons.append([('لغو','admin:plan:'+code)])
-   return await c.message.answer('Inbound جدید پلن را انتخاب کنید:',reply_markup=kb(buttons))
+   return await c.message.answer('اتصال و Inbound جدید پلن را انتخاب کنید:',reply_markup=kb(buttons))
   if action.startswith('plansetinbound:'):
    parts=action.split(':')
-   if len(parts)!=4: return await c.message.answer('درخواست تغییر Inbound نامعتبر است.')
-   code,iid_raw,proto=parts[1],parts[2],parts[3]
+   if len(parts)!=5: return await c.message.answer('درخواست تغییر Inbound نامعتبر است.')
+   code,pid_raw,iid_raw,proto=parts[1],parts[2],parts[3],parts[4]
    try:
-    iid=int(iid_raw); obj=await panel.get_inbound(iid)
+    from .multi_vpnui import panel_client
+    panel_id=int(pid_raw); iid=int(iid_raw)
+    client=panel_client(cfg,panel_id=panel_id)
+    try: obj=await client.get_inbound(iid)
+    finally: await client.close()
     if not obj.get('enable') or str(obj.get('protocol','')).lower()!=proto: raise ValueError('Inbound انتخابی فعال یا معتبر نیست.')
     async with connect(cfg.database_path) as db:
-     cur=await db.execute('UPDATE plans SET protocol=?,inbound_id=? WHERE code=?',(proto,iid,code)); await db.commit()
+     cur=await db.execute('UPDATE plans SET protocol=?,inbound_id=?,panel_id=? WHERE code=?',(proto,iid,panel_id,code)); await db.commit()
     if not cur.rowcount: raise ValueError('پلن پیدا نشد.')
-    return await c.message.answer(f'Inbound پلن به #{iid} تغییر کرد.',reply_markup=kb([[('بازگشت به پلن','admin:plan:'+code)],[('مدیریت پلن‌ها','admin:plans')]]))
+    return await c.message.answer(f'اتصال و Inbound پلن به {panel_id}:{iid} تغییر کرد.',reply_markup=kb([[('بازگشت به پلن','admin:plan:'+code)],[('مدیریت پلن‌ها','admin:plans')]]))
    except Exception as e: return await c.message.answer('تغییر Inbound انجام نشد: '+escape(str(e)[:250]))
   if action.startswith('plantransport:'):
    code=action.split(':',1)[1]; rows=await all_plans(cfg.database_path); p=next((z for z in rows if z['code']==code),None)
@@ -1976,7 +2490,7 @@ async def main():
   import secrets
   code='plan'+secrets.token_hex(4)
   async with connect(cfg.database_path) as db:
-   await db.execute('INSERT INTO plans(code,protocol,inbound_id,volume_gb,months,price,enabled,transport,description) VALUES(?,?,?,?,?,?,1,?,?)',(code,x['protocol'],x['inbound_id'],x['volume_gb'],x['months'],x['price'],x.get('transport','udp'),description))
+   await db.execute('INSERT INTO plans(code,protocol,inbound_id,panel_id,volume_gb,months,price,enabled,transport,description) VALUES(?,?,?,?,?,?,?,1,?,?)',(code,x['protocol'],x['inbound_id'],x.get('panel_id'),x['volume_gb'],x['months'],x['price'],x.get('transport','udp'),description))
    await db.commit()
   await state.clear()
   volume='نامحدود' if x['volume_gb']==0 else f"{volume_display_label(x['volume_gb'])}"
@@ -2028,8 +2542,68 @@ async def main():
   d=await state.get_data(); x=d.get('newsvc') or {}
   import secrets
   code='svc'+secrets.token_hex(4)
-  await add_dynamic_service(cfg.database_path,code,x['protocol'],x['months'],x['rate'],x['min_gb'],x['max_gb'],x.get('inbound_id',0),x.get('transport','udp'),description,50 if int(x['rate'])>7500 else 0,7500 if int(x['rate'])>7500 else 0); await state.clear()
+  await add_dynamic_service(cfg.database_path,code,x['protocol'],x['months'],x['rate'],x['min_gb'],x['max_gb'],x.get('inbound_id',0),x.get('transport','udp'),description,50 if int(x['rate'])>7500 else 0,7500 if int(x['rate'])>7500 else 0,panel_id=x.get('panel_id')); await state.clear()
   await m.answer(f"سرویس ساخته شد.\nInbound: #{x.get('inbound_id',0)}\nپروتکل: {protocol_display_label(x['protocol'])}{(' '+x.get('transport','udp').upper()) if x['protocol']=='openvpn' else ''}\nمدت: {x['months']} ماه\nهر گیگ در ماه: {x['rate']:,} تومان\nمحدوده حجم: {persian_number(x['min_gb'])} تا {persian_number(x['max_gb']) if int(x['max_gb'] or 0)>0 else 'بدون سقف'} گیگابایت",reply_markup=kb([[('📦 مدیریت سرویس‌ها','admin:services')],[('⚙️ منوی مدیریت','admin:home')]]))
+
+ @dp.message(Flow.native_catalog_plan)
+ async def save_native_catalog_plan(m:Message,state):
+  if not admin(m.from_user.id):
+   await state.clear(); return await m.answer('دسترسی ندارید.')
+  raw=(m.text or '').strip()
+  if raw=='/cancel':
+   await state.clear(); return await m.answer('ساخت پلن Native لغو شد.')
+  try:
+   import json
+   data=await state.get_data()
+   instance_id=str(data.get('native_catalog_instance_id') or '')
+   payload=json.loads(raw)
+   if not isinstance(payload,dict): raise ValueError('ریشه JSON باید یک شیء باشد.')
+   native_code=str(payload.get('native_plan_code') or payload.get('code') or '').strip()
+   code=str(payload.get('catalog_code') or payload.get('code') or '').strip()
+   protocol=normalize_protocol(payload.get('protocol'))
+   volume=int(payload.get('volume_gb'))
+   months=int(payload.get('months'))
+   price=int(payload.get('price'))
+   description=str(payload.get('description') or '').strip()
+   show_description=1 if payload.get('show_description',True) else 0
+   import re
+   if not re.fullmatch(r'[A-Za-z0-9_-]{2,40}',code): raise ValueError('کد کاتالوگ باید ۲ تا ۴۰ نویسه انگلیسی، عدد، خط تیره یا زیرخط باشد.')
+   if protocol not in SUPPORTED_PROTOCOLS or not 0<=volume<=10000 or not 1<=months<=36 or not 0<=price<=10**12:
+    raise ValueError('پروتکل، حجم، مدت یا قیمت نامعتبر است.')
+   if len(description)>1000: raise ValueError('توضیحات حداکثر ۱۰۰۰ نویسه باشد.')
+   from .native_panels import resolve_native_plan
+   resolved=resolve_native_plan(cfg.database_path,cfg.encryption_key,native_code,protocol,instance_id=instance_id)
+   if not resolved:
+    raise ValueError('کلید نگاشت باید به همین اتصال Native تعلق داشته باشد.')
+   async with connect(cfg.database_path) as db:
+    await db.execute(
+     'INSERT INTO plans(code,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,volume_gb,months,price,enabled,transport,description,show_description) VALUES(?,?,0,NULL,?,?,?,?,?,1,\'udp\',?,?)',
+     (code,protocol,instance_id,native_code,volume,months,price,description,show_description))
+    await db.commit()
+   await state.clear()
+   return await m.answer('پلن Native به کاتالوگ فروشگاه اضافه شد؛ از بخش مدیریت پلن‌ها می‌توانید آن را فعال یا غیرفعال کنید.',reply_markup=kb([[('مدیریت پلن‌ها','admin:plans')],[('مدیریت اتصال‌های Native','admin:nativepanels')]]))
+  except Exception as exc:
+   return await m.answer('ثبت پلن Native انجام نشد: '+escape(str(exc)[:250])+'\\nاطلاعات را اصلاح کنید و دوباره ارسال کنید یا /cancel بزنید.')
+
+ @dp.message(Flow.native_panel_map)
+ async def save_native_panel_map(m:Message,state):
+  if not admin(m.from_user.id):
+   await state.clear(); return await m.answer('دسترسی ندارید.')
+  raw=(m.text or '').strip()
+  if raw=='/cancel':
+   await state.clear(); return await m.answer('ویرایش نگاشت پلن لغو شد.')
+  try:
+   import json
+   data=await state.get_data()
+   instance_id=str(data.get('native_panel_map_instance_id') or '')
+   plan_map=json.loads(raw)
+   if not isinstance(plan_map,dict): raise ValueError('ریشه JSON باید یک شیء باشد.')
+   from .native_panels import update_native_panel_plan_map
+   update_native_panel_plan_map(cfg.database_path,cfg.encryption_key,instance_id,plan_map)
+   await state.clear()
+   return await m.answer('نگاشت پلن‌های پنل ذخیره و اعتبارسنجی شد؛ رمز API تغییر نکرد.',reply_markup=kb([[('بازگشت به اتصال','admin:nativepanels')],[('مدیریت پنل‌های بومی','admin:nativepanels')]]))
+  except Exception as exc:
+   return await m.answer('JSON یا نگاشت پلن معتبر نیست: '+escape(str(exc)[:250])+'\\nاصلاح کنید و دوباره ارسال کنید یا /cancel بزنید.')
 
  @dp.message(Flow.svc_edit_description)
  async def save_service_description(m:Message,state):
@@ -2315,12 +2889,13 @@ async def main():
   if action=='plans':
    if not permission_enabled(rep,'sales'): return await c.message.answer('دسترسی مدیریت پلن‌ها فعال نیست.')
    async with connect(cfg.database_path) as db:
-    rows=await (await db.execute('SELECT id,name,protocol,volume_gb,min_gb,max_gb,months,pricing_mode,price,enabled,show_description,sort_order FROM representative_plans WHERE representative_id=? ORDER BY sort_order,id',(rid,))).fetchall()
+    rows=await (await db.execute('SELECT id,name,protocol,inbound_id,native_panel_instance_id,native_plan_code,volume_gb,min_gb,max_gb,months,pricing_mode,price,enabled,show_description,sort_order FROM representative_plans WHERE representative_id=? ORDER BY sort_order,id',(rid,))).fetchall()
    lines=[]; buttons=[[('➕ ساخت پلن جدید','repplan:create')]]
    for p in rows:
     volume=(f"انتخاب حجم {p['min_gb']} تا {p['max_gb']}GB" if p['pricing_mode']=='per_gb' else ('نامحدود' if int(p['volume_gb'])==0 else f"{p['volume_gb']}GB"))
     price=(f"هر گیگ/ماه {int(p['price']):,}" if p['pricing_mode']=='per_gb' else f"{int(p['price']):,} تومان")
-    lines.append(f"#{p['id']} · {escape(p['name'])} · {protocol_display_label(p['protocol'])} · {volume} · {p['months']} ماه · {price} · {'فعال' if p['enabled'] else 'غیرفعال'}")
+    route_label=(f"Native · {p['native_panel_instance_id']} / {p['native_plan_code']}" if p['native_panel_instance_id'] else f"X-UI · Inbound #{p['inbound_id']}")
+    lines.append(f"#{p['id']} · {escape(p['name'])} · {protocol_display_label(p['protocol'])} · {route_label} · {volume} · {p['months']} ماه · {price} · {'فعال' if p['enabled'] else 'غیرفعال'}")
     buttons.append([(f"{'⛔ غیرفعال‌کردن' if p['enabled'] else '✅ فعال‌کردن'} · {p['name'][:24]}",f"repplan:toggle:{p['id']}"),("نمایش توضیحات: روشن" if p['show_description'] else "نمایش توضیحات: خاموش",f"repplan:show:{p['id']}"),("🗑 حذف",f"repplan:delete:{p['id']}")])
     buttons.append([('🔢 تعیین شماره ترتیب',f"repplan:order:{p['id']}")])
    buttons.append([('بازگشت','repbot:home')])
@@ -2514,6 +3089,28 @@ async def main():
     await db.execute("INSERT INTO representative_audit (representative_id,actor_type,actor_id,action,entity_type,entity_id,detail) VALUES(?,'representative',?,'plan_deleted','representative_plan',?,?)",(int(rep['id']),str(rep['id']),str(plan_id),row['name']))
     await db.commit()
    return await c.message.answer('پلن به‌طور کامل حذف شد؛ سفارش‌ها و سوابق قبلی حفظ شدند.',reply_markup=kb([[('🧩 بازگشت به پلن‌های من','repbot:plans')]]))
+  if len(action)==2 and action[1]=='native':
+   options=list_representative_native_plan_choices(cfg.database_path,int(rep['id']))
+   if not options: return await c.message.answer('هیچ اتصال Native دارای نگاشت پلن فعالی به نمایندگی شما تخصیص داده نشده است.')
+   await state.update_data(rep_plan_native_options=options)
+   buttons=[[(f"{x['instance_name']} · {x['panel_type']} · {x['provider_code']} · {protocol_display_label(x['protocol'])}"[:60],f"repplan:nativeplan:{i}")] for i,x in enumerate(options)]
+   buttons.append([('بازگشت','repbot:plans')])
+   return await c.message.answer('پلن ارائه‌دهنده از کدام اتصال Native انتخاب شود؟',reply_markup=kb(buttons))
+  if len(action)==3 and action[1]=='nativeplan':
+   try: index=int(action[2])
+   except ValueError: return await c.message.answer('شناسه نگاشت Native نامعتبر است.')
+   data=await state.get_data(); options=data.get('rep_plan_native_options') or []
+   if not 0<=index<len(options): return await c.message.answer('انتخاب Native منقضی شده است؛ دوباره تلاش کنید.')
+   selected=options[index]
+   current=list_representative_native_panel_instances(cfg.database_path,int(rep['id']))
+   instance=next((x for x in current if x['instance_id']==selected['instance_id'] and x['enabled']),None)
+   mapping=(instance.get('plan_map') or {}).get(selected['provider_code']) if instance else None
+   if not isinstance(mapping,dict) or normalize_protocol(mapping.get('protocol',''))!=selected['protocol']:
+    await state.clear()
+    return await c.message.answer('اتصال یا نگاشت Native دیگر فعال و تخصیص‌یافته نیست؛ ساخت پلن لغو شد.')
+   await state.update_data(rep_plan_protocol=selected['protocol'],rep_plan_inbound=0,
+    rep_plan_native_instance_id=selected['instance_id'],rep_plan_native_code=selected['provider_code'])
+   return await c.message.answer('نوع پلن Native را انتخاب کنید:',reply_markup=kb([[('پلن ثابت','repplan:type:fixed'),('پلن حجمی','repplan:type:per_gb')]]))
   if len(action)==3 and action[1]=='proto':
    protocol=normalize_protocol(action[2])
    if protocol not in SUPPORTED_PROTOCOLS: return await c.message.answer('ساخت پلن برای این پروتکل هنوز پشتیبانی نمی‌شود.')
@@ -2529,7 +3126,7 @@ async def main():
      label=f"#{iid} · {protocol_display_label(proto)} · {int(item.get('port') or 0)} · {status} · {str(item.get('remark') or item.get('tag') or '')[:20]}"
      buttons.append([(label[:60],f'repplan:inbound:{iid}')])
    if not buttons: return await c.message.answer('برای این پروتکل هیچ Inboundی در حساب VPN-UI شما وجود ندارد. پنل متصل و دسترسی نمایندگی را بررسی کنید.')
-   await state.update_data(rep_plan_protocol=protocol)
+   await state.update_data(rep_plan_protocol=protocol,rep_plan_native_instance_id=None,rep_plan_native_code=None)
    return await c.message.answer('Inbound واقعی پنل را انتخاب کنید:',reply_markup=kb(buttons))
   if len(action)==3 and action[1]=='inbound':
    try: inbound_id=int(action[2])
@@ -2600,15 +3197,17 @@ async def main():
   if name=='/cancel': await state.clear(); return await m.answer('ساخت پلن لغو شد.')
   if not 2<=len(name)<=80: return await m.answer('نام پلن باید بین ۲ تا ۸۰ کاراکتر باشد.')
   await state.update_data(rep_plan_name=name)
-  import json
   async with connect(cfg.database_path) as db:
-   row=await (await db.execute('SELECT id,allowed_protocols_json,allowed_inbounds_json FROM representatives WHERE telegram_id=? AND active=1',(m.from_user.id,))).fetchone()
+   row=await (await db.execute('SELECT id FROM representatives WHERE telegram_id=? AND active=1',(m.from_user.id,))).fetchone()
+  if not row: await state.clear(); return await m.answer('حساب نمایندگی فعال پیدا نشد.')
   try: live=await list_representative_inbounds(cfg,int(row['id']))
-  except Exception as exc: return await m.answer('دریافت Inboundهای پنل ناموفق بود: '+escape(str(exc)[:180]))
-  options=sorted({normalize_protocol(x.get('protocol')) for x in live if int(x.get('id') or 0)>0})
-  buttons=[[(protocol_display_label(x),f'repplan:proto:{x}')] for x in options]
-  if not buttons: return await m.answer('هیچ Inboundی در حساب VPN-UI متصل شما پیدا نشد.')
-  await m.answer('پروتکل را از بین Inboundهای واقعی پنل انتخاب کنید:',reply_markup=kb(buttons))
+  except Exception: live=[]
+  protocols=sorted({normalize_protocol(x.get('protocol')) for x in live if int(x.get('id') or 0)>0})
+  buttons=[[(protocol_display_label(x),f'repplan:proto:{x}')] for x in protocols]
+  has_native=bool(list_representative_native_plan_choices(cfg.database_path,int(row['id'])))
+  if has_native: buttons.append([('🧩 انتخاب پلن از اتصال Native','repplan:native')])
+  if not buttons: return await m.answer('هیچ Inbound یا اتصال Native دارای پلن قابل فروش به نمایندگی شما تخصیص داده نشده است.')
+  await m.answer('برای ساخت پلن، پروتکل X-UI یا اتصال Native را انتخاب کنید:',reply_markup=kb(buttons))
 
  @dp.message(Flow.rep_plan_fixed_volume)
  async def representative_plan_volume_input(m:Message,state):
@@ -2673,24 +3272,54 @@ async def main():
   except (TypeError,ValueError): allowed_protocols=[]
   try: allowed_inbounds={int(x) for x in json.loads(permissions['allowed_inbounds_json'] or '[]')} if permissions else set()
   except (TypeError,ValueError): allowed_inbounds=set()
-  protocol=str(data.get('rep_plan_protocol') or '').lower(); inbound_id=int(data.get('rep_plan_inbound',0))
+  protocol=normalize_protocol(data.get('rep_plan_protocol') or '')
+  native_instance_id=str(data.get('rep_plan_native_instance_id') or '').strip() or None
+  native_plan_code=str(data.get('rep_plan_native_code') or '').strip() or None
+  inbound_id=int(data.get('rep_plan_inbound',0))
+  panel_id=None
   if allowed_protocols and protocol not in [str(x).lower() for x in allowed_protocols]:
    await state.clear(); return await m.answer('این پروتکل دیگر در قرارداد نمایندگی شما مجاز نیست.')
-  if protocol=='openvpn':
+  if native_instance_id:
+   if not native_plan_code:
+    await state.clear(); return await m.answer('نگاشت پلن Native ناقص است.')
+   inbound_id=0
+   assigned=list_representative_native_panel_instances(cfg.database_path,int(rep['id']))
+   instance=next((x for x in assigned if x['instance_id']==native_instance_id and x['enabled']),None)
+   mapping=(instance.get('plan_map') or {}).get(native_plan_code) if instance else None
+   if not isinstance(mapping,dict) or normalize_protocol(mapping.get('protocol',''))!=protocol:
+    await state.clear(); return await m.answer('اتصال یا نگاشت Native دیگر به نمایندگی شما تخصیص ندارد یا پروتکل آن تغییر کرده است.')
+  elif protocol=='openvpn':
    if inbound_id!=0: await state.clear(); return await m.answer('شناسه Inbound برای OpenVPN باید صفر باشد.')
   else:
    if inbound_id<=0 or (allowed_inbounds and inbound_id not in allowed_inbounds):
     await state.clear(); return await m.answer('سرور انتخابی در دسترسی نمایندگی شما نیست.')
-   try: live=await panel.list_inbounds()
+   try: live=await list_representative_inbounds(cfg,int(rep['id']))
    except Exception as exc:
-    await state.clear(); return await m.answer('بررسی سرور ناموفق بود: '+escape(str(exc)[:160]))
-   if not any(int(x.get('id') or 0)==inbound_id and str(x.get('protocol') or '').lower()==protocol for x in (live or []) if str(x.get('id') or '').isdigit()):
+    await state.clear(); return await m.answer('بررسی Inbound اتصال نماینده ناموفق بود: '+escape(str(exc)[:160]))
+   if not any(int(x.get('id') or 0)==inbound_id and normalize_protocol(x.get('protocol'))==protocol and bool(x.get('enable')) for x in (live or []) if str(x.get('id') or '').isdigit()):
     await state.clear(); return await m.answer('سرور انتخابی دیگر فعال یا معتبر نیست.')
+   async with connect(cfg.database_path) as route_db:
+    linked=await (await route_db.execute('SELECT panel_id FROM representative_vpnui_links WHERE representative_id=?',(int(rep['id']),))).fetchone()
+    panel_id=int(linked['panel_id'] or 0) if linked else 0
   mode=data.get('rep_plan_mode','fixed'); volume=int(data.get('rep_plan_volume',0)); minimum=int(data.get('rep_plan_min_gb',max(1,volume))); maximum=int(data.get('rep_plan_max_gb',max(1,volume)))
   if mode=='fixed': minimum=maximum=max(1,volume)
   try:
    async with connect(cfg.database_path) as db:
-    cur=await db.execute('''INSERT INTO representative_plans (representative_id,name,description,protocol,inbound_id,volume_gb,min_gb,max_gb,months,pricing_mode,price) VALUES(?,?,?,?,?,?,?,?,?,?,?)''',(int(rep['id']),data['rep_plan_name'],description,data['rep_plan_protocol'],int(data['rep_plan_inbound']),volume,minimum,maximum,int(data['rep_plan_months']),mode,int(data['rep_plan_price'])))
+    if native_instance_id:
+     assignment=await (await db.execute("""SELECT n.plan_map_json,n.enabled
+      FROM representative_native_panel_links l JOIN native_panel_instances n
+       ON n.instance_id=l.panel_instance_id
+      WHERE l.representative_id=? AND l.panel_instance_id=?""",(int(rep['id']),native_instance_id))).fetchone()
+     current_map=json.loads(assignment['plan_map_json'] or '{}') if assignment and assignment['enabled'] else {}
+     current_plan=current_map.get(native_plan_code)
+     if not isinstance(current_plan,dict) or normalize_protocol(current_plan.get('protocol',''))!=protocol:
+      raise ValueError('اتصال Native در زمان ذخیره دیگر فعال یا تخصیص‌یافته نیست.')
+    cur=await db.execute('''INSERT INTO representative_plans
+     (representative_id,name,description,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,
+      volume_gb,min_gb,max_gb,months,pricing_mode,price)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+     (int(rep['id']),data['rep_plan_name'],description,protocol,inbound_id,panel_id,
+      native_instance_id,native_plan_code,volume,minimum,maximum,int(data['rep_plan_months']),mode,int(data['rep_plan_price'])))
     plan_id=int(cur.lastrowid)
     await db.execute("INSERT INTO representative_audit (representative_id,actor_type,actor_id,action,entity_type,entity_id,detail) VALUES(?,'representative',?,'plan_created','representative_plan',?,?)",(int(rep['id']),str(rep['id']),str(plan_id),data['rep_plan_name']))
     await db.commit()
@@ -3470,17 +4099,18 @@ async def main():
      value=value.strip()
      if value.isdigit() and 1<=int(value)<=100:
       thresholds.append(int(value))
-    from .multi_vpnui import panel_client
+    from .multi_vpnui import panel_client_for_account
     from .representative_panel import panel_for_representative
     def quota_panel(account):
      if account['representative_id'] is not None:
       return panel_for_representative(cfg,int(account['representative_id']))
-     return panel_client(cfg,panel_id=account['panel_id'])
+     return panel_client_for_account(cfg,account)
     async def send_quota_alert(uid,message,account_id,threshold):
      await bot.send_message(uid,escape(message),reply_markup=kb([[('🔄 تمدید',f'renew:{account_id}'),('➕ افزایش حجم',f'topup:{account_id}')]]))
     result=await run_quota_alert_cycle(
      cfg.database_path,quota_panel,
-     send_quota_alert,thresholds=thresholds or (80,95,100)
+     send_quota_alert,thresholds=thresholds or (80,95,100),
+     encryption_key=cfg.encryption_key
     )
     if result.get('sent') or result.get('failed'):
      logging.info('quota alert cycle: %s',result)
@@ -3495,12 +4125,13 @@ async def main():
    try:
     await asyncio.to_thread(create_automatic_backup,cfg.database_path)
     panel_ok=None; inbound_count=None
-    try:
-     inbounds=await panel.list_inbounds()
-     panel_ok=inbounds is not None
-     inbound_count=len(inbounds or [])
-    except Exception:
-     panel_ok=False
+    if not native_only_mode:
+     try:
+      inbounds=await panel.list_inbounds()
+      panel_ok=inbounds is not None
+      inbound_count=len(inbounds or [])
+     except Exception:
+      panel_ok=False
     report=await asyncio.to_thread(collect_system_health,cfg.database_path,panel_ok,inbound_count)
     codes=[]
     for service,status in report['services'].items():

@@ -5,7 +5,8 @@ from html import escape
 from .order_labels import protocol_display_label, volume_display_label
 from .panel_accounts import list_unresolved_panel_operations
 from .panel_reconciliation import inspect_unresolved_operation
-from .native_panels import list_native_panel_instances, save_native_panel_instance, set_native_panel_instance_enabled, build_native_panel_adapter
+from .native_panels import list_native_panel_instances, save_native_panel_instance, set_native_panel_instance_enabled, build_native_panel_adapter, resolve_native_plan
+from .node_registry import list_node_agents, save_node_agent, set_node_agent_enabled, inspect_node_agent
 from .plan_catalog import ensure_plan_catalog_schema, manager_plan_catalog_filter
 from .catalog_order import move_catalog_item, set_catalog_item_order, ensure_catalog_order_schema
 from io import BytesIO
@@ -17,8 +18,45 @@ def dbpath():
  return p if p.is_absolute() else ROOT/p
 def db():
  c=sqlite3.connect(dbpath(),timeout=10); c.row_factory=sqlite3.Row; c.execute("PRAGMA busy_timeout=10000"); return c
-app=Flask(__name__); app.secret_key=os.getenv("WEB_SESSION_SECRET") or secrets.token_urlsafe(48)
+def _load_web_session_secret(secret_path=None):
+ configured=os.getenv("WEB_SESSION_SECRET","").strip()
+ if configured:
+  return configured
+ # A random fallback generated independently in each Gunicorn worker breaks
+ # Flask's signed-cookie sessions and causes intermittent CSRF failures.
+ path=Path(secret_path) if secret_path else ROOT/"data"/"web_session_secret.key"
+ path.parent.mkdir(parents=True,exist_ok=True)
+ import fcntl
+ fd=os.open(str(path),os.O_RDWR|os.O_CREAT,0o600)
+ try:
+  fcntl.flock(fd,fcntl.LOCK_EX)
+  raw=os.read(fd,4096).decode("utf-8").strip()
+  if not raw:
+   raw=secrets.token_urlsafe(48)
+   os.lseek(fd,0,os.SEEK_SET)
+   os.ftruncate(fd,0)
+   os.write(fd,raw.encode("utf-8"))
+   os.fsync(fd)
+  os.fchmod(fd,0o600)
+  return raw
+ finally:
+  fcntl.flock(fd,fcntl.LOCK_UN)
+  os.close(fd)
+
+app=Flask(__name__); app.secret_key=_load_web_session_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Lax",SESSION_COOKIE_SECURE=os.getenv("WEB_COOKIE_SECURE","false")=="true",PERMANENT_SESSION_LIFETIME=__import__("datetime").timedelta(hours=8),MAX_CONTENT_LENGTH=536870912)
+
+@app.after_request
+def _disable_html_cache(response):
+ if response.mimetype=="text/html":
+  # Keep route-specific directives such as the customer portal's
+  # "no-store, private" policy intact.
+  if not response.headers.get("Cache-Control"):
+   response.headers["Cache-Control"]="no-store, no-cache, must-revalidate, max-age=0"
+  response.headers.setdefault("Pragma","no-cache")
+  response.headers.setdefault("Expires","0")
+  response.headers.setdefault("Vary","Cookie")
+ return response
 USER=os.getenv("WEB_ADMIN_USER","admin"); PASSWORD=os.getenv("WEB_ADMIN_PASSWORD","")
 if not PASSWORD: raise RuntimeError("WEB_ADMIN_PASSWORD must be configured in .env")
 def token():
@@ -218,7 +256,8 @@ def live_plan_inbounds():
   except (TypeError,ValueError): port=0
   result.append({"id":inbound_id,"protocol":normalize_protocol(row.get("protocol") or "unknown"),
                  "port":port,"remark":str(row.get("remark") or "")[:100],
-                 "enable":row.get("enable") in (True,1,"1")})
+                 "enable":row.get("enable") in (True,1,"1"),
+                 "_panel_id":row.get("_panel_id"),"_panel_name":str(row.get("_panel_name") or "پیش‌فرض")})
  return result
 
 def saleable_inbounds(rows):
@@ -406,8 +445,8 @@ def _brand_settings():
   c.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
   rows=c.execute("SELECT key,value FROM settings WHERE key LIKE 'brand_%'").fetchall()
   values={r["key"]:r["value"] for r in rows}
- name=values.get("brand_name","AMIN SALES")
- tagline=values.get("brand_tagline","مدیریت یکپارچه فروش ربات تلگرام و وب‌پنل")
+ name=values.get("brand_name","MULTI-BOT")
+ tagline=values.get("brand_tagline","سامانه یکپارچه مدیریت چند پنل VPN")
  primary=values.get("brand_primary","#37E8EF")
  secondary=values.get("brand_secondary","#A879FF")
  if not re.fullmatch(r"#[0-9A-Fa-f]{6}",primary): primary="#37E8EF"
@@ -439,7 +478,7 @@ def page(title,body,nav=True):
  '<a href="/welcome">💬 پیام خوش‌آمد</a><a href="/branding">🎨 شخصی‌سازی برند</a>'
  '<a href="/payments">💳 روش‌های پرداخت</a><a href="/reports">📊 گزارش فروش</a>'
  '<a href="/promotions">🏷 تخفیف‌ها و کمپین‌ها</a><a href="/support">🎧 پشتیبانی</a>'
- '<a href="/vpnui-panels">🌐 مدیریت چند پنل VPN-UI</a><a href="/native-panels">🧩 پنل‌های بومی (Marzban / Marzneshin / Remnawave / PasarGuard)</a>'
+ '<a href="/vpnui-panels">🌐 مدیریت چند پنل VPN-UI</a><a href="/native-panels">🧩 پنل‌های بومی (Marzban / Marzneshin / Remnawave / PasarGuard)</a><a href="/node-agents">🛰 نودهای مستقل VPN</a>'
  '<a href="/representatives">♙ مدیریت نمایندگان</a><a href="/representative-applications">📨 درخواست‌های نمایندگی</a><a href="/representative-contract-plans">📑 پلن‌های قرارداد نمایندگی</a><a href="/admins">🛡 مدیران پنل</a>'
  '<a href="/api-keys">🔑 API</a><a href="/backup">💾 دریافت بکاپ کامل</a>'
  '<a href="/restore">♻️ بازیابی بکاپ</a><a href="/logout">↪ خروج</a></nav></aside>')) if nav and (session.get("ok") or session.get("representative_ok")) else ""
@@ -447,11 +486,38 @@ def page(title,body,nav=True):
  style += ".app-version{margin:28px 0 0;padding:12px 15px;border:1px solid #37e8ef35;border-radius:12px;background:linear-gradient(110deg,#37e8ef0d,#a879ff0d);color:var(--muted);font-size:12px;text-align:center;direction:rtl}.app-version strong{color:var(--cyan);font-weight:800;letter-spacing:.3px}:root[data-theme=\"light\"] .app-version{background:linear-gradient(110deg,#e8fbfc,#f1edff);border-color:#b9dfe6}"
 
  style += "/* Persistent light theme; dark remains the default. */\n:root[data-theme=\"light\"]{color-scheme:light;--bg:#f2f6fc;--panel:#fff;--line:#d8e1ef;--muted:#58677f}\n:root[data-theme=\"light\"] body{color:#17243a;background:radial-gradient(ellipse at 12% 4%,#bdeef333,transparent 34%),radial-gradient(ellipse at 88% 12%,#d9c8ff55,transparent 32%),#f2f6fc}\n:root[data-theme=\"light\"] body:before{opacity:.08}\n:root[data-theme=\"light\"] .side{background:linear-gradient(180deg,#fffffffa,#edf3fbfa);border-left-color:#9bb8d7;box-shadow:-12px 0 35px #243b5a18}\n:root[data-theme=\"light\"] .logo,:root[data-theme=\"light\"] .layout main>h1{color:#17243a;text-shadow:none}\n:root[data-theme=\"light\"] nav a{color:#40516b;background:#ffffff80}\n:root[data-theme=\"light\"] nav a:hover{color:#14243b;background:linear-gradient(100deg,#d9f7f8,#eee6ff);border-color:#9abbd4}\n:root[data-theme=\"light\"] .glass{background:linear-gradient(145deg,#fff,#f7faff);border-color:#d6e0ee;box-shadow:inset 0 1px #fff,0 12px 30px #29436512}\n:root[data-theme=\"light\"] .stat small,:root[data-theme=\"light\"] .form-grid label{color:#53647d}\n:root[data-theme=\"light\"] .stat strong{ text-shadow:none}\n:root[data-theme=\"light\"] h2,:root[data-theme=\"light\"] h3{color:#20314a}\n:root[data-theme=\"light\"] td{color:#30415b;border-bottom-color:#e3eaf3}\n:root[data-theme=\"light\"] th{color:#24536a;background:#e8f2fa}\n:root[data-theme=\"light\"] tbody tr:hover,:root[data-theme=\"light\"] table tr:hover td{background:#eaf3fb}\n:root[data-theme=\"light\"] .pill{background:#e4f7f7;color:#08717a;border-color:#a9e3e5}\n:root[data-theme=\"light\"] .field,:root[data-theme=\"light\"] .login input{background:#fff;color:#1b2b43;border-color:#c5d2e3}\n:root[data-theme=\"light\"] option{background:#fff;color:#1b2b43}\n:root[data-theme=\"light\"] .flash{background:#e8f8ef;color:#17633e;border-color:#a6dfbf;box-shadow:none}\n:root[data-theme=\"light\"] .empty{color:#596a82;border-color:#c4d2e3;background:#f8fbff}\n:root[data-theme=\"light\"] .login-brand{background:linear-gradient(135deg,#fff,#edf5fc)}\n:root[data-theme=\"light\"] .login-brand .logo,:root[data-theme=\"light\"] .login h2{color:#1c2d45}\n:root[data-theme=\"light\"] .login{background:linear-gradient(145deg,#fff,#f3f7fc);border-color:#c6d9e8;box-shadow:0 24px 70px #29436520}\n:root[data-theme=\"light\"] .login label{color:#435873}\n:root[data-theme=\"light\"] .login .hint,:root[data-theme=\"light\"] .login-brand p{color:#536d86}\n:root[data-theme=\"light\"] .host-monitor{background:linear-gradient(145deg,#fff,#eef5fc);border-color:#d2dfed}\n:root[data-theme=\"light\"] .host-title p,:root[data-theme=\"light\"] .host-meta-item small{color:#596b83}\n:root[data-theme=\"light\"] .host-card{background:#f8fbff;border-color:#d8e3ef}\n:root[data-theme=\"light\"] .host-card-top,:root[data-theme=\"light\"] .host-meta-item strong{color:#263a55}\n.theme-toggle{position:fixed;left:18px;top:16px;z-index:20;border:1px solid #6f91b5;border-radius:999px;padding:9px 14px;background:#17243a;color:#fff;font:700 12px Vazirmatn,sans-serif;cursor:pointer;box-shadow:0 5px 18px #0002}\n:root[data-theme=\"light\"] .theme-toggle{background:#fff;color:#203650;border-color:#b8c9dc}\n@media(max-width:700px){.theme-toggle{top:10px;left:10px;padding:8px 11px}.layout main{padding-top:62px}}"
- theme_script = """<script>(function(){try{var t=localStorage.getItem('amin-sales-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}})();</script>"""
+ style += """
+/* Multi-Bot control-room dashboard identity — intentionally independent of AMIN SALES. */
+body.multibot-app .side{background:radial-gradient(ellipse at 10% 0%,#1d6e8b28,transparent 42%),linear-gradient(180deg,#0d1427f8,#090e1df8);border-left:1px solid #35e8ef66;box-shadow:-18px 0 60px #0009,inset 1px 0 #ffffff0a}
+body.multibot-app .side:after{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:linear-gradient(180deg,#35f0ef,#8c83ff 48%,#ff5dbd 78%,transparent);background-size:100% 220%;animation:multibot-edge 8s linear infinite;opacity:.85}
+body.multibot-app .side .logo{margin:8px 8px 34px;font-size:21px;letter-spacing:1.6px;text-shadow:0 0 24px #35f0ef55}
+body.multibot-app nav{gap:10px}
+body.multibot-app nav a{position:relative;overflow:hidden;border:1px solid #586b9138;border-radius:13px;background:linear-gradient(105deg,#142139d9,#11172bd9);box-shadow:inset 0 1px #ffffff0b,0 6px 16px #0003}
+body.multibot-app nav a:after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 20%,#ffffff0c 48%,transparent 75%);transform:translateX(110%);transition:transform .5s ease;pointer-events:none}
+body.multibot-app nav a:hover:after{transform:translateX(-110%)}
+body.multibot-app nav a:hover{border-color:#45e7ef88;background:linear-gradient(105deg,#153044,#1a1b3b);box-shadow:0 8px 25px #0006,0 0 18px #35e8ef16}
+body.multibot-app .layout main>h1{letter-spacing:.1px}
+body.multibot-app .layout main>h1:after{width:100px;height:3px;background:linear-gradient(90deg,#35f0ef,#8c83ff 55%,#ff5dbd);box-shadow:0 0 16px #8c83ff66}
+body.multibot-app .glass{border:1px solid #6277a466;background:linear-gradient(145deg,#17223af2,#0e1629f5 62%,#111327f5);box-shadow:inset 0 1px #ffffff15,0 18px 48px #0007,0 0 25px #8c83ff0c}
+body.multibot-app .stat{border-radius:19px}
+body.multibot-app .stat:nth-child(4n+1){border-color:#35e8ef66}
+body.multibot-app .stat:nth-child(4n+2){border-color:#4be0a166}
+body.multibot-app .stat:nth-child(4n+3){border-color:#a879ff66}
+body.multibot-app .stat:nth-child(4n){border-color:#ff63b766}
+body.multibot-app .panel{position:relative}
+body.multibot-app .panel h3:before{width:9px;height:9px;background:linear-gradient(135deg,#35f0ef,#8c83ff,#ff5dbd);box-shadow:0 0 16px #8c83ff}
+@keyframes multibot-edge{to{background-position:0 220%}}
+:root[data-theme="light"] body.multibot-app .side{background:linear-gradient(180deg,#fff,#edf3fb);border-left-color:#a6bad7}
+:root[data-theme="light"] body.multibot-app nav a{background:linear-gradient(105deg,#fff,#f1f5ff);border-color:#d4deed;box-shadow:0 5px 14px #2943650c}
+:root[data-theme="light"] body.multibot-app nav a:hover{background:linear-gradient(105deg,#e7fbfc,#f1eaff);border-color:#a9c5e1}
+:root[data-theme="light"] body.multibot-app .glass{background:linear-gradient(145deg,#fff,#f4f7ff);border-color:#d1dcec;box-shadow:0 14px 35px #29436512}
+@media(prefers-reduced-motion:reduce){body.multibot-app .side:after{animation:none}body.multibot-app nav a:after{display:none}}
+"""
+ theme_script = """<script>(function(){try{var t=localStorage.getItem('multi-bot-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}})();</script>"""
  theme_button = '<button type="button" class="theme-toggle" id="theme-toggle" aria-label="تغییر پوسته">☀️ تم روشن</button>'
- theme_bind = """<script>(function(){var b=document.getElementById('theme-toggle');if(!b)return;function paint(){var light=document.documentElement.getAttribute('data-theme')==='light';b.textContent=light?'🌙 تم تیره':'☀️ تم روشن';b.setAttribute('aria-pressed',light?'true':'false')}paint();b.addEventListener('click',function(){var next=document.documentElement.getAttribute('data-theme')==='light'?'dark':'light';document.documentElement.setAttribute('data-theme',next);try{localStorage.setItem('amin-sales-theme',next)}catch(e){}paint()})})();</script>"""
+ theme_bind = """<script>(function(){var b=document.getElementById('theme-toggle');if(!b)return;function paint(){var light=document.documentElement.getAttribute('data-theme')==='light';b.textContent=light?'🌙 تم تیره':'☀️ تم روشن';b.setAttribute('aria-pressed',light?'true':'false')}paint();b.addEventListener('click',function(){var next=document.documentElement.getAttribute('data-theme')==='light'?'dark':'light';document.documentElement.setAttribute('data-theme',next);try{localStorage.setItem('multi-bot-theme',next)}catch(e){}paint()})})();</script>"""
  flashes="".join('<div class="flash">'+escape(str(x))+'</div>' for x in __import__("flask").get_flashed_messages())
- return render_template_string('<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+brand_name+' | '+title+'</title><style>'+style+'</style>'+theme_script+'<body>'+theme_button+theme_bind+('<div class="layout">'+menu+'<main>' if menu else '<main>')+'<h1>'+title+'</h1><p class="muted">'+escape(brand["tagline"])+'</p>'+flashes+body+('<div class="app-version">نسخه نصب‌شده پنل: <strong>v'+escape(_installed_version())+'</strong></div>' if (session.get("ok") or session.get("representative_ok")) else '')+'</main>'+('</div>' if menu else '')+'</body></html>',csrf=token())
+ return render_template_string('<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+brand_name+' | '+title+'</title><style>'+style+'</style>'+theme_script+'<body class="multibot-app">'+theme_button+theme_bind+('<div class="layout">'+menu+'<main>' if menu else '<main>')+'<h1>'+title+'</h1><p class="muted">'+escape(brand["tagline"])+'</p>'+flashes+body+('<div class="app-version">نسخه نصب‌شده پنل: <strong>v'+escape(_installed_version())+'</strong></div>' if (session.get("ok") or session.get("representative_ok")) else '')+'</main>'+('</div>' if menu else '')+'</body></html>',csrf=token())
 def _login_fingerprint(username):
  import hashlib
  return hashlib.sha256(str(username or "").strip().casefold().encode("utf-8")).hexdigest()
@@ -487,17 +553,59 @@ def _clear_login_failures(ip,username):
 @app.get("/login")
 def login():
  flashes="".join('<div class="flash">'+escape(str(x))+'</div>' for x in __import__("flask").get_flashed_messages())
- theme_css = ':root[data-theme="light"] body{background:#f2f6fc;color:#17243a}:root[data-theme="light"] .login-brand{background:linear-gradient(135deg,#fff,#edf5fc);border-color:#c6d9e8;box-shadow:0 0 25px #426b8c18}:root[data-theme="light"] .login-brand .logo,:root[data-theme="light"] .login h2{color:#1c2d45}:root[data-theme="light"] .login-brand p,:root[data-theme="light"] .login .hint,:root[data-theme="light"] .login label{color:#536d86}:root[data-theme="light"] .login{background:linear-gradient(145deg,#fff,#f3f7fc);border-color:#c6d9e8;box-shadow:0 24px 70px #29436520}:root[data-theme="light"] .login input{background:#fff;color:#1b2b43;border-color:#c5d2e3}.theme-toggle{position:fixed;left:18px;top:16px;z-index:20;border:1px solid #6f91b5;border-radius:999px;padding:9px 14px;background:#17243a;color:#fff;font:700 12px Vazirmatn,sans-serif;cursor:pointer}:root[data-theme="light"] .theme-toggle{background:#fff;color:#203650;border-color:#b8c9dc}'
- theme_script = """<script>(function(){try{var t=localStorage.getItem('amin-sales-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}})();</script>"""
+ theme_css = ':root[data-theme="light"] body{background:#f2f6fc;color:#17243a}:root[data-theme="light"] .login-brand{background:linear-gradient(135deg,#fff,#edf5fc);border-color:#c6d9e8;box-shadow:0 0 25px #426b8c18}:root[data-theme="light"] .login-brand .logo,:root[data-theme="light"] .login h2{color:#1c2d45}:root[data-theme="light"] .login-brand p,:root[data-theme="light"] .login .hint,:root[data-theme="light"] .login label{color:#536d86}:root[data-theme="light"] .login{background:linear-gradient(145deg,#fff,#f3f7fc);border-color:#c6d9e8;box-shadow:0 24px 70px #29436520}:root[data-theme="light"] .login input{background:#fff;color:#1b2b43;border-color:#c5d2e3}.theme-toggle{position:fixed;left:18px;top:16px;z-index:20;border:1px solid #6f91b5;border-radius:999px;padding:9px 14px;background:#17243a;color:#fff;font:700 12px Vazirmatn,sans-serif;cursor:pointer}:root[data-theme="light"] .theme-toggle{background:#fff;color:#203650;border-color:#b8c9dc}' + '''
+ .multibot-login{min-height:100svh;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(360px,.75fr);gap:clamp(22px,5vw,76px);align-items:center;width:min(1240px,100%);margin:auto;padding:clamp(22px,5vw,72px);position:relative;isolation:isolate}
+ .multibot-login:before{content:"";position:absolute;inset:5% 0;border:1px solid #6a75ff25;border-radius:36px;background:linear-gradient(135deg,#10182b80,#090d1c55);box-shadow:0 35px 120px #0008,inset 0 1px #ffffff12;z-index:-1}
+ .multibot-login:after{content:"";position:absolute;inset:0;border-radius:36px;pointer-events:none;background:linear-gradient(115deg,transparent 15%,#31e8f20a 48%,#ff4fd80c 80%,transparent);z-index:-1}
+ .multibot-visual{position:relative;min-height:510px;display:flex;flex-direction:column;justify-content:center;padding:clamp(22px,4vw,60px);overflow:hidden}
+ .multibot-orbit{position:absolute;width:min(38vw,420px);aspect-ratio:1;border-radius:50%;border:1px solid #38e8f455;left:8%;top:10%;box-shadow:0 0 40px #38e8f322,inset 0 0 40px #38e8f311;animation:orbit 24s linear infinite}
+ .multibot-orbit:before,.multibot-orbit:after{content:"";position:absolute;inset:12%;border:1px dashed #a879ff88;border-radius:50%;box-shadow:0 0 26px #a879ff22;transform:rotate(38deg)}
+ .multibot-orbit:after{inset:26%;border-style:solid;border-color:#ff4fd866;transform:rotate(-52deg)}
+ .multibot-core{position:absolute;left:calc(8% + min(19vw,210px) - 48px);top:calc(10% + min(19vw,210px) - 48px);width:96px;height:96px;border-radius:28px;display:grid;place-items:center;font-size:42px;color:#eaffff;background:linear-gradient(145deg,#1ce9ed44,#875bff55,#ff4fc944);border:1px solid #8cfaffaa;box-shadow:0 0 35px #37e8ef77,0 0 90px #a879ff44,inset 0 0 22px #ffffff22;transform:rotate(45deg)}
+ .multibot-core span{transform:rotate(-45deg);text-shadow:0 0 20px #fff}
+ .multibot-copy{position:relative;z-index:1;margin-top:220px;max-width:530px}
+ .multibot-eyebrow{display:inline-flex;gap:9px;align-items:center;border:1px solid #37e8ef55;border-radius:99px;padding:8px 13px;color:#8efaff;background:#37e8ef0c;font:800 10px Vazirmatn,sans-serif;letter-spacing:2px}
+ .multibot-eyebrow:before{content:"";width:7px;height:7px;border-radius:50%;background:#48f2c5;box-shadow:0 0 14px #48f2c5}
+ .multibot-copy h1{font-size:clamp(38px,5vw,66px);line-height:1.15;letter-spacing:-2px;margin:18px 0 12px;font-weight:900;color:#f5f8ff;text-shadow:0 0 35px #37e8ef35}
+ .multibot-copy h1 em{font-style:normal;background:linear-gradient(90deg,#35f0ef,#8c83ff 52%,#ff5dbd);background-clip:text;-webkit-background-clip:text;color:transparent;filter:drop-shadow(0 0 18px #a879ff44)}
+ .multibot-copy p{color:#aab8d2;font-size:14px;line-height:2;max-width:450px}
+ .multibot-chips{display:flex;flex-wrap:wrap;gap:9px;margin-top:25px}.multibot-chips span{border:1px solid #536a9366;background:#111b30aa;color:#c8d8f2;padding:8px 12px;border-radius:10px;font-size:11px}
+ .multibot-form-wrap{position:relative;z-index:2;width:100%;max-width:430px;justify-self:center}
+ .multibot-form-head{text-align:center;margin-bottom:20px}.multibot-form-head .logo{justify-content:center;margin:0 0 12px;font-size:27px}.multibot-form-head p{font-size:11px;color:#8b9bb8;letter-spacing:2px;margin:0}
+ .multibot-login .login{border-radius:24px;border:1px solid #697bff66;border-top:1px solid #37e8efaa;padding:32px;background:linear-gradient(145deg,#151f36f7,#0b1223f7);box-shadow:0 24px 85px #000b,0 0 38px #7b64ff24,0 0 24px #37e8ef18,inset 0 1px #ffffff18;backdrop-filter:blur(24px)}
+ .multibot-login .login h2{font-size:22px}.multibot-login .login .hint{margin-bottom:24px}
+ .multibot-login .login input{border-radius:13px;border-color:#51628a;background:#080f1f;padding:14px 15px}
+ .multibot-login .login .btn{border-radius:13px;letter-spacing:.3px;background:linear-gradient(100deg,#26e8e4,#7583ff 52%,#f34bbd);border:0;color:#06121e;box-shadow:0 0 26px #4de5ed33,0 0 35px #a879ff22}
+ .multibot-login .login .btn:hover{filter:brightness(1.15);box-shadow:0 0 35px #4de5ed66,0 0 48px #f34bbd33}
+ @keyframes orbit{to{transform:rotate(360deg)}}
+ @media(max-width:850px){.multibot-login{grid-template-columns:1fr;gap:10px;padding:30px 20px}.multibot-login:before{inset:10px}.multibot-visual{min-height:310px;padding:25px 20px}.multibot-orbit{width:260px;left:calc(50% - 130px);top:0}.multibot-core{left:calc(50% - 48px);top:82px}.multibot-copy{margin-top:210px;text-align:center}.multibot-copy p{margin-inline:auto}.multibot-chips{justify-content:center}.multibot-form-wrap{max-width:460px;margin:0 auto 30px}}
+ @media(max-width:480px){.multibot-login{padding:22px 12px}.multibot-visual{min-height:275px}.multibot-copy{margin-top:185px}.multibot-copy h1{font-size:42px}.multibot-login .login{padding:25px 20px}.multibot-chips span{font-size:10px}}
+ @media(prefers-reduced-motion:reduce){.multibot-orbit{animation:none}}
+ :root[data-theme="light"] .multibot-login:before{background:#ffffffd9;border-color:#b6c8df}
+ :root[data-theme="light"] .multibot-copy h1{color:#17243a;text-shadow:none}
+ :root[data-theme="light"] .multibot-copy p{color:#53647d}
+ :root[data-theme="light"] .multibot-chips span{background:#f5f8ff;color:#344b69;border-color:#c6d5e8}
+ :root[data-theme="light"] .multibot-login .login{background:linear-gradient(145deg,#fff,#f0f5ff);border-color:#c1cde7;box-shadow:0 24px 70px #29436520}
+ :root[data-theme="light"] .multibot-login .login h2{color:#1c2d45}
+ :root[data-theme="light"] .multibot-login .login input{background:#fff;color:#1b2b43;border-color:#c5d2e3}
+ '''
+ theme_script = """<script>(function(){try{var t=localStorage.getItem('multi-bot-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}})();</script>"""
  theme_button = '<button type="button" class="theme-toggle" id="theme-toggle" aria-label="تغییر پوسته">☀️ تم روشن</button>'
- theme_bind = """<script>(function(){var b=document.getElementById('theme-toggle');if(!b)return;function paint(){var light=document.documentElement.getAttribute('data-theme')==='light';b.textContent=light?'🌙 تم تیره':'☀️ تم روشن';b.setAttribute('aria-pressed',light?'true':'false')}paint();b.addEventListener('click',function(){var next=document.documentElement.getAttribute('data-theme')==='light'?'dark':'light';document.documentElement.setAttribute('data-theme',next);try{localStorage.setItem('amin-sales-theme',next)}catch(e){}paint()})})();</script>"""
+ theme_bind = """<script>(function(){var b=document.getElementById('theme-toggle');if(!b)return;function paint(){var light=document.documentElement.getAttribute('data-theme')==='light';b.textContent=light?'🌙 تم تیره':'☀️ تم روشن';b.setAttribute('aria-pressed',light?'true':'false')}paint();b.addEventListener('click',function(){var next=document.documentElement.getAttribute('data-theme')==='light'?'dark':'light';document.documentElement.setAttribute('data-theme',next);try{localStorage.setItem('multi-bot-theme',next)}catch(e){}paint()})})();</script>"""
  brand=_brand_settings()
  brand_name=escape(brand["name"])
  brand_logo=(f'<img src="data:{brand["mime"]};base64,{brand["logo"]}" alt="logo" style="width:38px;height:38px;object-fit:contain;background:#fff;border-radius:10px;padding:3px">' if brand["logo"] else '<span class="logo-mark">◈</span>')
- return render_template_string('<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ورود | '+brand_name+'</title><style>'+STYLE+theme_css+'</style>'+theme_script+'<body>'+theme_button+theme_bind+'<div class="login-page"><div class="login-wrap"><header class="login-brand"><div class="logo">'+brand_logo+' '+brand_name+'</div><p>SALES & SUBSCRIPTION MANAGEMENT</p></header><section class="glass login"><h2>ورود به پنل مدیریت</h2><p class="hint">برای ادامه، اطلاعات مدیر را وارد کنید</p>'+flashes+'<form method="post"><input type="hidden" name="_csrf" value="'+token()+'"><label>نام کاربری</label><input name="username" autocomplete="username" placeholder="نام کاربری مدیر" required><label>رمز عبور</label><input type="password" name="password" autocomplete="current-password" placeholder="رمز عبور" required><button class="btn">ورود امن به پنل</button></form></section></div></div></body></html>')
+ return render_template_string('<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ورود | MULTI-BOT</title><style>'+STYLE+theme_css+'</style>'+theme_script+'<body class="multibot-app multibot-login-body">'+theme_button+theme_bind+'<main class="multibot-login"><section class="multibot-visual"><div class="multibot-orbit"></div><div class="multibot-core"><span>✦</span></div><div class="multibot-copy"><span class="multibot-eyebrow">MULTI-PANEL CONTROL PLANE</span><h1>ONE BOT.<br><em>ALL PANELS.</em></h1><p>مدیریت هوشمند، یکپارچه و امن تمام سرورهای VPN از یک داشبورد و یک ربات تلگرام.</p><div class="multibot-chips"><span>◈ X-UI FAMILY</span><span>◈ NATIVE APIs</span><span>◈ TELEGRAM + WEB</span></div></div></section><section class="multibot-form-wrap"><header class="multibot-form-head"><div class="logo">'+brand_logo+' <span>MULTI-BOT</span></div><p>UNIFIED VPN MANAGEMENT</p></header><section class="glass login"><h2>ورود به مرکز مدیریت</h2><p class="hint">برای ورود امن، اطلاعات مدیر را وارد کنید</p>'+flashes+'<form method="post"><input type="hidden" name="_csrf" value="'+token()+'"><label>نام کاربری</label><input name="username" autocomplete="username" placeholder="نام کاربری مدیر" required><label>رمز عبور</label><input type="password" name="password" autocomplete="current-password" placeholder="رمز عبور" required><button class="btn">ورود به Multi-Bot <span aria-hidden="true">↗</span></button></form></section></section></main></body></html>')
 @app.post("/login")
 def login_post():
- check()
+ if not hmac.compare_digest(str(request.form.get("_csrf","")),str(session.get("_csrf","!"))):
+  # Do not authenticate a request with an invalid CSRF token. Rotate the
+  # anonymous browser session and ask the user to submit a freshly loaded form.
+  session.clear()
+  flash("نشست فرم ورود تازه‌سازی شد؛ لطفاً فرم جدید را دوباره ارسال کنید.")
+  response=redirect("/login",code=303)
+  response.headers["Cache-Control"]="no-store, no-cache, must-revalidate, max-age=0"
+  return response
  username=request.form.get("username","")
  ip=(request.remote_addr or "unknown")[:64]
  if _login_attempts_remaining(ip,username)<=0:
@@ -767,10 +875,23 @@ def plans():
   app.logger.exception("could not load live VPN-UI Inbounds for plans page")
   all_inbounds=[]; inbound_error="دریافت Inboundها از پنل VPN-UI ناموفق بود؛ اتصال و تنظیمات پنل را بررسی کن."
  inbounds=saleable_inbounds(all_inbounds)
+ native_plan_rows=[]
+ try:
+  for instance in list_native_panel_instances(str(dbpath())):
+   if not instance["enabled"]: continue
+   for native_code,mapping in instance["plan_map"].items():
+    native_protocol=str(mapping.get("protocol") or "").strip().lower() if isinstance(mapping,dict) else ""
+    if native_protocol in SUPPORTED_PLAN_PROTOCOLS:
+     native_plan_rows.append((instance["instance_id"],instance["name"],native_code,native_protocol))
+ except Exception:
+  app.logger.exception("could not load native plan mappings")
+ native_options=''.join(
+  f'<option value="{escape(str(instance_id),quote=True)}|{escape(str(code),quote=True)}" data-instance="{escape(str(instance_id),quote=True)}" data-protocol="{escape(str(proto),quote=True)}">{escape(str(name))} · {escape(str(code))} · {escape(protocol_display_label(proto))}</option>'
+  for instance_id,name,code,proto in native_plan_rows)
  options=''.join(
-  f'<option value="{x["id"]}" data-protocol="{escape(x["protocol"],quote=True)}" '
+  f'<option value="{int(x.get("_panel_id") or 0)}:{x["id"]}" data-panel="{int(x.get("_panel_id") or 0)}" data-protocol="{escape(x["protocol"],quote=True)}" '
   f'{" " if x["enable"] and x["protocol"] in SUPPORTED_PLAN_PROTOCOLS else "disabled "}>'
-  f'#{x["id"]} · {escape(protocol_display_label(x["protocol"]))} · Port {x["port"]} · '
+  f'{escape(x.get("_panel_name") or "پیش‌فرض")} · Inbound #{x["id"]} · {escape(protocol_display_label(x["protocol"]))} · Port {x["port"]} · '
   f'{escape(x["remark"] or "بدون توضیح")}'
   f'{" · غیرفعال" if not x["enable"] else ""}'
   f'{" · هنوز قابل فروش نیست" if x["protocol"] not in SUPPORTED_PLAN_PROTOCOLS else ""}</option>'
@@ -780,6 +901,27 @@ def plans():
   ('<p class="muted">تمام Inboundهای واقعی پنل در فهرست زیر نمایش داده شده‌اند. فقط Inboundهای فعال با موتور فروش فعلی قابل انتخاب‌اند.</p>' if all_inbounds else
    '<p class="flash">پنل هیچ Inboundی برنگرداند.</p>'))
  html='<section class="glass panel"><h3>افزودن پلن جدید</h3><form method="post" action="/plans/add" class="form-grid"><input type="hidden" name="_csrf" value="'+token()+'"><div><label>کد یکتا</label><input class="field" name="code" pattern="[A-Za-z0-9_-]{2,40}" placeholder="vless-30g-1m" required></div><div><label>پروتکل قابل فروش</label><select class="field" id="plan-protocol" name="protocol" required>'+protocol_options+'</select></div><div><label>Inboundهای پنل (همه نمایش داده می‌شوند)</label><select class="field" id="plan-inbound" name="inbound_id" required '+("disabled" if not inbounds else "")+'><option value="">انتخاب Inbound</option>'+options+'</select></div><div><label>حجم (GB)</label><input class="field" type="number" name="volume_gb" min="0" max="10000" required></div><div><label>مدت (ماه)</label><input class="field" type="number" name="months" min="1" max="36" value="1" required></div><div><label>قیمت (تومان)</label><input class="field" type="number" name="price" min="0" max="1000000000000" required></div><div class="wide"><label>توضیحات پلن برای مشتری</label><textarea class="field" name="description" rows="3" maxlength="1000" placeholder="مثلاً: مخصوص آیفون و روتر؛ برای اندروید از پلن V2Ray استفاده کنید."></textarea><label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" name="show_description" value="1" checked> نمایش توضیحات به مشتری</label></div><div><label>انتقال OpenVPN</label><select class="field" name="transport"><option value="udp">UDP</option><option value="tcp">TCP</option></select></div><div><button class="btn" '+("disabled" if not inbounds else "")+'>＋ افزودن پلن</button></div></form>'+state_message+'</section>'
+ html+='<section class="glass panel"><h3>افزودن پلن برای پنل Native</h3><p class="muted">کد کاتالوگ فروشگاه مستقل از کلید نگاشت پنل است؛ بنابراین می‌توانید یک کلید یکسان را روی چند اتصال Native با کدهای فروشگاهی متفاوت عرضه کنید.</p>'
+ html+='<form method="post" action="/plans/add-native" class="form-grid"><input type="hidden" name="_csrf" value="'+token()+'">'
+ html+='<div><label>کد یکتای فروشگاه</label><input class="field" name="code" pattern="[A-Za-z0-9_-]{2,40}" placeholder="node-a-vless-30g" required></div>'
+ html+='<div class="wide"><label>اتصال و پلن نگاشت‌شده در پنل</label><select class="field" name="native_mapping" required '+("disabled" if not native_plan_rows else "")+'><option value="">انتخاب نگاشت Native</option>'+native_options+'</select></div>'
+ html+='<div><label>پروتکل</label><select class="field" name="protocol" required>'+''.join(f'<option value="{p}">{protocol_display_label(p)}</option>' for p in sorted({x[3] for x in native_plan_rows}))+'</select></div>'
+ html+='<div><label>حجم (GB؛ صفر = نامحدود در صورت پشتیبانی پنل)</label><input class="field" type="number" name="volume_gb" min="0" max="10000" required></div>'
+ html+='<div><label>مدت (ماه)</label><input class="field" type="number" name="months" min="1" max="36" value="1" required></div>'
+ html+='<div><label>قیمت (تومان)</label><input class="field" type="number" name="price" min="0" max="1000000000000" required></div>'
+ html+='<div class="wide"><label>توضیحات مشتری</label><textarea class="field" name="description" rows="2" maxlength="1000"></textarea><label><input type="checkbox" name="show_description" value="1" checked> نمایش توضیحات به مشتری</label></div>'
+ html+='<div><button class="btn" type="submit" '+("disabled" if not native_plan_rows else "")+'>＋ افزودن پلن Native</button></div></form></section>'
+ node_rows=[x for x in list_node_agents(str(dbpath())) if x.get("enabled") and "wireguard" in {str(p).lower() for p in x.get("protocols",[])}]
+ node_opts=''.join(f'<option value="{escape(str(x["node_id"]),quote=True)}">{escape(str(x["name"]))} · {escape(str(x["node_id"]))}</option>' for x in node_rows)
+ html+='<section class="glass panel"><h3>افزودن پلن WireGuard روی Node Agent</h3><p class="muted">این پلن مستقیماً به نود مستقل متصل می‌شود و به Inbound پنل VPN-UI نیاز ندارد. حجم صفر به معنی نامحدود است؛ حجم و انقضا توسط خود نود اعمال می‌شود.</p>'
+ html+='<form method="post" action="/plans/add-node-agent" class="form-grid"><input type="hidden" name="_csrf" value="'+token()+'">'
+ html+='<div><label>کد یکتا</label><input class="field" name="code" pattern="[A-Za-z0-9_-]{2,40}" required></div>'
+ html+='<div><label>نود WireGuard</label><select class="field" name="node_id" required '+("disabled" if not node_rows else "")+'><option value="">انتخاب نود</option>'+node_opts+'</select></div>'
+ html+='<div><label>حجم (GB؛ صفر = نامحدود)</label><input class="field" type="number" name="volume_gb" min="0" max="10000" required></div>'
+ html+='<div><label>مدت (ماه)</label><input class="field" type="number" name="months" min="1" max="36" value="1" required></div>'
+ html+='<div><label>قیمت (تومان)</label><input class="field" type="number" name="price" min="0" max="1000000000000" required></div>'
+ html+='<div class="wide"><label>توضیحات مشتری</label><textarea class="field" name="description" rows="2" maxlength="1000"></textarea><label><input type="checkbox" name="show_description" value="1" checked> نمایش توضیحات</label></div>'
+ html+='<div><button class="btn" type="submit" '+("disabled" if not node_rows else "")+'>＋ افزودن پلن WireGuard Node Agent</button></div></form></section>'
  html+='<section class="glass panel"><h3>تمام Inboundهای دریافت‌شده از VPN-UI</h3>'
  if all_inbounds:
   html+='<table><tr><th>ID</th><th>پروتکل واقعی</th><th>پورت</th><th>نام/توضیح</th><th>وضعیت</th><th>فروش</th></tr>'
@@ -799,11 +941,21 @@ def plans():
   status="فعال" if r["enabled"] else "غیرفعال"
   description=escape(str(r["description"] or ""))
   description_block=(f'<div class="plan-description">{description}</div>' if description else '<div class="plan-description muted">برای این پلن هنوز توضیحی ثبت نشده است.</div>')
+  try:
+   from .panel_routing import resolve_vpnui_panel_id
+   effective_panel_id=resolve_vpnui_panel_id(str(dbpath()),int(r["inbound_id"]),r["panel_id"])
+  except Exception:
+   effective_panel_id=None
+  plan_inbound_choices=''.join(
+   f'<option value="{int(x.get("_panel_id") or 0)}:{x["id"]}" {"selected" if x["id"]==r["inbound_id"] and effective_panel_id is not None and int(x.get("_panel_id") or 0)==int(effective_panel_id) else ""}>'
+   f'{escape(x.get("_panel_name") or "پیش‌فرض")} · Inbound #{x["id"]} · Port {x["port"]}</option>'
+   for x in inbounds if x["protocol"]==r["protocol"])
   html+=(f'<article class="glass panel plan-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="pill">{status}</span><b>{protocol}</b></div>'
-    f'<h2 style="font-size:26px;margin:15px 0 5px">{volume}</h2><p class="muted">{r["months"]} ماه · Inbound #{r["inbound_id"]}</p>'
+    f'<h2 style="font-size:26px;margin:15px 0 5px">{volume}</h2><p class="muted">{r["months"]} ماه · {"Native API" if int(r["inbound_id"] or 0)==0 else "Inbound #"+str(r["inbound_id"])}</p>'
     f'<h3 style="color:var(--cyan)">{r["price"]:,} تومان</h3>' + description_block +
     f'<form method="post" action="/plans/{code}" class="form-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">'
     f'<input type="hidden" name="_csrf" value="{token()}">'
+    f'<div class="wide"><label>اتصال VPN-UI و Inbound (خالی = بدون تغییر)</label><select class="field" name="inbound_id"><option value="">بدون تغییر</option>{plan_inbound_choices}</select></div>'
     f'<div><label>حجم (GB)</label><input class="field" type="number" min="0" max="10000" name="volume_gb" value="{r["volume_gb"]}" required></div>'
     f'<div><label>مدت (ماه)</label><input class="field" type="number" min="1" max="36" name="months" value="{r["months"]}" required></div>'
     f'<div><label>قیمت (تومان)</label><input class="field" type="number" min="0" max="1000000000000" name="price" value="{r["price"]}" required></div>'
@@ -823,7 +975,14 @@ def plan_add():
  try:
   code=request.form.get("code","").strip()
   protocol=request.form.get("protocol","")
-  inbound_id=int(request.form.get("inbound_id",""))
+  raw_inbound=request.form.get("inbound_id","").strip()
+  if ":" in raw_inbound:
+   raw_panel_id,raw_inbound_id=raw_inbound.split(":",1)
+   panel_id=int(raw_panel_id)
+   inbound_id=int(raw_inbound_id)
+  else:
+   panel_id=None
+   inbound_id=int(raw_inbound)
   volume=int(request.form.get("volume_gb",""))
   months=int(request.form.get("months",""))
   price=int(request.form.get("price",""))
@@ -838,14 +997,19 @@ def plan_add():
   except Exception as exc:
    app.logger.exception("could not validate submitted VPN-UI Inbound")
    raise ValueError("ارتباط با پنل VPN-UI برقرار نشد؛ پلن ثبت نشد.") from exc
-  selected=next((x for x in live_inbounds if x["id"]==inbound_id),None)
-  if not selected: raise ValueError("Inbound انتخاب‌شده فعال نیست یا پشتیبانی نمی‌شود.")
+  matches=[x for x in live_inbounds if x["id"]==inbound_id and
+   (panel_id is None or int(x.get("_panel_id") or 0)==panel_id)]
+  if panel_id is None and len(matches)>1:
+   raise ValueError("این شماره Inbound در چند پنل وجود دارد؛ پنل دقیق را از فهرست انتخاب کنید.")
+  selected=matches[0] if matches else None
+  if not selected: raise ValueError("Inbound انتخاب‌شده در پنل انتخابی فعال نیست یا پشتیبانی نمی‌شود.")
+  panel_id=int(selected.get("_panel_id") or 0)
   if selected["protocol"]!=protocol: raise ValueError("نوع پروتکل با Inbound انتخاب‌شده مطابقت ندارد.")
   if transport not in ("tcp","udp"): raise ValueError("نوع انتقال نامعتبر است.")
   if protocol!="openvpn": transport="udp"
   with closing(db()) as c:
    ensure_plan_catalog_schema(c)
-   c.execute("INSERT INTO plans(code,protocol,inbound_id,volume_gb,months,price,enabled,transport,description,show_description) VALUES(?,?,?,?,?,?,1,?,?,?)",(code,protocol,inbound_id,volume,months,price,transport,description,show_description))
+   c.execute("INSERT INTO plans(code,protocol,inbound_id,panel_id,volume_gb,months,price,enabled,transport,description,show_description) VALUES(?,?,?,?,?,?,?,1,?,?,?)",(code,protocol,inbound_id,panel_id,volume,months,price,transport,description,show_description))
    c.commit()
   flash("پلن جدید با موفقیت اضافه شد.")
  except sqlite3.IntegrityError:
@@ -854,6 +1018,95 @@ def plan_add():
   message=str(exc)
   flash(message if message and message!="invalid literal for int() with base 10: ''" else "اطلاعات پلن نامعتبر است؛ همه فیلدها را بررسی کن.")
  return redirect("/plans")
+@app.post("/plans/add-node-agent")
+@auth
+def plan_add_node_agent():
+ check()
+ try:
+  code=request.form.get("code","").strip()
+  node_id=request.form.get("node_id","").strip()
+  volume=int(request.form.get("volume_gb",""))
+  months=int(request.form.get("months",""))
+  price=int(request.form.get("price",""))
+  description=request.form.get("description","").strip()
+  show_description=1 if request.form.get("show_description")=="1" else 0
+  if not re.fullmatch(r"[A-Za-z0-9_-]{2,40}",code):
+   raise ValueError("کد پلن باید ۲ تا ۴۰ نویسه معتبر باشد.")
+  if not node_id or not 0<=volume<=10000 or not 1<=months<=36 or not 0<=price<=10**12 or len(description)>1000:
+   raise ValueError("مقادیر پلن WireGuard نامعتبر است.")
+  from .config import load_config
+  cfg=load_config()
+  node=next((x for x in list_node_agents(str(dbpath())) if x["node_id"]==node_id and x["enabled"]),None)
+  if not node or "wireguard" not in {str(p).lower() for p in node.get("protocols",[])}:
+   raise ValueError("نود انتخاب‌شده فعال نیست یا قابلیت WireGuard ندارد.")
+  check_result=asyncio.run(inspect_node_agent(str(dbpath()),cfg.encryption_key,node_id))
+  if check_result["health"].get("ok") is not True or not check_result["capabilities"].get("wireguard",{}).get("available"):
+   raise ValueError("نود انتخاب‌شده در حال حاضر WireGuard آماده ندارد.")
+  with closing(db()) as conn:
+   ensure_plan_catalog_schema(conn)
+   conn.execute("""INSERT INTO plans
+    (code,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,
+     volume_gb,months,price,enabled,transport,description,show_description)
+    VALUES(?,'wg-c',0,NULL,?,'__node_agent_wireguard__',?,?,?,1,'udp',?,?)""",
+    (code,node_id,volume,months,price,description,show_description))
+   conn.commit()
+  flash("پلن WireGuard به نود مستقل متصل شد و سلامت نود تأیید شد.")
+ except sqlite3.IntegrityError:
+  flash("کد پلن قبلاً ثبت شده است.")
+ except (ValueError,TypeError) as exc:
+  flash(str(exc) or "اطلاعات پلن نامعتبر است.")
+ except Exception as exc:
+  app.logger.exception("Node Agent plan creation failed")
+  flash("ثبت پلن Node Agent انجام نشد: "+str(exc)[:220])
+ return redirect("/plans")
+
+
+@app.post("/plans/add-native")
+@auth
+def plan_add_native():
+ check()
+ try:
+  code=request.form.get("code","").strip()
+  mapping=request.form.get("native_mapping","").strip()
+  protocol=request.form.get("protocol","").strip().lower()
+  volume=int(request.form.get("volume_gb",""))
+  months=int(request.form.get("months",""))
+  price=int(request.form.get("price",""))
+  description=request.form.get("description","").strip()
+  show_description=1 if request.form.get("show_description")=="1" else 0
+  import re
+  if not re.fullmatch(r"[A-Za-z0-9_-]{2,40}",code):
+   raise ValueError("کد یکتای فروشگاه باید ۲ تا ۴۰ نویسه انگلیسی، عدد، خط تیره یا زیرخط باشد.")
+  if "|" not in mapping:
+   raise ValueError("اتصال و نگاشت Native را دوباره انتخاب کنید.")
+  instance_id,native_code=mapping.split("|",1)
+  if not instance_id or not native_code:
+   raise ValueError("شناسه اتصال یا کلید نگاشت Native نامعتبر است.")
+  if protocol not in SUPPORTED_PLAN_PROTOCOLS or not 0<=volume<=10000 or not 1<=months<=36 or not 0<=price<=10**12:
+   raise ValueError("مقادیر پلن Native نامعتبر است.")
+  if len(description)>1000: raise ValueError("توضیحات پلن حداکثر ۱۰۰۰ نویسه باشد.")
+  encryption_key=os.getenv("APP_ENCRYPTION_KEY","").strip()
+  if not encryption_key:
+   raise ValueError("APP_ENCRYPTION_KEY تنظیم نشده است.")
+  resolved=resolve_native_plan(str(dbpath()),encryption_key,native_code,protocol,instance_id=instance_id)
+  if resolved is None: raise ValueError("نگاشت انتخاب‌شده روی اتصال Native فعال و معتبر نیست.")
+  with closing(db()) as conn:
+   ensure_plan_catalog_schema(conn)
+   conn.execute(
+    "INSERT INTO plans(code,protocol,inbound_id,panel_id,native_panel_instance_id,native_plan_code,volume_gb,months,price,enabled,transport,description,show_description) VALUES(?,?,0,NULL,?,?,?,?,?,1,'udp',?,?)",
+    (code,protocol,instance_id,native_code,volume,months,price,description,show_description))
+   conn.commit()
+  flash("پلن Native با شناسه فروشگاهی مستقل و اتصال دقیق ثبت شد.")
+ except sqlite3.IntegrityError:
+  flash("کد یکتای فروشگاه قبلاً ثبت شده است.")
+ except (ValueError,TypeError) as exc:
+  flash(str(exc) or "اطلاعات پلن Native نامعتبر است.")
+ except Exception as exc:
+  app.logger.exception("native plan creation failed")
+  flash("ثبت پلن Native انجام نشد: "+str(exc)[:220])
+ return redirect("/plans")
+
+
 @app.post("/plans/<code>")
 @auth
 def plan_update(code):
@@ -862,9 +1115,32 @@ def plan_update(code):
   price=int(request.form["price"]);enabled=int(request.form["enabled"]);volume=int(request.form["volume_gb"]);months=int(request.form["months"]);description=request.form.get("description","").strip();show_description=1 if request.form.get("show_description")=="1" else 0
   if len(description)>1000: raise ValueError()
   if not 0<=price<=10**12 or enabled not in (0,1) or not 0<=volume<=10000 or not 1<=months<=36:raise ValueError()
+  raw_inbound=request.form.get("inbound_id","").strip()
   with db() as c:
    ensure_plan_catalog_schema(c)
-   cur=c.execute("update plans set price=?,enabled=?,volume_gb=?,months=?,description=?,show_description=? where code=?",(price,enabled,volume,months,description,show_description,code))
+   current=c.execute("SELECT protocol,inbound_id,panel_id FROM plans WHERE code=?",(code,)).fetchone()
+   if not current: abort(404)
+   inbound_id=int(current["inbound_id"]);panel_id=current["panel_id"]
+   if raw_inbound:
+    if ":" in raw_inbound:
+     raw_panel_id,raw_inbound_id=raw_inbound.split(":",1)
+     requested_panel_id=int(raw_panel_id);inbound_id=int(raw_inbound_id)
+    else:
+     requested_panel_id=None;inbound_id=int(raw_inbound)
+    try:
+     live=saleable_inbounds(live_plan_inbounds())
+    except Exception as exc:
+     app.logger.exception("could not validate manager plan Inbound reassignment")
+     raise ValueError("ارتباط با پنل برقرار نشد؛ مسیر پلن تغییر نکرد.") from exc
+    matches=[x for x in live if x["id"]==inbound_id and
+     (requested_panel_id is None or int(x.get("_panel_id") or 0)==requested_panel_id)]
+    if requested_panel_id is None and len(matches)>1:
+     raise ValueError("این شماره Inbound در چند پنل وجود دارد؛ اتصال دقیق را انتخاب کنید.")
+    selected=matches[0] if matches else None
+    if not selected or selected["protocol"]!=current["protocol"]:
+     raise ValueError("Inbound انتخابی باید در اتصال مشخص‌شده فعال و هم‌پروتکل با پلن باشد.")
+    panel_id=int(selected.get("_panel_id") or 0)
+   cur=c.execute("update plans set inbound_id=?,panel_id=?,price=?,enabled=?,volume_gb=?,months=?,description=?,show_description=? where code=?",(inbound_id,panel_id,price,enabled,volume,months,description,show_description,code))
    if cur.rowcount!=1:abort(404)
    c.commit()
   flash("پلن ذخیره شد.")
@@ -1043,14 +1319,17 @@ def native_panels_page():
         app.logger.exception("could not load native panel registry")
         abort(503)
     body = ('<section class="glass panel"><h3>افزودن اتصال پنل بومی</h3>'
-            '<p class="muted">هر اتصال شناسه و اعتبارنامه مستقل دارد. رمز عبور هنگام ذخیره رمزنگاری می‌شود و در فهرست نمایش داده نمی‌شود. HTTPS و اعتبارسنجی TLS اجباری است.</p>'
+            '<p class="muted">هر اتصال شناسه و اعتبارنامه مستقل دارد. رمز، API Key و کلید Caddy هنگام ذخیره رمزنگاری می‌شوند و در فهرست نمایش داده نمی‌شوند. HTTPS و اعتبارسنجی TLS اجباری است. کلید PasarGuard باید مجوزهای لازم users و groups را داشته باشد. برای Remnawave از Remnawave Settings → API Tokens یک توکن با scopeهای موردنیاز users بسازید؛ کلید Caddy Auth فقط برای عبور از درگاه است و جای API Token را نمی‌گیرد.</p>'
             '<form method="post" action="/native-panels"><input type="hidden" name="_csrf" value="' + token() + '">'
             '<div class="form-grid"><label>شناسه یکتا<input class="field" name="instance_id" required maxlength="64" placeholder="marzban-east"></label>'
             '<label>نام نمایشی<input class="field" name="name" required maxlength="80" placeholder="Marzban اروپا"></label>'
             '<label>نوع پنل<select class="field" name="panel_type" required><option value="marzban">Marzban</option><option value="marzneshin">Marzneshin</option><option value="remnawave">Remnawave</option><option value="pasarguard">PasarGuard</option></select></label>'
             '<label>آدرس HTTPS پنل<input class="field" name="base_url" type="url" required placeholder="https://panel.example.com"></label>'
-            '<label>نام کاربری API<input class="field" name="username" required autocomplete="username"></label>'
-            '<label>رمز عبور API<input class="field" name="password" type="password" required autocomplete="new-password"></label>'
+            '<label>روش احراز هویت<select class="field" name="auth_mode"><option value="password">نام کاربری و رمز / دریافت توکن</option><option value="api_key">API Key / API Token مستقل (PasarGuard یا Remnawave)</option></select></label>'
+            '<label>نام کاربری مدیر (برای حالت رمز عبور)<input class="field" name="username" autocomplete="username"></label>'
+            '<label>رمز عبور مدیر (برای حالت رمز عبور)<input class="field" name="password" type="password" autocomplete="new-password"></label>'
+            '<label>API Key / API Token (برای PasarGuard یا Remnawave)<input class="field" name="api_key" type="password" autocomplete="new-password"></label>'
+            '<label>Remnawave Caddy Auth Key اختیاری (X-Api-Key)<input class="field" name="caddy_auth_key" type="password" autocomplete="new-password"></label>'
             '<label style="grid-column:1/-1">نقشه پلن‌ها (JSON)<textarea class="field" name="plan_map_json" rows="9" required placeholder=\'{ "plan-code": { ... } }\'></textarea></label></div>'
             '<button class="btn" type="submit">ذخیره اتصال رمزنگاری‌شده</button></form></section>')
     body += '<section class="glass panel"><h3>اتصال‌های ثبت‌شده</h3>'
@@ -1072,7 +1351,7 @@ def native_panels_page():
                      '</button></form><form method="post" action="/native-panels/' + iid + '/test">'
                      '<input type="hidden" name="_csrf" value="' + token() + '"><button class="btn" type="submit">آزمایش ورود API</button></form></td></tr>')
         body += '</table>'
-    body += '</section><section class="glass panel"><h3>ساختار نمونهٔ Remnawave</h3><pre style="white-space:pre-wrap;direction:ltr;text-align:left">{"vless-10g":{"protocol":"vless","active_internal_squads":["00000000-0000-4000-8000-000000000001"],"traffic_limit_strategy":"NO_RESET"}}</pre><p class="muted">در Remnawave باید UUID مربوط به Internal Squad یا External Squad از قبل در پنل مقصد ساخته شده باشد. Squad انتخابی باید فقط inboundهای پروتکل همین پلن را ارائه کند. اتصال با حساب Superadmin و JWT انجام می‌شود؛ برای تاریخ انقضا، مدت نامحدود فعلاً پشتیبانی نمی‌شود.</p><h3>ساختار نمونهٔ Marzban</h3><pre style="white-space:pre-wrap;direction:ltr;text-align:left">{"vless-10g":{"protocol":"vless","proxies":{"vless":{}},"inbounds":{"vless":["VLESS TCP REALITY"]},"data_limit_reset_strategy":"no_reset"}}</pre><h3>ساختار نمونهٔ Marzneshin</h3><pre style="white-space:pre-wrap;direction:ltr;text-align:left">{"vless-10g":{"protocol":"vless","service_ids":[2,5],"expire_strategy":"fixed_date","data_limit_reset_strategy":"no_reset"}}</pre><p class="muted">در Marzneshin از شناسه عددی Service استفاده کنید؛ Serviceها باید از قبل در پنل مقصد و متصل به inboundهای درست ساخته شده باشند. فقط no_reset برای افزایش حجم تجمعی پشتیبانی می‌شود. برای PasarGuard، هر پلن باید protocol، group_ids و proxy_settings داشته باشد. شناسه گروه و تگ‌های inbound را از پنل مقصد بردارید؛ نمونه‌ها را بدون تطبیق کپی نکنید.</p></section>'
+    body += '</section><section class="glass panel"><h3>ساختار نمونهٔ Remnawave</h3><pre style="white-space:pre-wrap;direction:ltr;text-align:left">{"vless-10g":{"protocol":"vless","active_internal_squads":["00000000-0000-4000-8000-000000000001"],"traffic_limit_strategy":"NO_RESET"}}</pre><p class="muted">در Remnawave باید UUID مربوط به Internal Squad یا External Squad از قبل در پنل مقصد ساخته شده باشد. Squad انتخابی باید فقط inboundهای پروتکل همین پلن را ارائه کند. ورود API با حساب Superadmin و JWT انجام می‌شود. اگر Caddy Auth فعال است، کلید آن جداگانه در فیلد X-Api-Key وارد می‌شود و جای JWT را نمی‌گیرد؛ برای تاریخ انقضا، مدت نامحدود فعلاً پشتیبانی نمی‌شود.</p><h3>ساختار نمونهٔ Marzban</h3><pre style="white-space:pre-wrap;direction:ltr;text-align:left">{"vless-10g":{"protocol":"vless","proxies":{"vless":{}},"inbounds":{"vless":["VLESS TCP REALITY"]},"data_limit_reset_strategy":"no_reset"}}</pre><h3>ساختار نمونهٔ Marzneshin</h3><pre style="white-space:pre-wrap;direction:ltr;text-align:left">{"vless-10g":{"protocol":"vless","service_ids":[2,5],"expire_strategy":"fixed_date","data_limit_reset_strategy":"no_reset"}}</pre><p class="muted">در Marzneshin از شناسه عددی Service استفاده کنید؛ Serviceها باید از قبل در پنل مقصد و متصل به inboundهای درست ساخته شده باشند. فقط no_reset برای افزایش حجم تجمعی پشتیبانی می‌شود. برای PasarGuard، هر پلن باید protocol، group_ids و proxy_settings داشته باشد. شناسه گروه و تگ‌های inbound را از پنل مقصد بردارید؛ نمونه‌ها را بدون تطبیق کپی نکنید.</p></section>'
     return page("مدیریت اتصال‌های پنل بومی", body)
 
 
@@ -1094,8 +1373,11 @@ def native_panels_edit(instance_id):
             '<label>نام نمایشی<input class="field" name="name" required maxlength="80" value="' + escape(str(row["name"])) + '"></label>'
             '<label>نوع پنل<input class="field" name="panel_type" readonly value="' + escape(str(row["panel_type"])) + '"></label>'
             '<label>آدرس HTTPS پنل<input class="field" name="base_url" type="url" readonly value="' + escape(str(row["base_url"])) + '"></label>'
-            '<label>نام کاربری API<input class="field" name="username" required value="' + escape(str(row["username"])) + '"></label>'
-            '<label>رمز عبور API<input class="field" name="password" type="password" required autocomplete="new-password"></label>'
+            '<label>روش احراز هویت<select class="field" name="auth_mode"><option value="password" ' + ('selected' if row.get("auth_mode", "password") == "password" else '') + '>نام کاربری و رمز / دریافت توکن</option><option value="api_key" ' + ('selected' if row.get("auth_mode") == "api_key" else '') + '>PasarGuard API Key مستقل</option></select></label>'
+            '<label>نام کاربری مدیر<input class="field" name="username" value="' + escape(str(row["username"])) + '"></label>'
+            '<label>رمز عبور مدیر<input class="field" name="password" type="password" autocomplete="new-password"></label>'
+            '<label>API Key / API Token (در صورت انتخاب API Key)<input class="field" name="api_key" type="password" autocomplete="new-password"></label>'
+            '<label>Remnawave Caddy Auth Key اختیاری<input class="field" name="caddy_auth_key" type="password" autocomplete="new-password"></label>'
             '<label style="grid-column:1/-1">نقشه پلن‌ها (JSON)<textarea class="field" name="plan_map_json" rows="10" required>' + plan_json + '</textarea></label></div>'
             '<button class="btn" type="submit">ذخیره تغییرات</button> <a class="btn" href="/native-panels">بازگشت</a></form></section>')
     return page("ویرایش اتصال پنل بومی", body)
@@ -1118,6 +1400,9 @@ def native_panels_save():
             base_url=request.form.get("base_url", ""),
             username=request.form.get("username", ""),
             password=request.form.get("password", ""),
+            auth_mode=request.form.get("auth_mode", "password"),
+            api_key=request.form.get("api_key", ""),
+            caddy_auth_key=request.form.get("caddy_auth_key", ""),
             plan_map=plan_map, verify_tls=True, enabled=request.form.get("enabled", "1") == "1",
             panel_row_id=int(row_id) if row_id else None,
         )
@@ -1149,17 +1434,23 @@ def native_panels_test(instance_id):
     try:
         from .config import load_config
         cfg = load_config()
-        _, client, _ = build_native_panel_adapter(
+        instance, client, _ = build_native_panel_adapter(
             str(dbpath()), cfg.encryption_key, instance_id
         )
         async def verify():
             try:
-                await client.login()
+                if instance["panel_type"] == "pasarguard":
+                    await client.verify_compatibility()
+                elif instance["panel_type"] == "remnawave":
+                    await client.login()
+                    await client.request("GET", "/api/users")
+                else:
+                    await client.login()
             finally:
                 await client.close()
         asyncio.run(verify())
         client = None
-        flash("ورود API موفق بود. این آزمایش فقط احراز هویت را تأیید می‌کند، نه صحت تمام عملیات فروش.")
+        flash("اتصال API موفق بود. این آزمایش فقط احراز هویت را تأیید می‌کند، نه صحت تمام عملیات فروش.")
     except Exception as exc:
         flash("آزمایش API ناموفق بود: " + str(exc)[:240])
     finally:
@@ -1255,3 +1546,76 @@ def inspect_panel_operation_route(operation_id):
                            operation_id, str(exc)[:300])
         flash("بررسی فقط‌خواندنی انجام نشد: " + str(exc)[:220])
     return redirect("/panel-operations")
+
+
+@app.get("/node-agents")
+@auth
+def node_agents_page():
+    if session.get("role", "admin") != "admin": abort(403)
+    rows = list_node_agents(str(dbpath()))
+    body = ('<section class="glass panel"><h3>ثبت نود مستقل لینوکس</h3>'
+        '<p class="muted">در این نسخه فقط WireGuard عملیاتی است. توکن رمزنگاری می‌شود؛ PEM باید روی سرور ربات باشد و اثر انگشت SHA-256 گواهی واقعی نود در هر پاسخ بررسی می‌شود.</p>'
+        '<form method="post" action="/node-agents"><input type="hidden" name="_csrf" value="' + token() + '">'
+        '<div class="form-grid">'
+        '<label>شناسه یکتا<input class="field" name="node_id" required maxlength="32"></label>'
+        '<label>نام نمایشی<input class="field" name="name" required maxlength="80"></label>'
+        '<label>آدرس HTTPS نود<input class="field" name="base_url" type="url" required placeholder="https://node.example:8787"></label>'
+        '<label>Bearer Token<input class="field" name="token" type="password" required minlength="32" autocomplete="new-password"></label>'
+        '<label>مسیر مطلق PEM روی سرور ربات<input class="field" name="ca_cert_path" required></label>'
+        '<label>اثر انگشت SHA-256 گواهی نود<input class="field" name="certificate_sha256" required minlength="64" maxlength="95"></label>'
+        '</div><button class="btn" type="submit">ذخیره نود</button></form></section><section class="glass panel"><h3>نودهای ثبت‌شده</h3>');
+    if not rows: body += '<div class="empty">هنوز نودی ثبت نشده است.</div>'
+    else:
+        body += '<table><tr><th>شناسه</th><th>نام</th><th>آدرس</th><th>پروتکل</th><th>وضعیت</th><th>عملیات</th></tr>'
+        for row in rows:
+            nid=escape(row["node_id"])
+            body += ('<tr><td>'+nid+'</td><td>'+escape(row["name"])+'</td><td>'+escape(row["base_url"])+'</td><td>'+escape(", ".join(row["protocols"]))+'</td><td>'+("فعال" if row["enabled"] else "غیرفعال")+'</td><td>'
+             '<form method="post" action="/node-agents/'+nid+'/test" style="display:inline"><input type="hidden" name="_csrf" value="'+token()+'"><button class="btn">آزمایش فقط‌خواندنی</button></form> '
+             '<form method="post" action="/node-agents/'+nid+'/toggle" style="display:inline"><input type="hidden" name="_csrf" value="'+token()+'"><input type="hidden" name="enabled" value="'+("0" if row["enabled"] else "1")+'"><button class="btn">'+("غیرفعال‌سازی" if row["enabled"] else "فعال‌سازی")+'</button></form></td></tr>')
+        body += '</table>'
+    body += '</section>'
+    return page("مدیریت نودهای مستقل",body)
+
+
+@app.post("/node-agents")
+@auth
+def node_agents_save():
+    if session.get("role","admin") != "admin": abort(403)
+    check()
+    try:
+        from .config import load_config
+        cfg=load_config()
+        save_node_agent(str(dbpath()),cfg.encryption_key,node_id=request.form.get("node_id",""),
+            name=request.form.get("name",""),base_url=request.form.get("base_url",""),
+            token=request.form.get("token",""),ca_cert_path=request.form.get("ca_cert_path",""),
+            certificate_sha256=request.form.get("certificate_sha256",""),protocols=("wireguard",),enabled=True)
+        flash("نود با توکن رمزنگاری‌شده و Pin گواهی ذخیره شد؛ آزمایش فقط‌خواندنی را اجرا کنید.")
+    except Exception as exc: flash("ثبت نود انجام نشد: "+str(exc)[:220])
+    return redirect("/node-agents")
+
+
+@app.post("/node-agents/<node_id>/toggle")
+@auth
+def node_agents_toggle(node_id):
+    if session.get("role","admin") != "admin": abort(403)
+    check()
+    try:
+        if not set_node_agent_enabled(str(dbpath()),node_id,request.form.get("enabled")=="1"): raise ValueError("نود پیدا نشد.")
+        flash("وضعیت نود تغییر کرد.")
+    except Exception as exc: flash("تغییر وضعیت نود ناموفق بود: "+str(exc)[:200])
+    return redirect("/node-agents")
+
+
+@app.post("/node-agents/<node_id>/test")
+@auth
+def node_agents_test(node_id):
+    if session.get("role","admin") != "admin": abort(403)
+    check()
+    try:
+        from .config import load_config
+        cfg=load_config()
+        result=asyncio.run(inspect_node_agent(str(dbpath()),cfg.encryption_key,node_id))
+        wg=result["capabilities"].get("wireguard",{})
+        flash("اتصال امن برقرار شد؛ WireGuard: "+("فعال" if wg.get("available") else "غیرفعال")+". این آزمایش فقط‌خواندنی است.")
+    except Exception as exc: flash("آزمایش Node Agent ناموفق بود: "+str(exc)[:220])
+    return redirect("/node-agents")

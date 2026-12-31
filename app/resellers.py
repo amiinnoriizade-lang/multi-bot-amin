@@ -177,7 +177,9 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             description TEXT NOT NULL DEFAULT '',
             show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)),
             protocol TEXT NOT NULL,
-            inbound_id INTEGER NOT NULL,
+            inbound_id INTEGER NOT NULL, panel_id INTEGER,
+            native_panel_instance_id TEXT,
+            native_plan_code TEXT,
             volume_gb INTEGER NOT NULL CHECK(volume_gb >= 0),
             months INTEGER NOT NULL CHECK(months BETWEEN 1 AND 120),
             min_gb INTEGER NOT NULL DEFAULT 1 CHECK(min_gb >= 1),
@@ -186,7 +188,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             price INTEGER NOT NULL CHECK(price > 0),
             enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, sort_order INTEGER NOT NULL DEFAULT 0,
             UNIQUE(representative_id,name COLLATE NOCASE)
         )
     """)
@@ -208,7 +210,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         conn.execute("""CREATE TABLE representative_plans (
             id INTEGER PRIMARY KEY AUTOINCREMENT, representative_id INTEGER NOT NULL,
             name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)), protocol TEXT NOT NULL,
-            inbound_id INTEGER NOT NULL, volume_gb INTEGER NOT NULL CHECK(volume_gb >= 0),
+            inbound_id INTEGER NOT NULL, panel_id INTEGER, native_panel_instance_id TEXT, native_plan_code TEXT, volume_gb INTEGER NOT NULL CHECK(volume_gb >= 0),
             months INTEGER NOT NULL CHECK(months BETWEEN 1 AND 120),
             min_gb INTEGER NOT NULL DEFAULT 1 CHECK(min_gb >= 1),
             max_gb INTEGER NOT NULL DEFAULT 10000 CHECK(max_gb = 0 OR max_gb >= min_gb),
@@ -216,19 +218,37 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             price INTEGER NOT NULL CHECK(price > 0),
             enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, sort_order INTEGER NOT NULL DEFAULT 0,
             UNIQUE(representative_id,name COLLATE NOCASE))""")
-        conn.execute("""INSERT INTO representative_plans
-            (id,representative_id,name,description,show_description,protocol,inbound_id,volume_gb,months,
-             min_gb,max_gb,pricing_mode,price,enabled,created_at,updated_at)
-            SELECT id,representative_id,name,description,show_description,protocol,inbound_id,volume_gb,months,
-             min_gb,max_gb,pricing_mode,price,enabled,created_at,updated_at
-            FROM representative_plans_legacy""")
+        legacy_columns = {row[1] for row in conn.execute(
+            "PRAGMA table_info(representative_plans_legacy)"
+        ).fetchall()}
+        copy_columns = ("id","representative_id","name","description","show_description","protocol","inbound_id",
+                        "panel_id","native_panel_instance_id","native_plan_code","volume_gb","months",
+                        "min_gb","max_gb","pricing_mode","price","enabled","created_at","updated_at","sort_order")
+        defaults = {"panel_id":"NULL","native_panel_instance_id":"NULL","native_plan_code":"NULL","sort_order":"0"}
+        select_expr = [column if column in legacy_columns else defaults.get(column, column)
+                       for column in copy_columns]
+        conn.execute("INSERT INTO representative_plans (" + ",".join(copy_columns) +
+                     ") SELECT " + ",".join(select_expr) + " FROM representative_plans_legacy")
         conn.execute("DROP TABLE representative_plans_legacy")
     conn.execute("""
         CREATE INDEX IF NOT EXISTS idx_rep_plans_catalog
         ON representative_plans(representative_id,enabled,id)
     """)
+    # A legacy table may be rebuilt above to widen its max_gb CHECK constraint.
+    # Re-add Native identity after that rebuild so the migration never drops it.
+    plan_columns = {row[1] for row in conn.execute(
+        "PRAGMA table_info(representative_plans)"
+    ).fetchall()}
+    for column, definition in (
+        ("panel_id", "INTEGER"),
+        ("native_panel_instance_id", "TEXT"),
+        ("native_plan_code", "TEXT"),
+        ("sort_order", "INTEGER NOT NULL DEFAULT 0"),
+    ):
+        if column not in plan_columns:
+            conn.execute("ALTER TABLE representative_plans ADD COLUMN %s %s" % (column, definition))
     order_columns = {row[1] for row in conn.execute(
         "PRAGMA table_info(orders)"
     ).fetchall()}
@@ -316,11 +336,21 @@ CREATE INDEX IF NOT EXISTS idx_rep_contracts_rep_status
             representative_id INTEGER PRIMARY KEY,
             vpnui_username TEXT NOT NULL UNIQUE COLLATE NOCASE,
             password_enc TEXT NOT NULL,
+            panel_id INTEGER NOT NULL DEFAULT 0,
             verified_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
     """)
+    # Existing representative links remain attached to the legacy/default
+    # connection (panel_id=0); no reseller credential is silently moved.
+    link_columns = {row[1] for row in conn.execute(
+        "PRAGMA table_info(representative_vpnui_links)"
+    ).fetchall()}
+    if "panel_id" not in link_columns:
+        conn.execute(
+            "ALTER TABLE representative_vpnui_links ADD COLUMN panel_id INTEGER NOT NULL DEFAULT 0"
+        )
     from .representative_finance import ensure_finance_schema
     ensure_finance_schema(conn)
     conn.commit()

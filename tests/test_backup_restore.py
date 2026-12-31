@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from app.backup_restore import (
     BackupError, atomic_install, build_archive, prepare_environment,
-    read_archive, remap_inbound_ids, validate_database,
+    read_archive, remap_inbound_ids, validate_database, environment_is_native_only,
 )
 
 
@@ -58,6 +58,24 @@ class TestFullBackupRestore(unittest.TestCase):
         with sqlite3.connect(":memory:") as memory:
             memory.deserialize(bundle["database"])
             self.assertEqual(memory.execute("SELECT username FROM users").fetchone()[0], "buyer")
+
+    def test_native_only_backup_does_not_require_xui_inbounds(self):
+        env = self.root / ".env-native"
+        env.write_text("\n".join([
+            "BOT_TOKEN=123:token",
+            "APP_ENCRYPTION_KEY=old-key",
+            "PANEL_NATIVE_ONLY=true",
+        ]) + "\n", encoding="utf-8")
+        self.assertTrue(environment_is_native_only(env.read_bytes()))
+        data = build_archive(self.db, env, [])
+        bundle = read_archive(data)
+        self.assertEqual(bundle["inbounds"], [])
+        self.assertIn(b"PANEL_NATIVE_ONLY=true", bundle["env"])
+
+    def test_mixed_install_backup_still_requires_xui_configuration_flag(self):
+        env = self.root / ".env-mixed"
+        env.write_text("PANEL_NATIVE_ONLY=false\n", encoding="utf-8")
+        self.assertFalse(environment_is_native_only(env.read_bytes()))
 
     def test_tampered_backup_is_rejected(self):
         data = build_archive(self.db, self.env, self.sample_inbounds())

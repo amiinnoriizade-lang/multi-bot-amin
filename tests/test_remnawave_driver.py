@@ -207,6 +207,72 @@ class TestRemnawaveClient(unittest.TestCase):
                 await client.close()
         asyncio.run(run())
 
+    def test_api_token_is_used_as_bearer_without_admin_jwt_login(self):
+        async def run():
+            calls = []
+            user = {"id": 7, "username": "amin_user"}
+            def handler(request):
+                calls.append((request.method, request.url.path,
+                              request.headers.get("authorization"),
+                              request.headers.get("x-api-key")))
+                if request.url.path == "/api/users/7":
+                    return httpx.Response(200, json={"response": user})
+                return httpx.Response(404, json={"message": "not found"})
+            client = RemnawaveClient(
+                "https://rw.example", api_token="rw_api_secret",
+                caddy_auth_key="caddy-secret",
+                transport=httpx.MockTransport(handler),
+            )
+            try:
+                await client.get_user(7)
+                self.assertEqual(calls, [("GET", "/api/users/7",
+                    "Bearer rw_api_secret", "caddy-secret")])
+            finally:
+                await client.close()
+        asyncio.run(run())
+
+    def test_api_token_401_does_not_fallback_to_admin_password(self):
+        async def run():
+            calls = []
+            def handler(request):
+                calls.append(request.url.path)
+                return httpx.Response(401, json={"message": "invalid token"})
+            client = RemnawaveClient(
+                "https://rw.example", api_token="invalid-token",
+                transport=httpx.MockTransport(handler),
+            )
+            try:
+                with self.assertRaisesRegex(RemnawaveError, "HTTP 401"):
+                    await client.get_user(7)
+                self.assertEqual(calls, ["/api/users/7"])
+            finally:
+                await client.close()
+        asyncio.run(run())
+
+    def test_caddy_auth_key_is_sent_alongside_jwt(self):
+        async def run():
+            calls = []
+            user = {"id": 7, "username": "amin_user"}
+            def handler(request):
+                calls.append((request.url.path, request.headers.get("x-api-key"), request.headers.get("authorization")))
+                if request.url.path == "/api/auth/login":
+                    return httpx.Response(200, json={"response": {"accessToken": "jwt-token"}})
+                if request.url.path == "/api/users/7":
+                    return httpx.Response(200, json={"response": user})
+                return httpx.Response(404, json={"message": "not found"})
+            client = RemnawaveClient(
+                "https://rw.example", "admin", "secret",
+                caddy_auth_key="caddy-gate-secret",
+                transport=httpx.MockTransport(handler),
+            )
+            try:
+                await client.get_user(7)
+                self.assertEqual(calls[0], ("/api/auth/login", "caddy-gate-secret", None))
+                self.assertEqual(calls[1], ("/api/users/7", "caddy-gate-secret", "Bearer jwt-token"))
+            finally:
+                await client.close()
+        asyncio.run(run())
+
     def test_rejects_http_invalid_usernames_and_ids(self):
         with self.assertRaises(ValueError):
             RemnawaveClient("http://rw.example", "admin", "secret")
@@ -240,6 +306,31 @@ class TestRemnawaveNativeRegistry(unittest.TestCase):
             try:
                 self.assertEqual(instance["panel_type"], "remnawave")
                 self.assertIsInstance(client, RemnawaveClient)
+                self.assertIsInstance(adapter, RemnawaveSalesAdapter)
+            finally:
+                asyncio.run(client.close())
+ 
+    def test_native_registry_encrypts_and_routes_remnawave_api_token(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = str(Path(tmp) / "panels.sqlite")
+            key = Fernet.generate_key().decode()
+            save_native_panel_instance(
+                db, key, instance_id="remna-token", name="Remnawave token",
+                panel_type="remnawave", base_url="https://rw.example",
+                auth_mode="api_key", api_key="rw_secret_token", caddy_auth_key="caddy-secret",
+                plan_map=load_remnawave_plan_map(PLAN),
+            )
+            from app.native_panels import get_native_panel_instance, list_native_panel_instances
+            listed = list_native_panel_instances(db)
+            self.assertEqual(listed[0]["auth_mode"], "api_key")
+            self.assertNotIn("rw_secret_token", str(listed))
+            instance = get_native_panel_instance(db, key, "remna-token", include_secret=True)
+            self.assertEqual(instance["api_key"], "rw_secret_token")
+            self.assertEqual(instance["password"], "")
+            _instance, client, adapter = build_native_panel_adapter(db, key, "remna-token")
+            try:
+                self.assertEqual(client.api_token, "rw_secret_token")
+                self.assertEqual(client.caddy_auth_key, "caddy-secret")
                 self.assertIsInstance(adapter, RemnawaveSalesAdapter)
             finally:
                 asyncio.run(client.close())

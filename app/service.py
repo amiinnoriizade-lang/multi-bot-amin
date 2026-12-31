@@ -324,10 +324,40 @@ async def get_connection_details(
 
  
 async def topup_panel_account(panel, account, gigabytes):
-    """Add quota to an existing VPN-UI client without resetting usage or expiry."""
+    """Add quota without resetting usage or expiry; use Sanaei's independent Clients API when available."""
     gigabytes = int(gigabytes)
     if gigabytes < 1:
         raise ValueError("افزایش حجم باید حداقل ۱ گیگابایت باشد.")
+    if callable(getattr(panel, "get_client_record_by_identity", None)):
+        if int(account["volume_gb"] or 0) <= 0:
+            raise VPNUIError("افزایش حجم فقط برای اکانت‌های حجمی امکان‌پذیر است.")
+        if int(account["expiry_ms"] or 0) <= int(time.time() * 1000):
+            raise VPNUIError("مهلت اکانت به پایان رسیده است؛ افزایش حجم متوقف شد.")
+        client, _ = await panel.get_client_record_by_identity(
+            int(account["inbound_id"]), account["panel_identity"]
+        )
+        current_total = int(client.get("totalGB") or 0)
+        if current_total <= 0:
+            raise VPNUIError("سقف حجم اکانت در Sanaei معتبر نیست؛ افزایش حجم متوقف شد.")
+        if current_total != gb_bytes(int(account["volume_gb"] or 0)):
+            raise VPNUIError("حجم ثبت‌شده در ربات با سقف واقعی Sanaei یکسان نیست؛ ابتدا مغایرت را بررسی کنید.")
+        current_expiry = int(client.get("expiryTime") or 0)
+        new_total = current_total + gb_bytes(gigabytes)
+        if new_total <= current_total:
+            raise VPNUIError("محاسبه حجم جدید معتبر نیست.")
+        # Deliberately preserve expiryTime and all traffic/reset counters.
+        client["totalGB"] = new_total
+        await panel.update_client(
+            int(account["inbound_id"]), account["panel_identity"], client
+        )
+        saved, _ = await panel.get_client_record_by_identity(
+            int(account["inbound_id"]), account["panel_identity"]
+        )
+        if int(saved.get("totalGB") or 0) != new_total:
+            raise VPNUIError("سقف حجم جدید در Sanaei تأیید نشد.")
+        if int(saved.get("expiryTime") or 0) != current_expiry:
+            raise VPNUIError("اعتبار زمانی اکانت هنگام افزایش حجم تغییر کرد؛ نتیجه نیازمند بررسی است.")
+        return int(account["volume_gb"] or 0) + gigabytes
     inbound = await panel.get_inbound(account["inbound_id"])
     settings = _json_object(inbound.get("settings"))
     protocol = str(account["protocol"]).lower()
@@ -361,6 +391,41 @@ async def topup_panel_account(panel, account, gigabytes):
 
 
 async def renew_panel_account(panel, account, months, volume_gb):
+    if callable(getattr(panel, "get_client_record_by_identity", None)):
+        months = int(months)
+        volume_gb = int(volume_gb)
+        if not 1 <= months <= 120 or volume_gb < 0:
+            raise VPNUIError("مدت یا حجم تمدید معتبر نیست.")
+        client, _ = await panel.get_client_record_by_identity(
+            int(account["inbound_id"]), account["panel_identity"]
+        )
+        now = int(time.time() * 1000)
+        current_expiry = int(client.get("expiryTime") or account["expiry_ms"] or 0)
+        expiry = add_months_ms(months, max(now, current_expiry))
+        email = str(client.get("email") or "").strip()
+        if not email:
+            raise VPNUIError("ایمیل یکتای کلاینت Sanaei برای تمدید موجود نیست.")
+        # Update the quota and expiry first; then explicitly reset usage counters.
+        client["expiryTime"] = expiry
+        client["totalGB"] = gb_bytes(volume_gb)
+        client["enable"] = True
+        await panel.update_client(
+            int(account["inbound_id"]), account["panel_identity"], client
+        )
+        await panel.reset_client_traffic(email)
+        saved, _ = await panel.get_client_record_by_identity(
+            int(account["inbound_id"]), account["panel_identity"]
+        )
+        if int(saved.get("expiryTime") or 0) != expiry:
+            raise VPNUIError("تاریخ انقضای جدید در Sanaei تأیید نشد.")
+        if int(saved.get("totalGB") or 0) != gb_bytes(volume_gb):
+            raise VPNUIError("حجم پلن تمدیدشده در Sanaei تأیید نشد.")
+        if saved.get("enable") is not True:
+            raise VPNUIError("وضعیت فعال اکانت پس از تمدید در Sanaei تأیید نشد.")
+        traffic = await panel.get_client_traffic(account["panel_identity"])
+        if int(traffic.get("up") or 0) != 0 or int(traffic.get("down") or 0) != 0:
+            raise VPNUIError("صفرشدن مصرف پس از تمدید در Sanaei تأیید نشد.")
+        return expiry
     inbound = await panel.get_inbound(account["inbound_id"])
     settings = _json_object(inbound.get("settings"))
     protocol = str(account["protocol"]).lower()

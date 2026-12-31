@@ -3,7 +3,7 @@ import re
 import sqlite3
 import tempfile
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 os.environ.setdefault("WEB_ADMIN_PASSWORD", "test-only-password")
 os.environ.setdefault("WEB_ADMIN_USER", "test")
@@ -182,6 +182,22 @@ class TestRepresentativeWebIsolation(unittest.TestCase):
         self.assertIn(b'name="inbounds" value="4" checked', response.data)
         self.assertIn(b'name="inbounds" value="9"', response.data)
         self.assertIn("Inboundهای مجاز".encode(), response.data)
+
+    def test_representative_settings_use_linked_reseller_panel_inbounds(self):
+        from app.web_representatives import _live_inbounds_for_representative
+        with sqlite3.connect(self.path) as conn:
+            conn.execute(
+                "INSERT INTO representative_vpnui_links(representative_id,vpnui_username,password_enc,panel_id) VALUES(?,?,?,?)",
+                (self.rep_a, "reseller-a", "encrypted", 7),
+            )
+            conn.commit()
+        live = [{"id": 77, "protocol": "vless"}]
+        with patch("app.web_representatives.load_config", return_value=object()), \
+             patch("app.web_representatives.list_representative_inbounds", new=AsyncMock(return_value=live)) as rep_inbounds, \
+             patch("app.web_representatives.fetch_live_inbounds", side_effect=AssertionError("manager default must not be used")):
+            result = _live_inbounds_for_representative(self.rep_a)
+        self.assertEqual(result, live)
+        rep_inbounds.assert_awaited_once()
 
     def test_admin_can_save_only_selected_live_inbounds(self):
         from unittest.mock import patch
@@ -899,6 +915,99 @@ class TestRepresentativeWebIsolation(unittest.TestCase):
                 "SELECT active FROM representative_crypto_methods WHERE id=?", (method_id,)
             ).fetchone()[0]
         self.assertEqual(active, 0)
+
+
+    def test_admin_can_assign_and_unassign_native_panel_for_representative(self):
+        from cryptography.fernet import Fernet
+        from app.native_panels import (
+            list_representative_native_panel_instances, save_native_panel_instance,
+        )
+        key = Fernet.generate_key().decode()
+        save_native_panel_instance(
+            self.path, key, instance_id="rep-node-a", name="Representative Node A",
+            panel_type="pasarguard", base_url="https://rep-node-a.example",
+            username="api-user", password="secret",
+            plan_map={"native-vless": {"protocol":"vless","group_ids":[1],
+                                      "proxy_settings":{"vless":{}}}},
+        )
+        self._login_as_admin()
+        assigned = self.client.post(
+            f"/representatives/{self.rep_a}/native-panel-link",
+            data={"_csrf":"test-csrf","action":"assign","instance_id":"rep-node-a"},
+        )
+        self.assertEqual(assigned.status_code, 302)
+        rows = list_representative_native_panel_instances(self.path, self.rep_a)
+        self.assertEqual([row["instance_id"] for row in rows], ["rep-node-a"])
+        removed = self.client.post(
+            f"/representatives/{self.rep_a}/native-panel-link",
+            data={"_csrf":"test-csrf","action":"remove","instance_id":"rep-node-a"},
+        )
+        self.assertEqual(removed.status_code, 302)
+        self.assertEqual(list_representative_native_panel_instances(self.path, self.rep_a), [])
+
+
+    def test_representative_can_create_native_plan_only_from_assigned_mapping(self):
+        from cryptography.fernet import Fernet
+        from app.native_panels import (
+            assign_native_panel_instance_to_representative, save_native_panel_instance,
+        )
+        key = Fernet.generate_key().decode()
+        save_native_panel_instance(
+            self.path, key, instance_id="rep-plan-node", name="Rep Plan Node",
+            panel_type="pasarguard", base_url="https://rep-plan-node.example",
+            username="api", password="secret",
+            plan_map={"provider-vless": {"protocol":"vless","group_ids":[1],
+                                         "proxy_settings":{"vless":{}}}},
+        )
+        assign_native_panel_instance_to_representative(self.path,self.rep_a,"rep-plan-node")
+        response = self.client.post("/rep/plans", data={
+            "_csrf":"test-csrf","name":"Native VLESS Gold","description":"Native plan",
+            "protocol":"vless","inbound_id":"0","native_route":"rep-plan-node|provider-vless",
+            "volume_gb":"20","months":"1","pricing_mode":"fixed","price":"50000",
+        })
+        self.assertEqual(response.status_code,302)
+        with sqlite3.connect(self.path) as conn:
+            row = conn.execute("""SELECT protocol,inbound_id,panel_id,native_panel_instance_id,
+                native_plan_code,volume_gb,price FROM representative_plans
+                WHERE representative_id=? AND name='Native VLESS Gold'""",(self.rep_a,)).fetchone()
+        self.assertEqual(row,("vless",0,None,"rep-plan-node","provider-vless",20,50000))
+
+    def test_legacy_representative_plan_rebuild_preserves_native_routing(self):
+        from app.resellers import ensure_schema
+        with sqlite3.connect(self.path) as conn:
+            conn.execute("DROP TABLE representative_plans")
+            conn.execute("""CREATE TABLE representative_plans (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, representative_id INTEGER NOT NULL,
+                name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+                show_description INTEGER NOT NULL DEFAULT 1 CHECK(show_description IN (0,1)),
+                protocol TEXT NOT NULL, inbound_id INTEGER NOT NULL, panel_id INTEGER,
+                native_panel_instance_id TEXT, native_plan_code TEXT,
+                volume_gb INTEGER NOT NULL CHECK(volume_gb >= 0),
+                months INTEGER NOT NULL CHECK(months BETWEEN 1 AND 120),
+                min_gb INTEGER NOT NULL DEFAULT 1 CHECK(min_gb >= 1),
+                max_gb INTEGER NOT NULL DEFAULT 10000 CHECK(max_gb >= min_gb),
+                pricing_mode TEXT NOT NULL CHECK(pricing_mode IN ('fixed','per_gb')),
+                price INTEGER NOT NULL CHECK(price > 0),
+                enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(representative_id,name COLLATE NOCASE)
+            )""")
+            conn.execute("""INSERT INTO representative_plans
+                (representative_id,name,protocol,inbound_id,panel_id,native_panel_instance_id,
+                 native_plan_code,volume_gb,months,min_gb,max_gb,pricing_mode,price)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (self.rep_a,"Legacy Native","vless",0,None,"rep-native-a","plan-gold",5,1,1,10,"fixed",100))
+            conn.commit()
+            conn.row_factory = sqlite3.Row
+            ensure_schema(conn)
+            columns = {row["name"] for row in conn.execute(
+                "PRAGMA table_info(representative_plans)").fetchall()}
+            self.assertTrue({"panel_id","native_panel_instance_id","native_plan_code","sort_order"} <= columns)
+            row = conn.execute("""SELECT name,native_panel_instance_id,native_plan_code
+                FROM representative_plans WHERE representative_id=?""",(self.rep_a,)).fetchone()
+            self.assertEqual((row["name"],row["native_panel_instance_id"],row["native_plan_code"]),
+                ("Legacy Native","rep-native-a","plan-gold"))
 
 
 

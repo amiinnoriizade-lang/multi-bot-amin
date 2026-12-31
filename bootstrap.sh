@@ -4,7 +4,7 @@ set -Eeuo pipefail
 
 APP_DIR="${APP_DIR:-/opt/multi-bot}"
 REPO="https://github.com/amiinnoriizade-lang/multi-bot-amin.git"
-BRANCH="${BRANCH:-main}"
+BRANCH="${BRANCH:-feature/multi-panel-installer-v2}"
 
 if [[ "${EUID}" -ne 0 ]]; then
   echo "Run with root privileges: curl ... | sudo bash" >&2

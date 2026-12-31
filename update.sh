@@ -5,6 +5,7 @@ APP_DIR="${APP_DIR:-/opt/multi-bot}"
 SERVICE="${SERVICE:-multi-bot}"
 WEB_SERVICE="multi-bot-web"
 REPO="https://github.com/amiinnoriizade-lang/multi-bot-amin.git"
+BRANCH="${BRANCH:-feature/multi-panel-installer-v2}"
 if [[ "${EUID}" -ne 0 ]]; then echo "با root اجرا کنید: sudo bash update.sh" >&2; exit 1; fi
 cd "$APP_DIR"
 if systemctl is-active --quiet "$SERVICE"; then WAS_ACTIVE=1; else WAS_ACTIVE=0; fi
@@ -24,7 +25,7 @@ if [[ -d .git ]]; then
   fi
 fi
 STAMP="$(date +%Y%m%d-%H%M%S)"
-SOURCE_BACKUP="/root/vpnui-sales-bot-source-$STAMP.tar.gz"
+SOURCE_BACKUP="/root/multi-bot-source-$STAMP.tar.gz"
 HAD_GIT=0
 OLD_HEAD=''
 if [[ -d .git ]]; then HAD_GIT=1; OLD_HEAD="$(git rev-parse HEAD)"; fi
@@ -56,7 +57,9 @@ if [[ ! -d .git ]]; then
 else
   ORIGIN="$(git remote get-url origin)"
   [[ "$ORIGIN" == "$REPO" || "$ORIGIN" == "${REPO%.git}" ]] || { echo "مخزن origin با پروژه مورد انتظار یکی نیست: $ORIGIN" >&2; exit 1; }
-  git pull --ff-only origin main
+  git fetch --prune origin "$BRANCH"
+  git checkout -f -B "$BRANCH" "origin/$BRANCH"
+  git reset --hard "origin/$BRANCH"
 fi
 
 APP_VERSION="$(tr -d '[:space:]' < VERSION)"
