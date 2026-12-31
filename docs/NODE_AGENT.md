@@ -77,3 +77,9 @@ unprivileged account and grants only `CAP_NET_ADMIN` for the required WireGuard
 operations. Create the account, directories, environment file and certificate
 permissions explicitly; do not enable the service until the interface, source
 CIDR, TLS files and firewall policy have been verified.
+
+## Multi-Bot node registry (0.13.38)
+
+The bot server can register multiple independently hosted Linux Node Agents. Each record stores a unique node ID, HTTPS URL, encrypted bearer token, local PEM CA/certificate path, pinned SHA-256 peer-certificate fingerprint, supported-protocol allowlist and enabled state. Secrets are never returned by list operations. A disabled node cannot be used to construct a client. The first registry release permits only the WireGuard capability because OpenVPN and SSH account lifecycle operations are not implemented yet.
+
+Register nodes in **Web Admin → Node Agents**. The PEM certificate must be present on the bot server at an absolute path and its SHA-256 fingerprint must match the certificate served by the agent. Use a dedicated node token, exact bot-server source IP in the agent CIDR allowlist and host firewall, and HTTPS only. The connection test is read-only and checks health plus advertised capabilities. Telegram admin can list, inspect, enable/disable and run the same read-only test; credentials are entered only through the authenticated web admin, not Telegram chat.

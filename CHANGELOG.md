@@ -1,3 +1,12 @@
+## [0.13.38] - 2026-12-31
+### Added
+- Add an encrypted multi-node registry for independently hosted Linux Node Agents, with strict HTTPS URL validation, local PEM certificate path validation, SHA-256 certificate pinning, per-node protocol allowlists and enabled/disabled routing state.
+- Add read-only node health/capability inspection and safe node listing; bearer tokens are encrypted at rest and omitted from list output.
+- Add registry regression tests for secret handling, TLS pin configuration, unsupported protocol rejection, disabled-node fail-closed behavior and idempotent node updates.
+
+### Limitations
+- The registry currently enables WireGuard only. OpenVPN and SSH remain unavailable until their agent-side account lifecycle implementations and end-to-end tests are complete.
+
 ## [0.13.37] - 2026-12-31
 ### Security
 - Verify the SHA-256 fingerprint of the actual TLS peer certificate on every Node Agent response, in addition to normal certificate validation.
