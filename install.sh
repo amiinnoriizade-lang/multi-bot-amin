@@ -357,7 +357,7 @@ async def check():
         rows = list_native_panel_instances(cfg.database_path)
         if not rows:
             raise RuntimeError("هیچ اتصال native ثبت نشده است.")
-        print(f"تنظیم native-only معتبر است؛ {len(rows)} اتصال native ثبت شده. ورود واقعی در وب‌پنل قابل آزمایش است.")
+        print(f"تنظیم native-only معتبر است؛ {len(rows)} اتصال ثبت‌شده قبلاً با API ورود همان پنل بررسی شده‌اند.")
         return
     panel = create_panel_client(cfg)
     try:
