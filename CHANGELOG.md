@@ -1,3 +1,7 @@
+## [0.13.29] - 2026-12-31
+### Fixed
+- Explicitly isolate the legacy VPN-UI config test from inherited PANEL_* settings in the server environment, preventing a Sanaei host configuration from changing the test's target provider.
+
 ## [0.13.28] - 2026-12-31
 ### Fixed
 - Read the selected plan's `panel_id` with SQLite row indexing in the Telegram checkout flow; `sqlite3.Row` does not implement `.get()`, which previously aborted orders before reaching Sanaei/Xray provisioning.
