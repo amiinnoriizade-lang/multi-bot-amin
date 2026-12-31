@@ -1,4 +1,4 @@
-"""Web settings for the AMIN SALES brand identity."""
+"""Web settings for the Multi-Bot brand identity."""
 from contextlib import closing
 from html import escape
 
@@ -56,7 +56,7 @@ def branding_page():
         f'<div><label>رنگ دوم HEX</label><input class="field" name="brand_secondary" pattern="#[0-9A-Fa-f]{{6}}" value="{escape(values.get("brand_secondary","#A879FF"),quote=True)}" required></div>'
         f'<div class="wide"><label>دامنه عمومی مشتریان (HTTPS)</label><input class="field" style="max-width:none;width:100%" name="brand_public_url" placeholder="https://sales.example.com" value="{escape(values.get("brand_public_url",""),quote=True)}">'
         '<small class="muted">این آدرس برای لینک پنل مشتری در ربات استفاده می‌شود؛ DNS، گواهی TLS و Reverse Proxy باید جداگانه روی سرور تنظیم شده باشند.</small></div>'
-        '<div class="wide"><label>لوگوی فروشگاه</label><input class="field" type="file" name="brand_logo" accept="image/png,image/jpeg,image/webp"></div>'
+        '<div class="wide"><label>لوگوی Multi-Bot</label><input class="field" type="file" name="brand_logo" accept="image/png,image/jpeg,image/webp"></div>'
         '<div><label><input type="checkbox" name="clear_logo" value="1"> حذف لوگوی فعلی</label></div>'
         '<div><button class="btn">ذخیره هویت برند</button></div></form></section>'
     )
