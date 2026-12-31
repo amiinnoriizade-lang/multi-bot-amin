@@ -1,3 +1,7 @@
+## [0.13.63] - 2026-12-31
+### Tests
+- Add regression coverage for Node Agent renewal limit updates, exact peer identity verification, and persisted account mapping metadata.
+
 ## [0.13.62] - 2026-12-31
 ### Fixed
 - Permit the customer renewal callback to load expired Node Agent accounts so quota-expired or time-expired WireGuard peers can be renewed through their exact assigned Node Agent plan.

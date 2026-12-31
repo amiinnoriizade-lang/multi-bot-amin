@@ -7,7 +7,8 @@ from unittest.mock import patch
 
 from app.db import connect
 from app.panel_accounts import ensure_panel_account_schema
-from app.node_agent_sales import delete_node_agent_account, provision_node_agent_order
+from app.node_agent_sales import (delete_node_agent_account, provision_node_agent_order,
+                                  update_node_agent_account_limits)
 
 
 class FakeNodeClient:
@@ -95,6 +96,57 @@ class NodeAgentSalesDeleteTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"[Interface]",result["file_content"])
         self.assertIn(b"[Peer]",result["file_content"])
         self.assertTrue(fake.closed)
+
+    async def test_node_agent_limit_update_verifies_peer_and_updates_encrypted_mapping(self):
+        import json
+        async with connect(self.path) as db:
+            await db.execute("INSERT INTO orders(id,username,status) VALUES(88,'wg-user','processing')")
+            await db.execute("""INSERT INTO panel_account_links
+                (account_id,panel_type,panel_instance_id,provider_user_id,provider_username,metadata_json)
+                VALUES(7,'node_agent','wg-eu','peer-uuid','wg-user',?)""",
+                (json.dumps({"public_key":"pub-key-expected","quota_bytes":1000,
+                             "expires_at_ms":2000000000000}),))
+            await db.commit()
+        class LimitClient(FakeNodeClient):
+            async def update_wireguard_peer_limits(self, peer_id, **kwargs):
+                peer=next(p for p in self.peers if p["peer_id"]==peer_id)
+                peer.update({"quota_bytes":kwargs["quota_bytes"],
+                             "expires_at_ms":kwargs["expires_at_ms"],
+                             "enabled":True,"expired":False})
+                return peer
+            async def provision_wireguard_peer(self, **kwargs):
+                return {"peer_id":"peer-uuid","public_key":"pub-key-expected",
+                        "address":"10.8.0.2/32","endpoint":"vpn.example.test:51820",
+                        "server_public_key":"server-key","dns":"1.1.1.1",
+                        "quota_bytes":kwargs["quota_bytes"],
+                        "expires_at_ms":kwargs["expires_at_ms"],"expired":False}
+        fake=LimitClient([{"peer_id":"peer-uuid","public_key":"pub-key-expected",
+                           "enabled":False,"expired":True,"quota_bytes":1000,
+                           "expires_at_ms":1000}])
+        link={"panel_type":"node_agent","panel_instance_id":"wg-eu",
+              "provider_user_id":"peer-uuid",
+              "metadata":{"public_key":"pub-key-expected","quota_bytes":1000,
+                          "expires_at_ms":2000000000000}}
+        with patch("app.node_agent_sales.build_node_agent_client",
+                   return_value=({"node_id":"wg-eu"},fake)) as builder:
+            operation_id,verified,config_peer=await update_node_agent_account_limits(
+                self.cfg,7,self.account,link,order_id=88,operation_type="renewal",
+                quota_bytes=5*1024**3,expires_at_ms=2000000000000,reset_usage=True)
+        self.assertGreater(operation_id,0)
+        self.assertTrue(verified["enabled"])
+        self.assertFalse(verified["expired"])
+        self.assertEqual(config_peer["quota_bytes"],5*1024**3)
+        self.assertTrue(fake.closed)
+        builder.assert_called_once_with(self.path,"test-key","wg-eu")
+        async with connect(self.path) as db:
+            mapping=await (await db.execute(
+                "SELECT metadata_json FROM panel_account_links WHERE account_id=7")).fetchone()
+            operation=await (await db.execute(
+                "SELECT status,operation_type FROM panel_operations WHERE id=?",
+                (operation_id,))).fetchone()
+        self.assertEqual(json.loads(mapping["metadata_json"])["quota_bytes"],5*1024**3)
+        self.assertEqual(operation["operation_type"],"renewal")
+        self.assertEqual(operation["status"],"pending")
 
     async def test_delete_uses_exact_node_and_marks_local_state_after_remote_absence(self):
         fake = FakeNodeClient([{
