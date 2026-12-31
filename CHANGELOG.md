@@ -1,3 +1,15 @@
+## [0.13.20] - 2026-12-31
+### Added
+- Added exact-instance Native username lookup for PasarGuard, Marzban, Marzneshin and Remnawave before accepting a new sale, preventing duplicate checks from accidentally querying an unrelated X-UI server.
+- A provider 404 is treated as an unused username; 403, authentication, network and malformed-response errors fail closed and never mark the username as available.
+- Added the same exact-provider duplicate check to representative Native plan purchases and manager Native catalog purchases.
+- Added tests for existing users, not-found users, permission failures, mismatched provider responses and client cleanup.
+- Added primary upstream documentation links to the panel Telegram/API integration matrix.
+
+### Validation
+- The dedicated Multi-Bot RGB login and separate browser theme key passed CI on commit `10197ad658d3b015db1eb6bfe0a54b3f91c5650e`: **518 unit tests**, shell syntax and Python compilation.
+- The additional Native username lookup tests are included in this release and require the latest CI run to complete. Real-panel staging remains required.
+
 ## [0.13.19] - 2026-12-31
 ### Added
 - Added a dedicated Multi-Bot split-screen RGB login experience with animated cyan/violet/magenta orbital artwork, responsive layout and a product identity separate from AMIN SALES.
