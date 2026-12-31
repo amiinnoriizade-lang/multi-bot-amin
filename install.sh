@@ -132,10 +132,28 @@ if (( legacy_count > 0 )); then
   PANEL_USERNAME="${PANEL_USERNAME:-$(old_value VPNUI_USERNAME)}"
   PANEL_PASSWORD="$(old_value PANEL_PASSWORD)"
   PANEL_PASSWORD="${PANEL_PASSWORD:-$(old_value VPNUI_PASSWORD)}"
+  PANEL_API_TOKEN_ENC="$(old_value PANEL_API_TOKEN_ENC)"
   ask_value 'آدرس پنل همراه پورت و Base Path' "$PANEL_BASE_URL" yes; PANEL_BASE_URL="$REPLY"
-  ask_value 'نام کاربری پنل' "$PANEL_USERNAME" yes; PANEL_USERNAME="$REPLY"
-  ask_secret 'رمز عبور پنل' "$PANEL_PASSWORD" yes; PANEL_PASSWORD="$REPLY"
-  VPNUI_BASE_URL="$PANEL_BASE_URL"; VPNUI_USERNAME="$PANEL_USERNAME"; VPNUI_PASSWORD="$PANEL_PASSWORD"
+  if [[ "$PANEL_TYPE" == "sanaei" ]]; then
+    echo "برای سنایی از API Token با احراز هویت Bearer استفاده می‌شود."
+    if [[ -n "$PANEL_API_TOKEN_ENC" ]]; then
+      read -r -s -u 3 -p 'API Token سنایی [Enter = حفظ توکن قبلی]: ' PANEL_API_TOKEN; echo >&2
+    else
+      ask_secret 'API Token سنایی' "" yes; PANEL_API_TOKEN="$REPLY"
+    fi
+    if [[ -z "$PANEL_API_TOKEN" && ! -s "$APP_DIR/.env" ]]; then
+      echo "توکن API سنایی الزامی است." >&2; exit 1
+    fi
+    PANEL_USERNAME=""
+    PANEL_PASSWORD=""
+    VPNUI_USERNAME=""
+    VPNUI_PASSWORD=""
+  else
+    ask_value 'نام کاربری پنل' "$PANEL_USERNAME" yes; PANEL_USERNAME="$REPLY"
+    ask_secret 'رمز عبور پنل' "$PANEL_PASSWORD" yes; PANEL_PASSWORD="$REPLY"
+    VPNUI_USERNAME="$PANEL_USERNAME"; VPNUI_PASSWORD="$PANEL_PASSWORD"
+  fi
+  VPNUI_BASE_URL="$PANEL_BASE_URL"
 else
   PANEL_NATIVE_ONLY=true
   echo "نصب native-only انتخاب شد؛ اتصال X-UI اجباری نیست."
@@ -152,15 +170,19 @@ APP_ENCRYPTION_KEY="$(old_value APP_ENCRYPTION_KEY)"
 if [[ -z "$APP_ENCRYPTION_KEY" ]]; then
   APP_ENCRYPTION_KEY="$(.venv/bin/python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
 fi
+if [[ -n "${PANEL_API_TOKEN:-}" ]]; then
+  PANEL_API_TOKEN_ENC="$(PANEL_API_TOKEN="$PANEL_API_TOKEN" APP_ENCRYPTION_KEY="$APP_ENCRYPTION_KEY" .venv/bin/python -c 'import os; from cryptography.fernet import Fernet; print(Fernet(os.environ["APP_ENCRYPTION_KEY"].encode()).encrypt(os.environ["PANEL_API_TOKEN"].encode()).decode())')"
+  unset PANEL_API_TOKEN
+fi
 DATABASE_PATH="$(old_value DATABASE_PATH)"
 DATABASE_PATH="${DATABASE_PATH:-./data/bot.sqlite3}"
 DEFAULT_PLANS_JSON="$(old_value DEFAULT_PLANS_JSON)"
 DEFAULT_PLANS_JSON="${DEFAULT_PLANS_JSON:-[]}"
-export BOT_TOKEN TELEGRAM_BOT_USERNAME ADMIN_IDS PANEL_TYPE PANEL_NATIVE_ONLY PANEL_BASE_URL PANEL_USERNAME PANEL_PASSWORD VPNUI_BASE_URL VPNUI_USERNAME VPNUI_PASSWORD VPNUI_VERIFY_TLS VPN_PUBLIC_HOST APP_ENCRYPTION_KEY DATABASE_PATH DEFAULT_PLANS_JSON
+export BOT_TOKEN TELEGRAM_BOT_USERNAME ADMIN_IDS PANEL_TYPE PANEL_NATIVE_ONLY PANEL_BASE_URL PANEL_USERNAME PANEL_PASSWORD PANEL_API_TOKEN_ENC VPNUI_BASE_URL VPNUI_USERNAME VPNUI_PASSWORD VPNUI_VERIFY_TLS VPN_PUBLIC_HOST APP_ENCRYPTION_KEY DATABASE_PATH DEFAULT_PLANS_JSON
 .venv/bin/python - <<'PY'
 import os
 from dotenv import set_key
-keys = ['BOT_TOKEN','TELEGRAM_BOT_USERNAME','ADMIN_IDS','PANEL_TYPE','PANEL_NATIVE_ONLY','PANEL_BASE_URL','PANEL_USERNAME','PANEL_PASSWORD','VPNUI_BASE_URL','VPNUI_USERNAME','VPNUI_PASSWORD','VPNUI_VERIFY_TLS','VPN_PUBLIC_HOST','APP_ENCRYPTION_KEY','DATABASE_PATH','DEFAULT_PLANS_JSON']
+keys = ['BOT_TOKEN','TELEGRAM_BOT_USERNAME','ADMIN_IDS','PANEL_TYPE','PANEL_NATIVE_ONLY','PANEL_BASE_URL','PANEL_USERNAME','PANEL_PASSWORD','PANEL_API_TOKEN_ENC','VPNUI_BASE_URL','VPNUI_USERNAME','VPNUI_PASSWORD','VPNUI_VERIFY_TLS','VPN_PUBLIC_HOST','APP_ENCRYPTION_KEY','DATABASE_PATH','DEFAULT_PLANS_JSON']
 for key in keys:
     set_key('.env', key, os.environ.get(key, ''), quote_mode='always')
 PY
