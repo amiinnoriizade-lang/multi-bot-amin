@@ -128,7 +128,7 @@ class TestWebAdmin(unittest.TestCase):
         response = client.get("/login")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'id="theme-toggle"', response.data)
-        self.assertIn(b'amin-sales-theme', response.data)
+        self.assertIn(b'multi-bot-theme', response.data)
 
     def test_multibot_login_has_distinct_rgb_control_plane_identity(self):
         client = self.app.test_client()
